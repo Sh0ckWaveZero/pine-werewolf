@@ -6,7 +6,6 @@ const b = await chromium.launch({
 });
 try {
   const p = await b.newPage({ viewport: { width: 1360, height: 800 } });
-  p.on("dialog", (d) => d.accept());
   p.on("console",m=>{if(m.type()==="error")console.log(m.text().slice(0,110))})
   p.on("pageerror", (e) => console.error(e.message));
   p.setDefaultTimeout(13000);
@@ -30,9 +29,13 @@ try {
     "ข้ามบทนำ",
     "เริ่มคืนแรก",
     "ประกาศผล",
+    "ยืนยัน",
   ])
     await click(text);
+  await p.locator(".verdictBack").click();
+  await p.getByRole("button", { name: /^รับทราบ/ }).click();
   await p.locator(".clock.urgent").waitFor();
+  await p.locator(".countDigit.far", { hasText: "10" }).waitFor();
   await click("พักเกม");
   await p.getByText("พักเกม", { exact: true }).first().waitFor();
   await p.locator(".countSound").click();
@@ -53,6 +56,7 @@ try {
   await p.locator(".room.day").waitFor();
   assert.ok(await p.evaluate(() => window.tones.length >= 8));
   await click("เปิดโหวต");
+  await click("ยืนยัน");
   await p.locator(".clock.warning").waitFor();
   await click("+30 วิ");
   await p.locator(".clock.warning").waitFor({ state: "detached" });
@@ -61,7 +65,10 @@ try {
   );
 } finally {
   const p = b.contexts()[0]?.pages()[0];
-  if (await p?.getByTitle("ออกจากห้อง").count())
+  if (await p?.getByTitle("ออกจากห้อง").count()) {
+    await p.locator("dialog.verdictDialog[open] .verdictClose").click({ timeout: 1000 }).catch(() => {});
     await p.getByTitle("ออกจากห้อง").click();
+    await p.getByRole("button", { name: "ยืนยัน", exact: true }).click();
+  }
   await b.close();
 }

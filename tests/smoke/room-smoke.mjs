@@ -153,6 +153,10 @@ try {
       () => gm.s.people.filter((a) => a.choice === target).length === 7 - i,
     );
     await advance(i ? "end" : "night");
+    for (const p of [gm, ...players]) {
+      assert.equal(p.s.verdict.kind, "vote_exile");
+      assert.equal(p.s.verdict.targetRole, "wolf");
+    }
   }
   assert.equal(gm.s.winner, "villagers");
   assert.ok(

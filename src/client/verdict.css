@@ -1,0 +1,207 @@
+dialog.verdictDialog {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: clamp(16px, 3vh, 28px) 16px;
+  border: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  background:
+    radial-gradient(ellipse, #192743cc, #020713f4 78%),
+    url(/forest.webp) center/cover;
+  color: #fff4dc;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(10px, 2vh, 18px);
+  justify-items: center;
+  align-items: center;
+  text-align: center;
+  overflow: auto;
+}
+dialog.verdictDialog:not([open]) {
+  display: none;
+}
+dialog.verdictDialog::backdrop {
+  background: #020713cc;
+}
+.verdictClose {
+  top: clamp(14px, 3vh, 24px);
+  right: clamp(14px, 3vw, 28px);
+  z-index: 2;
+}
+.verdictHead {
+  padding: 6px 44px 0;
+}
+.verdictHead h2 {
+  margin-top: 2px;
+}
+.verdictCard {
+  justify-content: center;
+  padding: 22px 20px;
+}
+.verdictCard.exile {
+  --tone: #ff594b;
+  background:
+    radial-gradient(circle at 50% 24%, #441319cc, transparent 58%),
+    #070c16;
+}
+.verdictCard.runoff {
+  --tone: #ffb84d;
+  background:
+    radial-gradient(circle at 50% 24%, #422b0dcc, transparent 58%),
+    #070c16;
+}
+.verdictCard.safe {
+  --tone: #6ad3ff;
+  background:
+    radial-gradient(circle at 50% 24%, #102a46cc, transparent 58%),
+    #070c16;
+}
+.verdictBody {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.verdictBody small {
+  font:
+    700 clamp(11px, 1.8dvh, 15px) Cinzel,
+    serif;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--tone);
+}
+.verdictBody h3 {
+  font-size: clamp(24px, 4dvh, 34px);
+  line-height: 1.18;
+  color: #ffe8b8;
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.verdictBody p {
+  margin: 0;
+  font-size: clamp(13px, 1.85dvh, 15.5px);
+  color: #e4e9f5;
+  line-height: 1.42;
+}
+.verdictCrest {
+  width: clamp(56px, 9dvh, 74px);
+  height: clamp(56px, 9dvh, 74px);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--tone);
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent);
+  background: color-mix(in srgb, var(--tone) 15%, #070c16);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--tone) 32%, transparent);
+  margin-bottom: 4px;
+}
+.verdictCrest svg {
+  width: clamp(28px, 4.4dvh, 36px);
+  height: clamp(28px, 4.4dvh, 36px);
+}
+.verdictRibbon {
+  margin-top: 2px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0b111c;
+  background: linear-gradient(135deg, #f6dca3, #d7a659);
+}
+.verdictTally {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid #efca8733;
+  background: #0a1426d4;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+}
+.verdictTallyRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.verdictTallyRow span {
+  color: #eef3fc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.verdictTallyRow b {
+  color: var(--gold);
+  flex: none;
+}
+.verdictTallyRow.abstain span,
+.verdictTallyRow.abstain b {
+  color: #a9b6cc;
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .verdictCard,
+  .verdictBack,
+  .verdictCard .aura i {
+    animation: none;
+  }
+}
+
+.verdictRole {
+  position: relative;
+  container-type: size;
+  width: min(100%, 220px);
+  aspect-ratio: 3 / 2;
+  margin: 8px auto 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1.5px solid var(--tone, #efca87);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--tone, #efca87) 35%, transparent);
+}
+.verdictRole span {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 18px 8px 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff4dc;
+  background: linear-gradient(transparent, #030818f0);
+}
+
+.verdictDialog .dealFoot button.autoClosing {
+  position: relative;
+  overflow: hidden;
+}
+.verdictDialog .dealFoot button.autoClosing::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  width: 100%;
+  background: #0b111c88;
+  transform-origin: left;
+  animation: verdictAutoClose var(--auto-ms, 10s) linear forwards;
+}
+@keyframes verdictAutoClose {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .verdictDialog .dealFoot button.autoClosing::after {
+    animation: none;
+    display: none;
+  }
+}

@@ -2,6 +2,24 @@ import { roleCounts, type Role } from './roles';
 export type { Role } from './roles';
 export type Phase = 'night' | 'dawn' | 'day' | 'vote' | 'end';
 
+export type VerdictKind =
+  | 'dawn_kill'
+  | 'dawn_safe'
+  | 'vote_exile'
+  | 'vote_runoff'
+  | 'vote_none';
+
+export type Verdict = {
+  seq: number;
+  kind: VerdictKind;
+  round: number;
+  targetId?: string;
+  tiedIds?: string[];
+  tally?: { id: string; votes: number }[];
+  abstainCount?: number;
+  winner?: string;
+};
+
 const ABSTAIN = 'abstain';
 
 /** Server-authoritative rules for the fixed eight-player prototype. */
@@ -10,12 +28,16 @@ export class Game {
   phase: Phase = 'night';
   round = 1;
   dead: string[] = [];
+  /** How each dead player left the game: night attack or village vote. */
+  fate: Record<string, 'wolf' | 'vote'> = {};
   choices: Record<string, string> = {};
   news = 'เกมเริ่มแล้ว กลางคืนมาเยือน';
   winner = '';
+  lastVerdict?: Verdict;
 
   private readonly playerIds: string[];
   private readonly seerInfo: Record<string, string> = {};
+  private verdictSeq = 0;
   private doctorLastTarget = '';
   private runoffCandidates: string[] | null = null;
   private hasRunoff = false;
@@ -81,7 +103,9 @@ export class Game {
       case 'night':
         this.resolveNight();
         this.phase = 'dawn';
-        this.checkWinner();
+        if (this.checkWinner() && this.lastVerdict) {
+          this.lastVerdict.winner = this.winner;
+        }
         break;
       case 'dawn':
         this.phase = 'day';
@@ -123,25 +147,37 @@ export class Game {
       this.seerInfo[seerId] = `${inspectedTarget}: ${this.roles[inspectedTarget] === 'wolf' ? 'เป็นหมาป่า' : 'ไม่ใช่หมาป่า'}`;
     }
 
-    if (killTarget && killTarget !== protectedTarget) {
+    const killed = Boolean(killTarget && killTarget !== protectedTarget);
+    if (killed && killTarget) {
       this.dead.push(killTarget);
+      this.fate[killTarget] = 'wolf';
       this.news = `รุ่งเช้า ${killTarget} ถูกพบว่าเสียชีวิต`;
     } else {
       this.news = 'รุ่งเช้ามาถึงโดยไม่มีผู้เสียชีวิต';
     }
+    this.lastVerdict = {
+      seq: ++this.verdictSeq,
+      kind: killed ? 'dawn_kill' : 'dawn_safe',
+      round: this.round,
+      targetId: killed ? killTarget : undefined,
+    };
     this.choices = {};
   }
 
   private resolveVote(): void {
     const alive = this.alivePlayers();
+    const abstainCount = alive.filter((id) => this.choices[id] === ABSTAIN).length;
     const votes = Object.entries(this.choices)
       .filter(([voter, target]) => alive.includes(voter) && target !== ABSTAIN && alive.includes(target));
-    const tally = new Map<string, number>();
-    for (const [, target] of votes) tally.set(target, (tally.get(target) ?? 0) + 1);
+    const tallyMap = new Map<string, number>();
+    for (const [, target] of votes) tallyMap.set(target, (tallyMap.get(target) ?? 0) + 1);
+    const tally = [...tallyMap.entries()]
+      .map(([id, votesCount]) => ({ id, votes: votesCount }))
+      .sort((a, b) => b.votes - a.votes);
 
     let leaders: string[] = [];
     let highScore = 0;
-    for (const [target, score] of tally) {
+    for (const [target, score] of tallyMap) {
       if (score > highScore) {
         highScore = score;
         leaders = [target];
@@ -150,10 +186,19 @@ export class Game {
       }
     }
 
+    const voteRound = this.round;
     if (leaders.length > 1 && !this.hasRunoff) {
       this.hasRunoff = true;
       this.runoffCandidates = leaders;
       this.news = `คะแนนเสมอกัน (${leaders.join(', ')}) ให้ลงคะแนนซ้ำเฉพาะผู้ที่เสมอ`;
+      this.lastVerdict = {
+        seq: ++this.verdictSeq,
+        kind: 'vote_runoff',
+        round: voteRound,
+        tiedIds: [...leaders],
+        tally,
+        abstainCount,
+      };
       this.choices = {};
       return;
     }
@@ -162,13 +207,32 @@ export class Game {
     if (leaders.length === 1) {
       const expelled = leaders[0];
       this.dead.push(expelled);
+      this.fate[expelled] = 'vote';
       this.news = `ที่ประชุมลงคะแนนคัด ${expelled} ออกจากเกม`;
+      this.lastVerdict = {
+        seq: ++this.verdictSeq,
+        kind: 'vote_exile',
+        round: voteRound,
+        targetId: expelled,
+        tally,
+        abstainCount,
+      };
     } else {
       this.news = 'ไม่มีผู้ถูกคัดออกจากการลงคะแนน';
+      this.lastVerdict = {
+        seq: ++this.verdictSeq,
+        kind: 'vote_none',
+        round: voteRound,
+        tally,
+        abstainCount,
+      };
     }
     this.choices = {};
 
-    if (this.checkWinner()) return;
+    if (this.checkWinner()) {
+      if (this.lastVerdict) this.lastVerdict.winner = this.winner;
+      return;
+    }
     this.round += 1;
     this.phase = 'night';
   }

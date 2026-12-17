@@ -197,7 +197,6 @@ async function openPage(name) {
       `${name} request failed: ${request.url().split("?")[0]} (${request.failure()?.errorText || "unknown"})`,
     ),
   );
-  page.on("dialog", (dialog) => dialog.accept());
   if (name === "Game Master")
     page.on("websocket", (socket) =>
       socket.on("framereceived", ({ payload }) => {
@@ -433,10 +432,12 @@ try {
 
   await verifySFU(1);
   await click(gm, "ประกาศผล");
+  await click(gm, "ยืนยัน");
   await Promise.all(
     clients.map(({ page }) => page.waitForSelector(".room.dawn")),
   );
   await click(gm, "เริ่มพูดคุย");
+  await click(gm, "ยืนยัน");
   await Promise.all(
     clients.map(({ page }) => page.waitForSelector(".room.day")),
   );

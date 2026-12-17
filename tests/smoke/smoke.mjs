@@ -12,7 +12,6 @@ try {
     const p = await browser.newPage({ viewport: { width, height } });
     p.setDefaultTimeout(6000);
     p.on("pageerror", console.error);
-    p.on("dialog", (d) => d.accept());
     await p.goto(process.env.ORIGIN || "http://127.0.0.1:3210");
     await p.waitForSelector("b.on");
     await p.evaluate(() => document.fonts.ready);
@@ -75,11 +74,15 @@ try {
     () => !document.querySelector(".self video").srcObject.getTracks().length,
   );
   await click(gm, "ประกาศผล");
+  await click(gm, "ยืนยัน");
   await click(gm, "เริ่มพูดคุย");
+  await click(gm, "ยืนยัน");
   await click(gm, "เปิดโหวต");
+  await click(gm, "ยืนยัน");
   await p.waitForSelector(".room.vote");
   await p.screenshot({ path: "/tmp/playing.png", fullPage: true });
   await click(gm, "สรุปคะแนน");
+  await click(gm, "ยืนยัน");
   console.log("passed");
 } finally {
   await browser.close();
