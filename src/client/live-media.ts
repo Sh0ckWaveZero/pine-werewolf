@@ -1,4 +1,5 @@
 import { ConnectionState, Room, RoomEvent } from "livekit-client";
+import { setAudioSession } from "./audio-core";
 
 type MediaKind = "audio" | "video";
 
@@ -32,6 +33,11 @@ export class LiveMedia {
     audio: false,
     video: false,
   };
+  /** Kinds that were on when the rules shut the media, to turn back on when they reopen. */
+  private readonly resumeKinds: Record<MediaKind, boolean> = {
+    audio: false,
+    video: false,
+  };
   private readonly requestVersion: Record<MediaKind, number> = {
     audio: 0,
     video: 0,
@@ -50,8 +56,17 @@ export class LiveMedia {
     this.onError = error;
   }
 
-  /** Keep the displayed local and remote feeds aligned with game membership. */
-  sync(self: string, peers: string[], allowed: boolean): void {
+  private syncAudioSession(): void {
+    setAudioSession(this.wants.audio ? "play-and-record" : "playback");
+  }
+
+  /**
+   * Keep the displayed local and remote feeds aligned with game membership.
+   * With `resume`, a mic or camera that the rules shut (dealing, night) comes
+   * back on by itself when they reopen. The GM needs this, since the GM is
+   * the one person who cannot stop to tap the buttons again every phase.
+   */
+  sync(self: string, peers: string[], allowed: boolean, resume = false): void {
     const nextSelf = String(self ?? "");
     const nextPeers = new Set(
       nextSelf ? peers.map(String).filter((id) => id && id !== nextSelf) : [],
@@ -65,6 +80,8 @@ export class LiveMedia {
       this.localStream = nextSelf ? this.makeStream() : null;
       this.wants.audio = false;
       this.wants.video = false;
+      this.resumeKinds.audio = false;
+      this.resumeKinds.video = false;
       this.requestVersion.audio += 1;
       this.requestVersion.video += 1;
       this.operations.audio = Promise.resolve();
@@ -111,11 +128,22 @@ export class LiveMedia {
     this.allowed = Boolean(allowed);
     if (wasAllowed && !this.allowed) {
       for (const kind of ["audio", "video"] as const) {
+        this.resumeKinds[kind] = resume && this.wants[kind];
         this.wants[kind] = false;
         this.requestVersion[kind] += 1;
         void this.applyKind(kind);
       }
+    } else if (!wasAllowed && this.allowed) {
+      for (const kind of ["audio", "video"] as const) {
+        if (!this.resumeKinds[kind]) continue;
+        this.resumeKinds[kind] = false;
+        this.wants[kind] = true;
+        this.requestVersion[kind] += 1;
+        void this.applyKind(kind);
+      }
     }
+
+    this.syncAudioSession();
 
     if (this.room && this.connected) {
       changed = this.syncConnectedParticipants(this.room) || changed;
@@ -190,6 +218,9 @@ export class LiveMedia {
       this.reportError("ขณะนี้ยังไม่ได้รับอนุญาตให้เปิดกล้องหรือไมโครโฟน");
       return;
     }
+
+    // Set before capture starts, inside the click gesture.
+    this.syncAudioSession();
 
     const room = this.room;
     // This call runs in the click gesture and unlocks browser audio playback where needed.
@@ -485,6 +516,7 @@ export class LiveMedia {
             if (enable) {
               this.wants[kind] = false;
               this.requestVersion[kind] += 1;
+              this.syncAudioSession();
               this.removeLocalTracks(kind, true);
               this.reportError(this.captureError(kind, error));
             } else {

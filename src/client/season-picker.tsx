@@ -91,7 +91,9 @@ export function SeasonPicker({
   pref,
   active,
   choose,
+  className = "",
 }: {
+  className?: string;
   pref: SeasonPref;
   active: SeasonKind | null;
   choose: (next: SeasonPref) => void;
@@ -115,7 +117,7 @@ export function SeasonPicker({
   }, [open]);
   const Current = icons[active ?? "off"] ?? Ban;
   return (
-    <div className="seasonPicker" ref={root}>
+    <div className={"seasonPicker " + className} ref={root}>
       <button
         type="button"
         title="ฤดูกาลและบรรยากาศ"

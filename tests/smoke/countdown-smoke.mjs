@@ -32,8 +32,8 @@ try {
     "ยืนยัน",
   ])
     await click(text);
-  await p.locator(".verdictBack").click();
-  await p.getByRole("button", { name: /^รับทราบ/ }).click();
+  // The GM gets no pop-up card, only a highlighted replay button.
+  await p.locator(".verdictReplay.fresh").waitFor();
   await p.locator(".clock.urgent").waitFor();
   await p.locator(".countDigit.far", { hasText: "10" }).waitFor();
   await click("พักเกม");
