@@ -946,8 +946,14 @@ function App() {
   }, []);
   const lastChatId = s?.chat.length ? s.chat[s.chat.length - 1]?.id : undefined;
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [s?.chat.length, lastChatId]);
+    // A hidden sheet has no layout, so scroll again once it is shown.
+    const toEnd = () => {
+      if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    };
+    toEnd();
+    const frame = requestAnimationFrame(toEnd);
+    return () => cancelAnimationFrame(frame);
+  }, [s?.chat.length, lastChatId, mobileChatOpen]);
   useEffect(() => {
     // Freeze the page behind the open chat sheet (the CSS only applies on phones).
     document.documentElement.classList.toggle("chatLock", mobileChatOpen);
