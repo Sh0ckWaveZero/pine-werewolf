@@ -1,0 +1,19 @@
+{
+  "name": "Werewolf · คืนหมอก ณ ลานสน",
+  "short_name": "Werewolf",
+  "description": "เกมหาตัวหมาป่าออนไลน์ 8 คน พร้อมแชตและวิดีโอคอลในตัว",
+  "lang": "th",
+  "dir": "ltr",
+  "start_url": "../",
+  "scope": "../",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#050b17",
+  "theme_color": "#050b17",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

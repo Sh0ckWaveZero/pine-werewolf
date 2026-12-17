@@ -105,15 +105,20 @@ function garlandLayer(w: number, h: number): Layer {
   };
 }
 
-function rainLayer(w: number, h: number): Layer {
-  const count = Math.round(Math.min(260, Math.max(80, (w * h) / 7000)));
-  const drops = Array.from({ length: count }, () => ({
-    x: rnd(-40, w),
-    y: rnd(0, h),
-    len: rnd(10, 22),
-    vy: rnd(620, 980),
-    a: rnd(0.18, 0.42),
-  }));
+function rainLayer(w: number, h: number, scale: number): Layer {
+  const count = Math.round(Math.min(260, Math.max(80, (w * h) / 7000)) * scale);
+  const drops = Array.from({ length: count }, () => {
+    const a = rnd(0.18, 0.42);
+    return {
+      x: rnd(-40, w),
+      y: rnd(0, h),
+      len: rnd(10, 22),
+      vy: rnd(620, 980),
+      a,
+      // Drops share one stroke per brightness band instead of one each.
+      band: a < 0.26 ? 0 : a < 0.34 ? 1 : 2,
+    };
+  });
   const ripples: { x: number; y: number; age: number }[] = [];
   let flash = 0;
   let nextFlash = rnd(7, 14);
@@ -146,11 +151,14 @@ function rainLayer(w: number, h: number): Layer {
         ctx.fillRect(0, 0, w, h);
       }
       ctx.lineWidth = 1.2;
-      for (const d of drops) {
-        ctx.strokeStyle = `rgba(170,200,240,${d.a})`;
+      for (let band = 0; band < 3; band++) {
+        ctx.strokeStyle = `rgba(170,200,240,${0.22 + band * 0.08})`;
         ctx.beginPath();
-        ctx.moveTo(d.x, d.y);
-        ctx.lineTo(d.x - d.len * 0.12, d.y - d.len);
+        for (const d of drops) {
+          if (d.band !== band) continue;
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.x - d.len * 0.12, d.y - d.len);
+        }
         ctx.stroke();
       }
       for (const r of ripples) {
@@ -164,9 +172,9 @@ function rainLayer(w: number, h: number): Layer {
   };
 }
 
-function autumnLayer(w: number, h: number): Layer {
+function autumnLayer(w: number, h: number, scale: number): Layer {
   const palette = ["#d9822b", "#b5452a", "#e0a526", "#8a4b1f", "#c2632a"];
-  const count = Math.round(Math.min(46, Math.max(16, (w * h) / 32000)));
+  const count = Math.round(Math.min(46, Math.max(16, (w * h) / 32000)) * scale);
   const leaves = Array.from({ length: count }, () => ({
     x: rnd(0, w),
     y: rnd(0, h),
@@ -216,9 +224,9 @@ function autumnLayer(w: number, h: number): Layer {
   };
 }
 
-function firefliesLayer(w: number, h: number): Layer {
+function firefliesLayer(w: number, h: number, scale: number): Layer {
   const sprite = glowSprite("#d8ff7a", 40);
-  const count = Math.round(Math.min(40, Math.max(14, (w * h) / 40000)));
+  const count = Math.round(Math.min(40, Math.max(14, (w * h) / 40000)) * scale);
   const bugs = Array.from({ length: count }, () => ({
     x: rnd(0, w),
     y: rnd(h * 0.35, h),
@@ -254,17 +262,19 @@ function firefliesLayer(w: number, h: number): Layer {
 }
 
 function layersFor(kind: SeasonKind, w: number, h: number, calm: boolean): Layer[] {
+  // Inside a room the page already runs a 3D fire, so the overlay uses fewer particles.
+  const k = calm ? 0.45 : 1;
   switch (kind) {
     case "snow":
-      return [snowLayer(w, h, 1)];
+      return [snowLayer(w, h, k)];
     case "christmas":
-      return calm ? [snowLayer(w, h, 0.6)] : [snowLayer(w, h, 0.7), garlandLayer(w, h)];
+      return calm ? [snowLayer(w, h, 0.3)] : [snowLayer(w, h, 0.7), garlandLayer(w, h)];
     case "rain":
-      return [rainLayer(w, h)];
+      return [rainLayer(w, h, k)];
     case "autumn":
-      return [autumnLayer(w, h)];
+      return [autumnLayer(w, h, k)];
     case "fireflies":
-      return [firefliesLayer(w, h)];
+      return [firefliesLayer(w, h, k)];
   }
 }
 
@@ -280,7 +290,8 @@ export function mountSeason(canvas: HTMLCanvasElement, kind: SeasonKind, calm = 
   let ratio = 1;
 
   const size = () => {
-    ratio = Math.min(devicePixelRatio || 1, 1.5);
+    // Calm mode draws at half resolution. Soft snow and rain read fine, and a smaller layer is cheaper to composite.
+    ratio = calm ? 0.5 : Math.min(devicePixelRatio || 1, 1.5);
     w = Math.max(canvas.clientWidth, 1);
     h = Math.max(canvas.clientHeight, 1);
     canvas.width = Math.round(w * ratio);
@@ -308,13 +319,32 @@ export function mountSeason(canvas: HTMLCanvasElement, kind: SeasonKind, calm = 
 
   let frame = 0;
   let last = 0;
+  // Safety net for weak devices: if the page itself drops under about 25fps while the
+  // overlay runs inside a room, switch the overlay off rather than hurt the game.
+  let gaps = 0;
+  let gapSum = 0;
+  let prevRaf = 0;
   const loop = (now: number) => {
+    frame = requestAnimationFrame(loop);
+    if (calm && prevRaf && now > 1500) {
+      gapSum += Math.min(now - prevRaf, 200);
+      if (++gaps === 90) {
+        if (gapSum / gaps > 40) {
+          cancelAnimationFrame(frame);
+          canvas.style.display = "none";
+          return;
+        }
+        gaps = gapSum = 0;
+      }
+    }
+    prevRaf = now;
     const t = now / 1000;
+    // Calm mode draws at about 30fps. Particles do not need more, and it frees the frame for the 3D scene.
+    if (calm && last && t - last < 0.028) return;
     const dt = last ? Math.min(t - last, 0.05) : 0.016;
     last = t;
     for (const l of layers) l.update(dt, t);
     render(t);
-    frame = requestAnimationFrame(loop);
   };
   frame = requestAnimationFrame(loop);
   return () => {

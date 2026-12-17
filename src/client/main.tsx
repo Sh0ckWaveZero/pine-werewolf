@@ -132,7 +132,13 @@ type State = {
 };
 type MediaLike = {
   readonly streams: Map<string, MediaStream>;
-  sync(self: string, peers: string[], allowed: boolean, resume?: boolean): void;
+  sync(
+    self: string,
+    peers: string[],
+    allowed: boolean,
+    resume?: boolean,
+    audience?: string[],
+  ): void;
   connect(url: string, token: string): Promise<void>;
   toggle(kind: "audio" | "video"): Promise<void>;
   close(): void;
@@ -145,7 +151,7 @@ function createLazyMedia(
   const empty = new Map<string, MediaStream>();
   let inner: MediaLike | null = null;
   let loading: Promise<MediaLike> | null = null;
-  let lastSync: [string, string[], boolean, boolean?] | null = null;
+  let lastSync: [string, string[], boolean, boolean?, string[]?] | null = null;
   let closed = false;
   function load(): Promise<MediaLike> {
     if (inner) return Promise.resolve(inner);
@@ -168,10 +174,10 @@ function createLazyMedia(
     get streams() {
       return inner ? inner.streams : empty;
     },
-    sync(self, peers, allowed, resume) {
+    sync(self, peers, allowed, resume, audience) {
       if (closed) return;
-      lastSync = [self, peers, allowed, resume];
-      if (inner) inner.sync(self, peers, allowed, resume);
+      lastSync = [self, peers, allowed, resume, audience];
+      if (inner) inner.sync(self, peers, allowed, resume, audience);
       else void load();
     },
     async connect(url, token) {
@@ -783,6 +789,15 @@ function App() {
             .map((p: Person) => p.id),
           me.allowed,
           m.gm,
+          // At night a wolf's mic and camera reach only the other wolves and the GM.
+          me.role === "wolf" && (m.phase === "night" || m.phase === "dawn")
+            ? [
+                m.people[0].id,
+                ...m.people
+                  .filter((p: Person) => p.role === "wolf" && p.id !== m.id)
+                  .map((p: Person) => p.id),
+              ]
+            : undefined,
         );
         if (!requested) {
           requested = true;
