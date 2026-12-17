@@ -1,0 +1,115 @@
+import {
+  AccessToken,
+  RoomServiceClient,
+  TrackSource,
+} from "livekit-server-sdk";
+const {
+  LIVEKIT_URL: url,
+  LIVEKIT_API_KEY: key,
+  LIVEKIT_API_SECRET: secret,
+} = process.env;
+if (
+  !url ||
+  !key ||
+  !secret ||
+  (!/^wss:\/\//.test(url) && !/^ws:\/\/(localhost|127\.0\.0\.1):\d+$/.test(url))
+)
+  throw Error(
+    "Configure LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET first",
+  );
+const service = new RoomServiceClient(url.replace(/^ws/, "http"), key, secret, {
+  requestTimeout: 6,
+});
+const sources = [TrackSource.CAMERA, TrackSource.MICROPHONE];
+export class Conference {
+  readonly name = "ww-" + crypto.randomUUID();
+  private setup?: Promise<unknown>;
+  private queues = new Map<string, Promise<void>>();
+  private access = new Map<string, boolean>();
+  private closed = false;
+  async ticket(identity: string) {
+    this.setup ??= service
+      .createRoom({
+        name: this.name,
+        maxParticipants: 9,
+        emptyTimeout: 180,
+        departureTimeout: 120,
+      })
+      .catch((e) => {
+        this.setup = undefined;
+        throw e;
+      });
+    // A reload may follow the previous websocket closing immediately.
+    // Finish removing its participant before reusing the same identity.
+    await Promise.all([this.setup, this.queues.get(identity)]);
+    if (this.closed) throw Error("Conference closed");
+    const jwt = new AccessToken(key, secret, { identity, ttl: 90 });
+    // A ticket alone cannot receive or publish. Only the current game socket can enable media.
+    jwt.addGrant({
+      roomJoin: true,
+      room: this.name,
+      canPublish: false,
+      canSubscribe: false,
+      canPublishData: false,
+    });
+    return { type: "ticket", url, token: await jwt.toJwt() };
+  }
+  private enqueue(id: string, action: () => Promise<void>) {
+    const next = (this.queues.get(id) ?? Promise.resolve())
+      .then(action)
+      .catch(() => {
+        console.warn("LiveKit operation failed");
+      });
+    this.queues.set(id, next);
+    void next.then(() => {
+      if (this.queues.get(id) === next) this.queues.delete(id);
+    });
+  }
+  sync(
+    id: string,
+    allowed: boolean,
+    ack: (ok: boolean) => void,
+    joined = false,
+  ) {
+    if (
+      this.closed ||
+      (!joined && (!this.access.has(id) || this.access.get(id) === allowed))
+    )
+      return;
+    this.access.set(id, allowed);
+    this.enqueue(id, async () => {
+      if (this.closed || this.access.get(id) !== allowed) return;
+      try {
+        await service.updateParticipant(this.name, id, {
+          permission: {
+            canPublish: allowed,
+            canSubscribe: true,
+            canPublishData: false,
+            canPublishSources: allowed ? sources : [],
+          },
+        });
+        if (this.access.get(id) === allowed) ack(true);
+      } catch {
+        this.access.delete(id);
+        await service.removeParticipant(this.name, id).catch(() => {});
+        ack(false);
+      }
+    });
+  }
+  drop(id: string) {
+    this.access.delete(id);
+    if (!this.closed && this.setup)
+      this.enqueue(id, async () => {
+        await service
+          .removeParticipant(this.name, id, {
+            revokeTokenTs: BigInt(Math.floor(Date.now() / 1000)),
+          })
+          .catch(() => {});
+      });
+  }
+  close() {
+    this.closed = true;
+    if (this.setup)
+      void this.setup.then(() => service.deleteRoom(this.name)).catch(() => {});
+  }
+}

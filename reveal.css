@@ -1,0 +1,294 @@
+body:has(.deal) {
+  overflow: hidden;
+}
+section.deal {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-rows: 16% 65% 19%;
+  justify-items: center;
+  align-items: center;
+  text-align: center;
+  background:
+    radial-gradient(ellipse, #19274399, #020713ee 78%),
+    url(/forest.webp) center/cover;
+}
+.dealTitle small,
+.tarotText small {
+  font:
+    700 clamp(11px, 2vh, 16px) Cinzel,
+    serif;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.dealTitle h2 {
+  color: #fff4dc;
+  font-size: clamp(19px, 3.5vh, 34px);
+}
+.deckStage {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
+.deckStage > div {
+  position: absolute;
+  inset: 0;
+}
+.deckBack,
+.tarot {
+  border: 2px solid #deb274;
+  border-radius: 15px;
+  box-shadow:
+    inset 0 0 0 5px #091222,
+    inset 0 0 0 6px #d4a86899,
+    0 12px 32px #01030b99;
+  background:
+    url(/assets/wolf-moon.svg) center/39% auto no-repeat,
+    repeating-conic-gradient(
+      from 0deg,
+      #c8a27015 0deg 1deg,
+      transparent 1deg 7deg
+    ),
+    radial-gradient(#243658, #080e1e);
+  position: relative;
+}
+.deckBack {
+  width: 140px;
+  height: 210px;
+  color: #ffe6b3;
+}
+.deckBack:before,
+.deckBack:after {
+  content: "✦";
+  position: absolute;
+  left: 0;
+  width: 100%;
+  top: 7%;
+  font-size: 1.2em;
+}
+.deckBack:after {
+  top: auto;
+  bottom: 7%;
+}
+.deckBack span {
+  position: absolute;
+  top: 103%;
+  left: -10%;
+  width: 120%;
+  font-size: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dealView,
+.cardReview {
+  perspective: 1100px;
+}
+.tarot,
+.deckBack.full {
+  transition: box-shadow 0.2s;
+  width: min(78vw, 40dvh, 355px);
+  height: min(117vw, 60dvh, 532px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0 0 12%;
+  font-size: clamp(14px, 2vh, 19px);
+}
+.deckBack.full {
+  transition: box-shadow 0.2s;
+  padding-bottom: min(11dvh, 18vw);
+  animation: arrive 0.45s ease-out;
+}
+.deckBack.full:hover:enabled {
+  background-color: #192743;
+  box-shadow: 0 0 40px #ffcc7744;
+}
+.tarot {
+  overflow: hidden;
+  isolation: isolate;
+  padding: 0;
+  background: #070c16;
+  box-shadow: 0 0 65px color-mix(in srgb, var(--tone) 45%, transparent);
+  animation: flipCard 0.65s ease-out;
+}
+.tarot:after {
+  position: absolute;
+  content: "";
+  inset: 6px;
+  border: 1px solid #eac58fa8;
+  border-radius: 10px;
+  pointer-events: none;
+}
+.wolf {
+  --tone: #ff594b;
+  --pos: 14% 0;
+}
+.seer {
+  --tone: #dc99ff;
+  --pos: 86% 0;
+}
+.doctor {
+  --tone: #59ffd1;
+  --pos: 14% 100%;
+}
+.villager {
+  --tone: #ffc05e;
+  --pos: 87% 100%;
+}
+.portrait {
+  position: absolute;
+  inset: 0 0 26%;
+  background: url(/assets/roles.webp) var(--pos) / auto 200% no-repeat;
+  mask-image: linear-gradient(black 72%, transparent);
+  z-index: -1;
+}
+.tarotText {
+  padding: 0 8% 9%;
+  text-align: center;
+  line-height: 1.42;
+  font-size: clamp(12px, 1.9dvh, 17px);
+}
+.tarotText small,
+.aura {
+  color: var(--tone);
+}
+.tarotText h2 {
+  font-size: clamp(24px, 4.3dvh, 38px);
+  color: #ffe6b1;
+  margin: 1% auto 3%;
+}
+.aura {
+  position: absolute;
+  inset: 0 0 33%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.aura i {
+  position: absolute;
+  bottom: -8%;
+  font-style: normal;
+  text-shadow: 0 0 8px currentColor;
+  animation: sparks 3.7s linear infinite;
+}
+.wolf .aura:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    114deg,
+    transparent 0 10%,
+    #ff4937 11%,
+    transparent 12% 14%
+  );
+  clip-path: polygon(38% 0, 92% 0, 60% 100%, 6% 100%);
+  animation: slash 0.85s ease-out both;
+}
+.seer .aura:after {
+  content: "✧";
+  position: absolute;
+  bottom: 5%;
+  left: 36%;
+  width: 28%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border: 1px dashed currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 20px currentColor;
+  animation: orbit 9s linear infinite;
+}
+.dealFoot,
+.cardReview {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+.dealFoot button {
+  min-width: 180px;
+}
+.dealFoot small {
+  color: #d7c9af;
+}
+.dealSound {
+  position: absolute;
+  right: 4vw;
+  top: 4vh;
+}
+.dealList {
+  width: min(90vw, 520px);
+  max-height: 100%;
+  overflow: auto;
+  background: #071121dd;
+  border: var(--border);
+  border-radius: 16px;
+  padding: 10px 22px;
+}
+.dealList > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 1.45dvh 0;
+  border-bottom: 1px solid #ffffff18;
+}
+.dealList strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dealList span {
+  color: var(--gold);
+  flex: none;
+}
+@keyframes arrive {
+  from {
+    transform: translateZ(-280px) rotate(-8deg);
+  }
+}
+@keyframes flipCard {
+  from {
+    transform: rotateY(-90deg) scale(0.88);
+  }
+}
+@keyframes sparks {
+  from {
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  to {
+    transform: translate(10px, -43vh);
+    opacity: 0;
+  }
+}
+@keyframes slash {
+  0% {
+    transform: translateY(-100%);
+  }
+  45% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tarot,
+  .deckBack.full,
+  .aura i,
+  .aura:after {
+    animation: none !important;
+  }
+  .wolf .aura:after {
+    display: none;
+  }
+}

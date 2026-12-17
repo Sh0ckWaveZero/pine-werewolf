@@ -1,0 +1,145 @@
+.prologue {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  background: #040812;
+  color: #fff4de;
+  text-align: center;
+  isolation: isolate;
+}
+body:has(.prologue) {
+  overflow: hidden;
+}
+.prologue canvas,
+.prologue::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.prologue::after {
+  content: "";
+  background: #030712;
+  animation: shutter 7s ease both;
+  animation-delay: var(--elapsed);
+}
+.story {
+  position: absolute;
+  top: 50%;
+  width: 100%;
+  text-shadow: 0 2px 22px #000;
+}
+.chapter {
+  font:
+    700 clamp(12px, 1.3vw, 19px) Cinzel,
+    serif;
+  letter-spacing: 0.35em;
+  color: #ffdd9c;
+}
+.story h2 {
+  font-size: clamp(30px, min(6vw, 8vh), 90px);
+  font-weight: 600;
+  color: #fff3d7;
+  margin: 1vh 0;
+  letter-spacing: 0.035em;
+}
+.prophecy {
+  font-size: clamp(16px, min(2vw, 3.2vh), 32px);
+  color: #f7d6b1;
+  animation: whisper 0.7s ease-out both;
+}
+.introTime,
+.skipIntro {
+  position: absolute;
+  bottom: 5vh;
+  z-index: 1;
+}
+.introTime {
+  width: 100%;
+  line-height: 46px;
+  color: #dad1bc;
+  font-size: 14px;
+}
+.skipIntro {
+  right: 4vw;
+  border-radius: 30px;
+  background: #08112088;
+}
+.introProgress {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: 3px;
+  transform-origin: left;
+  background: var(--gold);
+  animation: count 7s linear both;
+  animation-delay: var(--elapsed);
+  z-index: 1;
+}
+@keyframes count {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes shutter {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  11%,
+  91% {
+    opacity: 0;
+  }
+}
+@keyframes whisper {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (max-width: 680px) {
+  .introTime {
+    left: 5vw;
+    width: auto;
+  }
+  .skipIntro {
+    font-size: 14px;
+  }
+  .story {
+    top: 48%;
+  }
+  .story h2 {
+    font-size: 9vw;
+  }
+  .prophecy {
+    font-size: 4.5vw;
+  }
+}
+@media (max-height: 480px) {
+  .introTime,
+  .skipIntro {
+    bottom: 1vh;
+  }
+  .story {
+    top: 45%;
+  }
+  .story h2 {
+    font-size: 7.5vh;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prologue::after,
+  .prophecy,
+  .introProgress {
+    animation: none;
+  }
+  .prologue::after,
+  .introProgress {
+    display: none;
+  }
+}
