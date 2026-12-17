@@ -14,6 +14,8 @@ export type Verdict = {
   round: number;
   targetId?: string;
   tiedIds?: string[];
+  /** The top choice got half the ballots or fewer, so nobody was exiled. */
+  noMajority?: boolean;
   tally?: { id: string; votes: number }[];
   abstainCount?: number;
   winner?: string;
@@ -40,8 +42,12 @@ export class Game {
 
   /** True until the first vote ends: the game opens with a day, then night 1 follows. */
   private openingDay = false;
+  /** Night 1 is an introduction night: wolves meet, nobody acts and nobody dies. */
+  private readonly quietFirstNight: boolean;
+  /** The doctor may not protect the same player on two nights in a row. */
+  private lastProtected: string | undefined;
 
-  constructor(ids: string[], options: { openingDay?: boolean } = {}) {
+  constructor(ids: string[], options: { openingDay?: boolean; quietFirstNight?: boolean } = {}) {
     if (ids.length !== 8) {
       throw new Error('เกมนี้ต้องมีผู้เล่น 8 คนพอดี');
     }
@@ -56,10 +62,17 @@ export class Game {
     this.shuffle(rolePool);
     this.roles = Object.fromEntries(ids.map((id, index) => [id, rolePool[index]])) as Record<string, Role>;
     this.openingDay = options.openingDay ?? false;
+    this.quietFirstNight = options.quietFirstNight ?? false;
+    if (this.quietFirstNight && !this.openingDay) this.news = 'คืนแรก หมาป่ารู้จักกัน ยังไม่มีใครลงมือ';
     if (this.openingDay) {
       this.phase = 'day';
       this.news = 'เกมเริ่มแล้ว ช่วงกลางวันแรกเริ่มขึ้น';
     }
+  }
+
+  /** True during the first night when the introduction rule is on. */
+  get quietNight(): boolean {
+    return this.quietFirstNight && this.round === 1 && this.phase === 'night';
   }
 
   /** Valid targets for this player's current action. */
@@ -68,13 +81,14 @@ export class Game {
     const alive = this.alivePlayers();
 
     if (this.phase === 'night') {
+      if (this.quietNight) return [];
       switch (this.roles[id]) {
         case 'wolf':
           return alive.filter((target) => this.roles[target] !== 'wolf');
         case 'seer':
           return alive.filter((target) => target !== id);
         case 'doctor':
-          return alive;
+          return alive.filter((target) => target !== id && target !== this.lastProtected);
         default:
           return [];
       }
@@ -152,6 +166,7 @@ export class Game {
 
     const doctorId = alive.find((id) => this.roles[id] === 'doctor');
     const protectedTarget = doctorId ? this.choices[doctorId] ?? '' : '';
+    this.lastProtected = protectedTarget || undefined;
 
     const seerId = alive.find((id) => this.roles[id] === 'seer');
     const inspectedTarget = seerId ? this.choices[seerId] : undefined;
@@ -199,7 +214,9 @@ export class Game {
     }
 
     const voteRound = this.round;
-    if (leaders.length === 1) {
+    // A player is exiled only with more than half of the ballots cast (abstentions do not count).
+    const majority = leaders.length === 1 && highScore * 2 > votes.length;
+    if (majority) {
       const expelled = leaders[0];
       this.dead.push(expelled);
       this.fate[expelled] = 'vote';
@@ -213,16 +230,20 @@ export class Game {
         abstainCount,
       };
     } else {
-      // Original rules: a tie (or no votes) means nobody is voted out.
+      // A tie, no votes, or a top choice without a majority means nobody is voted out.
       const tied = leaders.length > 1;
+      const noMajority = leaders.length === 1;
       this.news = tied
         ? `คะแนนเสมอกัน (${leaders.join(', ')}) ไม่มีผู้ถูกคัดออก`
-        : 'ไม่มีผู้ถูกคัดออกจากการลงคะแนน';
+        : noMajority
+          ? 'ไม่มีใครได้คะแนนเกินครึ่ง ไม่มีผู้ถูกคัดออก'
+          : 'ไม่มีผู้ถูกคัดออกจากการลงคะแนน';
       this.lastVerdict = {
         seq: ++this.verdictSeq,
         kind: 'vote_none',
         round: voteRound,
         tiedIds: tied ? [...leaders] : undefined,
+        noMajority: noMajority || undefined,
         tally,
         abstainCount,
       };

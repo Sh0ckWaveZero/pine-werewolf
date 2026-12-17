@@ -18,6 +18,7 @@ export type ClientVerdict = {
   targetName?: string;
   targetRole?: string;
   tiedNames?: string[];
+  noMajority?: boolean;
   tally?: { name: string; votes: number }[];
   abstainCount?: number;
   winner?: string;
@@ -66,6 +67,14 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
           tag: "TIE",
           headline: "คะแนนเสมอกัน",
           sub: `ไม่มีใครถูกคัดออก (${verdict.tiedNames.join(", ")})`,
+          Icon: Scale,
+        };
+      if (verdict.noMajority)
+        return {
+          tone: "tie",
+          tag: "NO MAJORITY",
+          headline: "ไม่มีเสียงข้างมาก",
+          sub: "ไม่มีใครได้คะแนนเกินครึ่ง จึงไม่มีใครถูกคัดออก",
           Icon: Scale,
         };
       return {

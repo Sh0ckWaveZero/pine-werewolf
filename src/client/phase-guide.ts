@@ -7,6 +7,7 @@ export type PhaseGuideInput = {
   paused: boolean;
   choiceName: string;
   playerCount: number;
+  quietNight?: boolean;
 };
 
 export type PhaseGuide = {
@@ -26,7 +27,7 @@ const nightAct: Record<string, { title: string; hint: string }> = {
   },
   doctor: {
     title: "หมอ · เลือกคนที่จะปกป้อง",
-    hint: "แตะที่นั่งเพื่อปกป้อง ป้องกันตัวเองได้ และเลือกคนเดิมซ้ำได้",
+    hint: "แตะที่นั่งเพื่อปกป้อง เลือกตัวเองไม่ได้ และห้ามเลือกคนเดิมสองคืนติดกัน",
   },
 };
 
@@ -62,6 +63,18 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
   }
   switch (i.phase) {
     case "night": {
+      if (i.quietNight) {
+        const wolf = i.role === "wolf" && !i.dead;
+        return {
+          tone: "wait",
+          title: "คืนแรก · ทำความรู้จัก",
+          hint: i.gm
+            ? "ไม่มีใครลงมือคืนนี้ หมาป่าได้คุยกัน เมื่อพร้อมกดประกาศผล"
+            : wolf
+              ? "ทักทายพวกพ้องผ่านแชตลับหรือไมค์ ไม่มีใครตายในคืนนี้"
+              : "คืนแรกยังไม่มีใครลงมือ รอฟ้าสาง",
+        };
+      }
       if (i.gm) {
         return {
           tone: "wait",

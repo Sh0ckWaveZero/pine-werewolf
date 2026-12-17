@@ -65,7 +65,7 @@ describe('Game', () => {
     const wolves = playersWithRole(game, 'wolf');
     const doctor = playersWithRole(game, 'doctor')[0];
     const seer = playersWithRole(game, 'seer')[0];
-    const victim = townTargets(game)[0];
+    const victim = townTargets(game).find((id) => id !== doctor)!;
     const inspected = IDS.find((id) => id !== seer)!;
 
     for (const wolf of wolves) game.choose(wolf, victim);
@@ -82,26 +82,93 @@ describe('Game', () => {
     expect(game.choices).toEqual({});
   });
 
-  it('allows doctor self-protection, including the same person again, and rejects invalid night actions', () => {
+  it('bars the doctor from self-protection and from the same person two nights running', () => {
     const game = new Game(IDS);
     const doctor = playersWithRole(game, 'doctor')[0];
     const wolf = playersWithRole(game, 'wolf')[0];
     const otherWolf = playersWithRole(game, 'wolf')[1];
+    const protectee = townTargets(game).find((id) => id !== doctor)!;
 
-    expect(game.targets(doctor)).toContain(doctor);
+    expect(game.targets(doctor)).not.toContain(doctor);
+    expect(game.targets(doctor)).toContain(protectee);
     expect(game.targets(wolf)).not.toContain(otherWolf);
     expect(game.targets(IDS.find((id) => game.roles[id] === 'villager')!)).toEqual([]);
     expect(() => game.choose(doctor, 'not-a-player')).toThrow();
+    expect(() => game.choose(doctor, doctor)).toThrow();
     expect(() => game.choose(wolf, otherWolf)).toThrow();
 
-    game.choose(doctor, doctor);
+    game.choose(doctor, protectee);
     advanceToVote(game);
     for (const id of IDS) game.choose(id, 'abstain');
     game.next();
 
     expect(game.phase).toBe('night');
     expect(game.round).toBe(2);
-    expect(game.targets(doctor)).toContain(doctor);
+    expect(game.targets(doctor)).not.toContain(protectee);
+    expect(game.targets(doctor)).not.toContain(doctor);
+    expect(() => game.choose(doctor, protectee)).toThrow();
+
+    // Skipping a night clears the restriction.
+    advanceToVote(game);
+    for (const id of IDS) game.choose(id, 'abstain');
+    game.next();
+    expect(game.round).toBe(3);
+    expect(game.targets(doctor)).toContain(protectee);
+  });
+
+  it('keeps night 1 quiet when the introduction rule is on', () => {
+    const game = new Game(IDS, { openingDay: true, quietFirstNight: true });
+    expect(game.quietNight).toBe(false);
+    game.next(); // day -> vote
+    game.next(); // vote -> night 1
+    expect(game.phase).toBe('night');
+    expect(game.round).toBe(1);
+    expect(game.quietNight).toBe(true);
+    for (const id of IDS) expect(game.targets(id)).toEqual([]);
+    const wolf = playersWithRole(game, 'wolf')[0];
+    expect(() => game.choose(wolf, townTargets(game)[0])).toThrow();
+
+    game.next(); // night -> dawn
+    expect(game.dead).toEqual([]);
+    expect(game.lastVerdict?.kind).toBe('dawn_safe');
+    game.next(); // dawn -> day
+    game.next(); // day -> vote
+    for (const id of IDS) game.choose(id, 'abstain');
+    game.next();
+    expect(game.round).toBe(2);
+    expect(game.quietNight).toBe(false);
+    expect(game.targets(wolf).length).toBeGreaterThan(0);
+  });
+
+  it('exiles only a player with more than half of the ballots cast', () => {
+    const vote = (ballots: Record<string, string>) => {
+      const game = new Game(IDS);
+      advanceToVote(game);
+      for (const [voter, target] of Object.entries(ballots)) game.choose(voter, target);
+      game.next();
+      return game;
+    };
+
+    // 3 of 4 ballots: majority.
+    let game = vote({ a: 'h', b: 'h', c: 'h', d: 'g', e: 'abstain', f: 'abstain' });
+    expect(game.lastVerdict?.kind).toBe('vote_exile');
+    expect(game.dead).toEqual(['h']);
+
+    // 2 of 4 ballots is only half: a tie for the lead or not, nobody goes.
+    game = vote({ a: 'h', b: 'h', c: 'g', d: 'f' });
+    expect(game.lastVerdict?.kind).toBe('vote_none');
+    expect(game.lastVerdict?.noMajority).toBe(true);
+    expect(game.dead).toEqual([]);
+
+    // A plain tie.
+    game = vote({ a: 'h', b: 'h', c: 'g', d: 'g' });
+    expect(game.lastVerdict?.kind).toBe('vote_none');
+    expect(game.lastVerdict?.tiedIds?.sort()).toEqual(['g', 'h']);
+    expect(game.lastVerdict?.noMajority).toBeUndefined();
+
+    // A lone ballot is a majority of one.
+    game = vote({ a: 'h', b: 'abstain' });
+    expect(game.dead).toEqual(['h']);
   });
 
   it('does not kill on tied or missing wolf votes', () => {
@@ -241,7 +308,7 @@ describe('Game', () => {
     ]);
 
     // Night 2 doctor save -> dawn_safe
-    const saveVictim = townTargets(game)[0];
+    const saveVictim = townTargets(game).find((id) => id !== doctor)!;
     wolves.forEach((w) => game.choose(w, saveVictim));
     if (!game.dead.includes(doctor)) game.choose(doctor, saveVictim);
     game.next();
