@@ -1,0 +1,55 @@
+.seasonLayer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+.seasonPicker {
+  position: relative;
+}
+.seasonMenu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 5;
+  min-width: 214px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 14px;
+  border: var(--border);
+  background: #0b1425f2;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 36px #000a;
+}
+.tools .seasonMenu button {
+  width: 100%;
+  height: auto;
+  min-height: 40px;
+  border-radius: 9px;
+  padding: 8px 12px;
+  justify-content: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  background: transparent;
+  backdrop-filter: none;
+  border-color: transparent;
+  color: #e8edf8;
+  text-align: left;
+}
+.tools .seasonMenu button:hover:enabled {
+  background: #1b2c4a;
+}
+.tools .seasonMenu button.on {
+  color: var(--gold);
+  background: #2a2418;
+  border-color: #efca8744;
+}
+.seasonMenu svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}

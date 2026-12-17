@@ -192,8 +192,9 @@ class Room {
                   ? this.describe(g.lastVerdict.targetId)
                   : undefined,
                 targetRole:
-                  (g.lastVerdict.kind === "vote_exile" ||
-                    g.lastVerdict.kind === "dawn_kill") &&
+                  (g.lastVerdict.kind === "dawn_kill" ||
+                    (g.lastVerdict.kind === "vote_exile" &&
+                      g.phase === "end")) &&
                   g.lastVerdict.targetId
                     ? g.roles[g.lastVerdict.targetId]
                     : undefined,

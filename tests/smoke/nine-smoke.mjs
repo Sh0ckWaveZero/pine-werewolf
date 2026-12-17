@@ -436,6 +436,8 @@ try {
   await Promise.all(
     clients.map(({ page }) => page.waitForSelector(".room.dawn")),
   );
+  await gm.locator(".verdictBack").click();
+  await gm.getByRole("button", { name: /^รับทราบ/ }).click();
   await click(gm, "เริ่มพูดคุย");
   await click(gm, "ยืนยัน");
   await Promise.all(

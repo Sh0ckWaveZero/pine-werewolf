@@ -41,9 +41,14 @@ const roleIcons = { wolf: PawPrint, seer: Eye, doctor: Cross, villager: House };
 import { useCountdown } from "./countdown";
 import { playChatSound, unlockChatAudio } from "./chat-audio";
 import { Deal, RoleCard } from "./reveal";
-import { VerdictReveal, type ClientVerdict } from "./verdict";
+import { VerdictReveal, VictoryFx, type ClientVerdict } from "./verdict";
 import { playSeatFlip } from "./verdict-audio";
 import { Intro } from "./intro";
+import {
+  SeasonCanvas,
+  SeasonPicker,
+  useSeason,
+} from "./season-picker";
 import { phaseGuide } from "./phase-guide";
 import {
   clearTabSession,
@@ -245,6 +250,37 @@ function Scene({ fire = false, lit = true }) {
   }, [fire]);
   useEffect(() => handle.current?.setLit(lit), [lit]);
   return <div ref={ref} className={fire ? "fire" : "sky"} aria-hidden />;
+}
+function hasLiveAudio(p: Person): boolean {
+  return !!media.streams
+    .get(p.id)
+    ?.getAudioTracks()
+    .some((t) => t.enabled && t.readyState === "live");
+}
+/** Mic and camera state on a seat: on, off, or blocked by the rules or the GM. */
+function SeatMedia({ p, self, inline = false }: { p: Person; self: boolean; inline?: boolean }) {
+  const state = (on: boolean) =>
+    p.mute ? "muted" : !p.allowed ? "blocked" : on ? "on" : "off";
+  const kinds = [
+    { key: "mic", st: state(hasLiveAudio(p)), name: "ไมค์", On: Mic, Off: MicOff },
+    { key: "cam", st: state(hasLiveVideo(p, self)), name: "กล้อง", On: Video, Off: VideoOff },
+  ] as const;
+  const why = { on: "เปิดอยู่", off: "ปิดอยู่", blocked: "ปิดตามกติกาช่วงนี้", muted: "GM ระงับ" };
+  return (
+    <div className={inline ? "seatMedia inline" : "seatMedia"}>
+      {kinds.map(({ key, st, name, On, Off }) => (
+        <i
+          key={key}
+          className={st}
+          title={`${name} ${why[st]}`}
+          role="img"
+          aria-label={`${p.name} ${name} ${why[st]}`}
+        >
+          {st === "on" ? <On aria-hidden="true" /> : <Off aria-hidden="true" />}
+        </i>
+      ))}
+    </div>
+  );
 }
 function hasLiveVideo(p: Person, self: boolean): boolean {
   const stream = media.streams.get(p.id);
@@ -476,6 +512,7 @@ function App() {
     [formError, setFormError] = useState(""),
     [sound, audio] = useState(false),
     [full, fullscreen] = useState(false),
+    season = useSeason(),
     [online, status] = useState(false),
     [av, setAv] = useState("connecting"),
     [draft, write] = useState(""),
@@ -890,6 +927,13 @@ function App() {
   return (
     <>
       <div className="tools">
+        {!s && (
+          <SeasonPicker
+            pref={season.pref}
+            active={season.active}
+            choose={season.choose}
+          />
+        )}
         <button
           type="button"
           title={sound ? "ปิดเสียงบรรยากาศ" : "เปิดเสียงบรรยากาศ"}
@@ -916,6 +960,7 @@ function App() {
       {!s ? (
         <main>
           <Scene />
+          {season.active && <SeasonCanvas kind={season.active} />}
           <div className="menu">
             <div className="ornament">
               <i />
@@ -1134,6 +1179,7 @@ function App() {
                               {a.id === s.id ? " (คุณ)" : ""}
                             </span>
                           </button>
+                          <SeatMedia p={a} self={a.id === s.id} />
                           <small>
                             {!a.online
                               ? "ออฟไลน์"
@@ -1251,6 +1297,7 @@ function App() {
                   </small>
                   {gm?.name}
                   {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
+                  {gm && <SeatMedia p={gm} self={s.gm} inline />}
                 </section>
               </div>
               <div className="roleRoster">
@@ -1288,7 +1335,7 @@ function App() {
                 </button>
               )}
               {end && (
-                <p className="winner" role="status">
+                <p className={"winner " + s.winner} role="status">
                   {s.winner === "wolves" ? "หมาป่า" : "ชาวบ้าน"}ชนะ
                 </p>
               )}
@@ -1478,6 +1525,9 @@ function App() {
             </aside>
           </div>
         </div>
+      )}
+      {s && end && (s.winner === "wolves" || s.winner === "villagers") && (
+        <VictoryFx side={s.winner} intense={false} />
       )}
       {s && verdictModal && s.phase !== "intro" && s.phase !== "deal" && (
         <VerdictReveal

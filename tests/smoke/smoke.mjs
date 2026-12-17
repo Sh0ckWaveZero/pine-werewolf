@@ -75,6 +75,8 @@ try {
   );
   await click(gm, "ประกาศผล");
   await click(gm, "ยืนยัน");
+  await gm.locator(".verdictBack").click();
+  await gm.getByRole("button", { name: /^รับทราบ/ }).click();
   await click(gm, "เริ่มพูดคุย");
   await click(gm, "ยืนยัน");
   await click(gm, "เปิดโหวต");
