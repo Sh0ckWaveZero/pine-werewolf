@@ -99,7 +99,7 @@ type Person = {
   choice?: string;
   locked?: boolean;
   dead: boolean;
-  fate?: "wolf" | "vote";
+  fate?: "wolf" | "vote" | "left";
   mute: boolean;
 };
 type State = {
@@ -821,17 +821,13 @@ function App() {
           location.reload();
           return;
         }
-        if (e.code === 4002 || e.code === 4003) {
+        if (e.code === 4003) {
           clearTabSession();
           activeCodeRef.current = "";
           setLiveRooms([]);
           state(undefined);
           history.replaceState(null, "", gameRoot);
-          toast(
-            e.code === 4002
-              ? "ออกจากห้องชั่วคราว · กลับเข้าห้องเดิมได้จากหน้าหลัก"
-              : "เปิดห้องนี้ในแท็บอื่นแล้ว",
-          );
+          toast("เปิดห้องนี้ในแท็บอื่นแล้ว");
           setTimeout(connect, 250);
           return;
         }
@@ -1667,7 +1663,7 @@ function App() {
               ? "ปิดห้องสำหรับทุกคน"
               : lobby
                 ? "ออกจากห้องนี้"
-                : "ออกชั่วคราว (กลับเข้าห้องเดิมได้)"
+                : "ออกจากเกมถาวร (ตกรอบ กลับเข้าห้องเดิมไม่ได้)"
           }
           cancel={() => setConfirmKind("")}
           confirmChoice={() => {
