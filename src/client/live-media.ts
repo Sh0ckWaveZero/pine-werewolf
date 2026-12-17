@@ -17,6 +17,8 @@ const VIDEO_OPTIONS = {
 /** LiveKit room client that keeps the existing Feed MediaStream contract. */
 export class LiveMedia {
   readonly streams = new Map<string, MediaStream>();
+  /** Players whose audio we hold and who are talking right now. */
+  speaking: ReadonlySet<string> = new Set();
 
   private readonly onChanged: () => void;
   private readonly onError: (message: string) => void;
@@ -369,6 +371,23 @@ export class LiveMedia {
         return;
       this.reportError("รับภาพหรือเสียงจากผู้เล่นไม่สำเร็จ");
     });
+    room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+      if (!this.isCurrentRoom(room, version)) return;
+      // Only count audio this client holds, so a night-time wolf never shows as speaking to others.
+      const next = new Set(
+        speakers
+          .map((a) => a.identity)
+          .filter(
+            (id) =>
+              (id === this.self || this.peers.has(id)) &&
+              this.streams
+                .get(id)
+                ?.getAudioTracks()
+                .some((t) => t.enabled && t.readyState === "live"),
+          ),
+      );
+      this.setSpeaking(next);
+    });
     room.on(RoomEvent.TrackMuted, (_publication, participant) => {
       if (!this.isCurrentRoom(room, version)) return;
       if (
@@ -655,7 +674,17 @@ export class LiveMedia {
     );
   }
 
+  private setSpeaking(next: ReadonlySet<string>): void {
+    const same =
+      next.size === this.speaking.size &&
+      [...next].every((id) => this.speaking.has(id));
+    if (same) return;
+    this.speaking = next;
+    this.onChanged();
+  }
+
   private clearStreams(): void {
+    this.speaking = new Set();
     for (const [id, stream] of this.streams) {
       for (const track of stream.getTracks()) {
         stream.removeTrack(track);

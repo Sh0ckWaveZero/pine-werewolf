@@ -132,6 +132,7 @@ type State = {
 };
 type MediaLike = {
   readonly streams: Map<string, MediaStream>;
+  readonly speaking: ReadonlySet<string>;
   sync(
     self: string,
     peers: string[],
@@ -149,6 +150,7 @@ function createLazyMedia(
   error: (msg: string) => void,
 ): MediaLike {
   const empty = new Map<string, MediaStream>();
+  const nobody: ReadonlySet<string> = new Set();
   let inner: MediaLike | null = null;
   let loading: Promise<MediaLike> | null = null;
   let lastSync: [string, string[], boolean, boolean?, string[]?] | null = null;
@@ -173,6 +175,9 @@ function createLazyMedia(
   return {
     get streams() {
       return inner ? inner.streams : empty;
+    },
+    get speaking() {
+      return inner ? inner.speaking : nobody;
     },
     sync(self, peers, allowed, resume, audience) {
       if (closed) return;
@@ -267,6 +272,10 @@ function hasLiveAudio(p: Person): boolean {
     ?.getAudioTracks()
     .some((t) => t.enabled && t.readyState === "live");
 }
+/** True while this player is talking and the rules let their mic through. */
+function isSpeaking(p: Person): boolean {
+  return !p.mute && p.allowed && media.speaking.has(p.id);
+}
 /** Why the rules keep this seat's mic and camera shut right now. */
 function lockReason(p: Person, phase: string): string {
   if (p.dead) return "เสียชีวิต ใช้ไมค์และกล้องไม่ได้";
@@ -303,8 +312,8 @@ function SeatMedia({
       {kinds.map(({ key, st, name, On, Off }) => (
         <i
           key={key}
-          className={st}
-          title={`${name}: ${why[st]}`}
+          className={key === "mic" && st === "on" && isSpeaking(p) ? "on speaking" : st}
+          title={`${name}: ${key === "mic" && st === "on" && isSpeaking(p) ? "กำลังพูด" : why[st]}`}
           role="img"
           aria-label={`${p.name} ${name}: ${why[st]}`}
         >
@@ -1206,7 +1215,8 @@ function App() {
                         i +
                         (a?.id === s.id ? " self" : "") +
                         (target ? " target" : "") +
-                        (a?.dead ? " dead" : "")
+                        (a?.dead ? " dead" : "") +
+                        (a && isSpeaking(a) ? " speaking" : "")
                       }
                     >
                       {a ? (
@@ -1356,7 +1366,7 @@ function App() {
             </div>
             <aside>
               <div className="host">
-                <div>
+                <div className={gm && isSpeaking(gm) ? "speaking" : undefined}>
                   <Feed p={gm!} self={s.gm} />
                 </div>
                 <section>

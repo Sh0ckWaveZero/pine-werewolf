@@ -471,6 +471,19 @@ try {
   for (const page of wolfPages)
     assert.equal(await liveRemotes(page), 2, "wolf hears the GM and the other wolf");
   assert.equal(await liveRemotes(gm), 2, "GM hears both wolves");
+  // The fake mic plays a tone, so wolves and the GM see a speaking wolf seat. Other players must see no speaking seat (the GM tile may glow), or a wolf would be exposed.
+  const speakingSeats = (page) =>
+    page.evaluate(
+      () => document.querySelectorAll(".seat.speaking").length,
+    );
+  for (const page of [...wolfPages, gm])
+    await page.waitForFunction(
+      () => document.querySelectorAll(".seat.speaking").length > 0,
+      null,
+      { timeout: 15_000 },
+    );
+  for (const page of otherPages)
+    assert.equal(await speakingSeats(page), 0, "non-wolf never sees a wolf speaking at night");
   await gm.waitForFunction(
     () => {
       const own = document.querySelector(".host video");
@@ -492,7 +505,8 @@ try {
     "PASS night: only wolves keep media, and only wolves and the GM receive it",
   );
 
-  await verifySFU(1);
+  // Night: the GM and the two wolves may publish.
+  await verifySFU(3);
   await click(gm, "ประกาศผล");
   await click(gm, "ยืนยัน");
   await Promise.all(
