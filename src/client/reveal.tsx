@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from "react";
 import "./reveal.css";
-import { HoloLayers } from "./holo";
+import { HoloLayers, startGyro } from "./holo";
 import {
   playDealCue,
   playRoleReveal,
@@ -192,6 +192,7 @@ export function Deal({
               aria-label={me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
               disabled={me.accepted}
               onClick={() => {
+                startGyro(); // the flip tap is the user gesture iOS needs for its motion prompt
                 if (audio.current) playDealCue(audio.current, "flip");
                 act("flip");
               }}
