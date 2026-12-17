@@ -67,7 +67,7 @@ try {
   await click(gm, "เปิดโหวต");
   await click(gm, "ยืนยัน");
   await Promise.all(players.map((p) => p.locator(".room.vote").waitFor()));
-  await click(gm, "สรุปคะแนน");
+  await click(gm, "เปิดผลโหวต");
   await click(gm, "ยืนยัน");
   await Promise.all(players.map((p) => p.locator(".room.night").waitFor()));
   // Nobody voted, so the tie verdict card pops up for players; close it.

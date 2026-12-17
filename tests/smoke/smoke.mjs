@@ -73,7 +73,7 @@ try {
   await click(gm, "เปิดโหวต");
   await click(gm, "ยืนยัน");
   await p.waitForSelector(".room.vote");
-  await click(gm, "สรุปคะแนน");
+  await click(gm, "เปิดผลโหวต");
   await click(gm, "ยืนยัน");
   await p.waitForSelector(".room.night");
   await p.waitForFunction(
@@ -89,7 +89,7 @@ try {
   await click(gm, "ยืนยัน");
   await p.waitForSelector(".room.vote");
   await p.screenshot({ path: "/tmp/playing.png", fullPage: true });
-  await click(gm, "สรุปคะแนน");
+  await click(gm, "เปิดผลโหวต");
   await click(gm, "ยืนยัน");
   console.log("passed");
 } finally {

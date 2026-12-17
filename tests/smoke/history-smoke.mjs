@@ -239,7 +239,7 @@ try {
   await click(gmPage, "เปิดโหวต");
   await click(gmPage, "ยืนยัน");
   await playerPage.waitForSelector(".room.vote");
-  await click(gmPage, "สรุปคะแนน");
+  await click(gmPage, "เปิดผลโหวต");
   await click(gmPage, "ยืนยัน");
   await playerPage.waitForSelector(".room.night");
   await click(gmPage, "ประกาศผล");
@@ -259,7 +259,7 @@ try {
   await card(1).locator(".historyHead").click();
   const outcome = await card(1).locator(".historyOutcome").textContent();
   await card(1).locator(".historyHead").click();
-  assert.match(outcome, /ถูกคัดออก|เสมอ|คะแนน/);
+  assert.match(outcome, /ถูกขับออก|เสมอ|ไม่ถึงครึ่ง|คะแนน/);
 
   // Night 2 is the first with actions. Bots may finish it by themselves before
   // the human player acts, so only press the night button while it is still night.
@@ -269,7 +269,7 @@ try {
   await click(gmPage, "เปิดโหวต");
   await click(gmPage, "ยืนยัน");
   await playerPage.waitForSelector(".room.vote");
-  await click(gmPage, "สรุปคะแนน");
+  await click(gmPage, "เปิดผลโหวต");
   await click(gmPage, "ยืนยัน");
   await playerPage.waitForSelector(".room.night, .room.dawn");
   if (await playerPage.locator(".room.night").count()) {

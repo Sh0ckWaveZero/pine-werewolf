@@ -397,7 +397,7 @@ try {
       page.waitForSelector(".room.vote", { timeout: 20_000 }),
     ),
   );
-  await click(gm, "สรุปคะแนน");
+  await click(gm, "เปิดผลโหวต");
   await click(gm, "ยืนยัน");
   await Promise.all(
     clients.map(({ page }) =>

@@ -251,9 +251,9 @@ export class Game {
     if (killed && killTarget) {
       this.dead.push(killTarget);
       this.fate[killTarget] = 'wolf';
-      this.news = `รุ่งเช้า ${killTarget} ถูกพบว่าเสียชีวิต`;
+      this.news = `เมื่อคืน ${killTarget} ถูกหมาป่าล่า`;
     } else {
-      this.news = 'รุ่งเช้ามาถึงโดยไม่มีผู้เสียชีวิต';
+      this.news = 'คืนที่ผ่านมาสงบสุข · ไม่มีใครตาย';
     }
     this.lastVerdict = {
       seq: ++this.verdictSeq,
@@ -338,7 +338,7 @@ export class Game {
       const expelled = leaders[0];
       this.dead.push(expelled);
       this.fate[expelled] = 'vote';
-      this.news = `ที่ประชุมลงคะแนนคัด ${expelled} ออกจากเกม`;
+      this.news = `หมู่บ้านลงมติขับ ${expelled} ออกจากเกม`;
       this.lastVerdict = {
         seq: ++this.verdictSeq,
         kind: 'vote_exile',
@@ -352,10 +352,10 @@ export class Game {
       const tied = leaders.length > 1;
       const noMajority = leaders.length === 1;
       this.news = tied
-        ? `คะแนนเสมอกัน (${leaders.join(', ')}) ไม่มีผู้ถูกคัดออก`
+        ? `คะแนนเสมอกัน (${leaders.join(', ')}) ไม่มีใครถูกขับออก`
         : noMajority
-          ? 'ไม่มีใครได้คะแนนเกินครึ่ง ไม่มีผู้ถูกคัดออก'
-          : 'ไม่มีผู้ถูกคัดออกจากการลงคะแนน';
+          ? 'เสียงไม่ถึงครึ่ง · ไม่มีใครถูกขับออก'
+          : 'ยังไม่มีใครถูกขับออก';
       this.lastVerdict = {
         seq: ++this.verdictSeq,
         kind: 'vote_none',
