@@ -1248,6 +1248,34 @@ aside input {
 .seat small {
   z-index: 3;
 }
+
+@media (min-width: 901px) {
+  .mobileChatToggle, .minimizeChat, .chatBackdrop { display: none; }
+}
+@media (max-width: 900px) {
+  .phaseTools { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .mobileChatToggle { position: relative; min-width: 44px; min-height: 44px; padding: 8px; }
+  .unreadBadge { position: absolute; top: -5px; right: -5px; min-width: 19px; height: 19px; padding: 0 4px; border-radius: 99px; background: #d83d43; color: white; font: 700 11px/19px sans-serif; text-align: center; }
+  .mobileChatSheet { display: flex; padding: 12px; border: 0; background: transparent; }
+  .mobileChatSheet[data-open="false"] > .chatHeading,
+  .mobileChatSheet[data-open="false"] > .log,
+  .mobileChatSheet[data-open="false"] > form { display: none; }
+  .mobileChatSheet[data-open="true"] {
+    display: flex; position: fixed; z-index: 100; inset: auto 0 0; width: 100%;
+    max-height: min(78dvh, 680px); overflow: auto; border-radius: 20px 20px 0 0;
+    padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+    background: #0b1424f7; box-shadow: 0 0 0 100vmax #0009, 0 -12px 40px #0009;
+  }
+  .mobileChatSheet[data-open="true"] > :not(.chatHeading):not(.log):not(form) { display: none; }
+  .mobileChatSheet .chatHeading { justify-content: space-between; margin: 0; }
+  .mobileChatSheet .minimizeChat { display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; }
+  .mobileChatSheet .minimizeChat svg { width: 20px; height: 20px; }
+  html.chatLock, html.chatLock body { overflow: hidden; overscroll-behavior: none; }
+  .chatBackdrop { position: fixed; inset: 0; z-index: 99; background: #0009; touch-action: none; }
+  .mobileChatSheet[data-open="true"] { overscroll-behavior: contain; touch-action: pan-y; box-shadow: 0 -12px 40px #0009; }
+  .mobileChatSheet .log { min-height: 120px; max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .mobileChatSheet form { position: sticky; bottom: 0; background: #0b1424; padding-bottom: env(safe-area-inset-bottom); }
+}
 .choice {
   width: min(400px, calc(100% - 32px));
   padding: 0;
@@ -1302,14 +1330,24 @@ aside input {
   padding: 14px 20px 14px 22px;
   border-radius: 14px;
   border: var(--border);
-  border-left: 5px solid var(--gt);
   background:
-    linear-gradient(90deg, color-mix(in srgb, var(--gt) 16%, transparent), transparent 55%),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--gt) 16%, transparent),
+      transparent 55%
+    ),
     #0a1426e0;
   box-shadow: 0 6px 20px #00000040;
   text-align: left;
   --gt: #8fa4c8;
 }
+.lobbyReady { width: 100%; display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.lobbyReady > button { width: 100%; min-height: 52px; font-size: 18px; }
+.lobbyReady > span { align-self: center; color: #c4d0e4; font-size: 13px; }
+.lobbyReady .readyGold { color: #261b12; background: linear-gradient(115deg,#f9dfab,#eac07c); border-color: #ffe6b7; }
+.board .lobbyReady button.readyOn { color: #d9ffeb; background: linear-gradient(115deg,#176443,#104b36); border-color: #72e0a9; box-shadow: 0 0 18px #38c87966, inset 0 0 0 2px #baffd133; }
+.gmStart:enabled { box-shadow: 0 0 22px #efca8780, inset 0 0 0 2px #fff4dc66; }
+@media (prefers-reduced-motion: no-preference) { .lobbyReady .readyGold { animation: guidePulse 2.2s ease-in-out infinite; } }
 .phaseGuide strong {
   font-size: 18px;
   line-height: 1.35;
@@ -1385,13 +1423,15 @@ aside input {
 }
 
 .clawMarks {
-  fill: #c2362f;
-  filter: drop-shadow(0 0 5px #ff3b2e66) drop-shadow(0 2px 5px #000c);
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px #000e) drop-shadow(0 0 5px #b71f2b66);
 }
+.clawShadow { fill: #08090d; }
+.clawHighlight { fill: none; stroke: #ffd6a8; stroke-width: .7; stroke-linecap: round; opacity: .8; }
 .seat .seatDeadMark .clawMarks {
   width: 40px;
   height: 40px;
-  fill: #d4443a;
 }
 .seat .seatDeadMark:has(.clawMarks) {
   top: 34%;
@@ -1509,6 +1549,24 @@ aside input {
   .seatMedia i.speaking {
     animation: speakingBadge 0.7s ease-in-out infinite;
   }
+  .seatMedia i.speaking::before,
+  .seatMedia i.speaking::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    z-index: 0;
+    border: 1px solid #7fe6ab;
+    border-radius: 50%;
+    pointer-events: none;
+    animation: micRipple 1.4s ease-out infinite;
+  }
+  .seatMedia i.speaking::after {
+    animation-delay: 0.7s;
+  }
+  .seatMedia i.speaking svg {
+    position: relative;
+    z-index: 1;
+  }
   @keyframes speakingRing {
     50% {
       box-shadow:
@@ -1521,4 +1579,25 @@ aside input {
       transform: scale(1.18);
     }
   }
+  @keyframes micRipple {
+    0% {
+      opacity: 0.72;
+      transform: scale(0.85);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(2.1);
+    }
+  }
+}
+.packNote {
+  text-align: center;
+  font-size: 13px;
+  color: #f2d9b4;
+  margin: 5px auto;
+}
+.packNote span {
+  display: block;
+  font-weight: 600;
+  color: #ffc08f;
 }

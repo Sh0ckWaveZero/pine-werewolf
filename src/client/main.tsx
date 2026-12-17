@@ -28,6 +28,7 @@ import {
   Play,
   ChevronRight,
   Radio,
+  MessageCircle,
   RotateCcw,
   ScrollText,
   Lock,
@@ -41,17 +42,15 @@ import { PawPrint, Eye, Cross, House } from "lucide-react";
 const roleIcons = { wolf: PawPrint, seer: Eye, doctor: Cross, villager: House };
 import { useCountdown } from "./countdown";
 import { playChatSound, unlockChatAudio } from "./chat-audio";
+import { ClawMarks } from "./claw-marks";
 import { Deal, RoleCard } from "./reveal";
 import { VerdictReveal, VictoryFx, type ClientVerdict } from "./verdict";
 import { playSeatFlip } from "./verdict-audio";
 import { Intro } from "./intro";
-import {
-  SeasonCanvas,
-  SeasonPicker,
-  useSeason,
-} from "./season-picker";
+import { SeasonCanvas, SeasonPicker, useSeason } from "./season-picker";
 import { phaseGuide } from "./phase-guide";
-import { installAudioUnlock } from "./audio-core";
+import { installAudioUnlock, sharedAudio } from "./audio-core";
+import { playDealCue } from "./reveal-audio";
 import {
   clearTabSession,
   findSavedRoom,
@@ -71,14 +70,16 @@ const role: Record<string, string> = {
 };
 const phases: Record<string, string> = {
   lobby: "ห้องรอ",
+  day: "กลางวัน",
   night: "กลางคืน",
   dawn: "รุ่งเช้า",
-  day: "กลางวัน",
   vote: "ลงคะแนน",
   end: "จบเกม",
 };
-const playerNameOf = (s: { people: { id: string; name: string }[] }, id: string) =>
-  s.people.find((a) => a.id === id)?.name || "งดออกเสียง";
+const playerNameOf = (
+  s: { people: { id: string; name: string }[] },
+  id: string,
+) => s.people.find((a) => a.id === id)?.name || "งดออกเสียง";
 const next: Record<string, string> = {
   night: "ประกาศผล",
   dawn: "เริ่มพูดคุย",
@@ -139,6 +140,7 @@ type MediaLike = {
     allowed: boolean,
     resume?: boolean,
     audience?: string[],
+    stopTracks?: boolean,
   ): void;
   connect(url: string, token: string): Promise<void>;
   toggle(kind: "audio" | "video"): Promise<void>;
@@ -153,7 +155,9 @@ function createLazyMedia(
   const nobody: ReadonlySet<string> = new Set();
   let inner: MediaLike | null = null;
   let loading: Promise<MediaLike> | null = null;
-  let lastSync: [string, string[], boolean, boolean?, string[]?] | null = null;
+  let lastSync:
+    | [string, string[], boolean, boolean?, string[]?, boolean?]
+    | null = null;
   let closed = false;
   function load(): Promise<MediaLike> {
     if (inner) return Promise.resolve(inner);
@@ -179,10 +183,10 @@ function createLazyMedia(
     get speaking() {
       return inner ? inner.speaking : nobody;
     },
-    sync(self, peers, allowed, resume, audience) {
+    sync(self, peers, allowed, resume, audience, stopTracks) {
       if (closed) return;
-      lastSync = [self, peers, allowed, resume, audience];
-      if (inner) inner.sync(self, peers, allowed, resume, audience);
+      lastSync = [self, peers, allowed, resume, audience, stopTracks];
+      if (inner) inner.sync(self, peers, allowed, resume, audience, stopTracks);
       else void load();
     },
     async connect(url, token) {
@@ -230,15 +234,6 @@ function ambient() {
   }
   return true;
 }
-function ClawMarks() {
-  return (
-    <svg viewBox="0 0 48 48" aria-hidden="true" className="clawMarks">
-      <path d="M12 3c4 12 6 26 5 42-4-13-6-27-5-42Z" />
-      <path d="M24 2c4 13 6 28 5 45-4-14-6-29-5-45Z" />
-      <path d="M36 4c4 12 6 25 4 40-4-12-6-26-4-40Z" />
-    </svg>
-  );
-}
 function DeadIcon({ fate }: { fate?: string }) {
   return fate === "wolf" ? <ClawMarks /> : <Skull aria-hidden="true" />;
 }
@@ -274,7 +269,7 @@ function hasLiveAudio(p: Person): boolean {
 }
 /** True while this player is talking and the rules let their mic through. */
 function isSpeaking(p: Person): boolean {
-  return !p.mute && p.allowed && media.speaking.has(p.id);
+  return !p.mute && p.allowed && hasLiveAudio(p) && media.speaking.has(p.id);
 }
 /** Why the rules keep this seat's mic and camera shut right now. */
 function lockReason(p: Person, phase: string): string {
@@ -298,8 +293,20 @@ function SeatMedia({
   const state = (on: boolean) =>
     p.mute ? "muted" : !p.allowed ? "blocked" : on ? "on" : "off";
   const kinds = [
-    { key: "mic", st: state(hasLiveAudio(p)), name: "ไมค์", On: Mic, Off: MicOff },
-    { key: "cam", st: state(hasLiveVideo(p, self)), name: "กล้อง", On: Video, Off: VideoOff },
+    {
+      key: "mic",
+      st: state(hasLiveAudio(p)),
+      name: "ไมค์",
+      On: Mic,
+      Off: MicOff,
+    },
+    {
+      key: "cam",
+      st: state(hasLiveVideo(p, self)),
+      name: "กล้อง",
+      On: Video,
+      Off: VideoOff,
+    },
   ] as const;
   const why = {
     on: "เปิดอยู่",
@@ -312,7 +319,9 @@ function SeatMedia({
       {kinds.map(({ key, st, name, On, Off }) => (
         <i
           key={key}
-          className={key === "mic" && st === "on" && isSpeaking(p) ? "on speaking" : st}
+          className={
+            key === "mic" && st === "on" && isSpeaking(p) ? "on speaking" : st
+          }
           title={`${name}: ${key === "mic" && st === "on" && isSpeaking(p) ? "กำลังพูด" : why[st]}`}
           role="img"
           aria-label={`${p.name} ${name}: ${why[st]}`}
@@ -335,6 +344,62 @@ function hasLiveVideo(p: Person, self: boolean): boolean {
       ?.getVideoTracks()
       .some((t) => t.enabled && !t.muted && t.readyState === "live")
   );
+}
+function VoicePlayback({ people, self }: { people: Person[]; self: string }) {
+  const speakers = useRef(new Map<string, HTMLAudioElement>());
+  const [blocked, setBlocked] = useState(false);
+  function play(el: HTMLAudioElement) {
+    void el.play().catch((error) => {
+      if (error.name === "NotAllowedError" && el.srcObject) setBlocked(true);
+    });
+  }
+  useEffect(() => {
+    const active = new Set<string>();
+    for (const p of people) {
+      if (!p.allowed || !p.online || p.id === self) continue;
+      const track = media.streams
+        .get(p.id)
+        ?.getAudioTracks()
+        .find((t) => t.readyState === "live");
+      if (!track) continue;
+      active.add(p.id);
+      const el = speakers.current.get(p.id) ?? new Audio();
+      speakers.current.set(p.id, el);
+      if ((el.srcObject as MediaStream | null)?.getAudioTracks()[0] !== track) {
+        el.srcObject = new MediaStream([track]);
+        play(el);
+      } else if (el.paused && !blocked) play(el);
+    }
+    for (const [id, el] of speakers.current)
+      if (!active.has(id)) {
+        el.pause();
+        el.srcObject = null;
+        speakers.current.delete(id);
+      }
+    if (!active.size && blocked) setBlocked(false);
+  });
+  useEffect(
+    () => () => {
+      for (const el of speakers.current.values()) {
+        el.pause();
+        el.srcObject = null;
+      }
+      speakers.current.clear();
+    },
+    [],
+  );
+  return blocked ? (
+    <button
+      className="gold"
+      onClick={() => {
+        setBlocked(false);
+        speakers.current.forEach(play);
+      }}
+    >
+      <Volume2 />
+      แตะเพื่อฟังเสียงผู้เล่น
+    </button>
+  ) : null;
 }
 function Feed({
   p,
@@ -374,7 +439,8 @@ function Feed({
         ref={ref}
         autoPlay
         playsInline
-        muted={self || !p.allowed}
+        muted
+        data-remote={!self && p.allowed ? "yes" : undefined}
         width={320}
         height={240}
         aria-hidden="true"
@@ -546,6 +612,8 @@ function App() {
   const [choice, setChoice] = useState(""),
     [confirmKind, setConfirmKind] = useState<"" | "leave" | "next">(""),
     [inviteLink, setInviteLink] = useState("");
+  const [mobileChatOpen, setMobileChatOpen] = useState(false),
+    [unreadChat, setUnreadChat] = useState(0);
 
   const [s, state] = useState<State>(),
     [modal, setModal] = useState(invite ? "join" : ""),
@@ -585,7 +653,8 @@ function App() {
   const nameId = useId(),
     codeId = useId(),
     formErrorId = useId(),
-    inviteInputId = useId();
+    inviteInputId = useId(),
+    readyCountId = useId();
   const timer = useRef(0),
     liveTimer = useRef(0),
     toastRef = useRef<HTMLDivElement>(null),
@@ -594,6 +663,7 @@ function App() {
     lastSeenChatIdRef = useRef<number | null>(null),
     chatRoomRef = useRef(""),
     activeCodeRef = useRef(""),
+    lastMediaPhaseRef = useRef({ room: "", phase: "" }),
     resumingRef = useRef<{ code: string; auto: boolean } | null>(null),
     inRoomRef = useRef(false),
     lastVerdictSeqRef = useRef<number | null>(null),
@@ -632,8 +702,7 @@ function App() {
   function dismissToast(manual = false) {
     clearTimeout(timer.current);
     const el = toastRef.current as
-      | (HTMLDivElement & { hidePopover?: () => void })
-      | null;
+      (HTMLDivElement & { hidePopover?: () => void }) | null;
     if (el && supportsPopover) {
       try {
         if (el.matches(":popover-open")) el.hidePopover?.();
@@ -662,9 +731,9 @@ function App() {
     }
     note(msg);
     if ("ariaNotify" in document) {
-      (document as unknown as { ariaNotify: (text: string) => void }).ariaNotify(
-        msg,
-      );
+      (
+        document as unknown as { ariaNotify: (text: string) => void }
+      ).ariaNotify(msg);
     } else {
       clearTimeout(liveTimer.current);
       setLiveNotice("");
@@ -739,7 +808,10 @@ function App() {
             setLiveRooms((list) => list.filter((r) => r.code !== failed.code));
             state(undefined);
             if (!failed.auto) {
-              if (modalRef.current === "create" || modalRef.current === "join") {
+              if (
+                modalRef.current === "create" ||
+                modalRef.current === "join"
+              ) {
                 setFormError(m.error);
               } else {
                 toast(m.error);
@@ -758,9 +830,7 @@ function App() {
         }
         if (m.type === "tick") {
           state((old) =>
-            old
-              ? { ...old, left: m.left, remainingMs: m.remainingMs }
-              : old,
+            old ? { ...old, left: m.left, remainingMs: m.remainingMs } : old,
           );
           return;
         }
@@ -791,6 +861,12 @@ function App() {
           gm: !!m.gm,
         });
         setLiveRooms([]);
+        const stopWolfTracks =
+          me.role === "wolf" &&
+          !me.dead &&
+          lastMediaPhaseRef.current.room === m.code &&
+          lastMediaPhaseRef.current.phase === "vote" &&
+          m.phase === "night";
         media.sync(
           m.id,
           m.people
@@ -798,16 +874,28 @@ function App() {
             .map((p: Person) => p.id),
           me.allowed,
           m.gm,
-          // At night a wolf's mic and camera reach only the other wolves and the GM.
-          me.role === "wolf" && (m.phase === "night" || m.phase === "dawn")
+          // Apply the private night audience before changing or stopping any local tracks.
+          me.role === "wolf" &&
+            !me.dead &&
+            (m.phase === "night" || m.phase === "dawn")
             ? [
                 m.people[0].id,
                 ...m.people
-                  .filter((p: Person) => p.role === "wolf" && p.id !== m.id)
+                  .filter(
+                    (p: Person) =>
+                      p.allowed &&
+                      !p.dead &&
+                      p.id !== m.id &&
+                      p.id !== m.people[0].id,
+                  )
                   .map((p: Person) => p.id),
               ]
             : undefined,
+          // A mic left open for public introductions must not carry into the
+          // private wolf channel. Players can choose to turn it back on.
+          stopWolfTracks,
         );
+        lastMediaPhaseRef.current = { room: m.code, phase: m.phase };
         if (!requested) {
           requested = true;
           send({ type: "mediaTicket" });
@@ -860,13 +948,30 @@ function App() {
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [s?.chat.length, lastChatId]);
+  useEffect(() => {
+    // Freeze the page behind the open chat sheet (the CSS only applies on phones).
+    document.documentElement.classList.toggle("chatLock", mobileChatOpen);
+    return () => document.documentElement.classList.remove("chatLock");
+  }, [mobileChatOpen]);
+  useEffect(() => {
+    if (!mobileChatOpen) return;
+    const dismiss = (event: KeyboardEvent) => { if (event.key === "Escape") setMobileChatOpen(false); };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [mobileChatOpen]);
   useEffect(() => write(""), [s?.phase]);
   const me = s?.people.find((a) => a.id === s.id),
     players = s?.people.slice(1) ?? [],
     gm = s?.people[0],
     lobby = s?.phase === "lobby",
     end = s?.phase === "end",
-    daylight = s?.phase === "dawn" || s?.phase === "day" || s?.phase === "vote";
+    daylight =
+      s?.phase === "dawn" ||
+      s?.phase === "day" ||
+      s?.phase === "vote",
+    actionable = s?.phase === "night" || s?.phase === "vote",
+    readyCount = players.filter((player) => player.ready && player.online).length,
+    allPlayersReady = players.length === 8 && readyCount === 8;
   const countdown = useCountdown(
     s?.left ?? 0,
     s?.rev ?? 0,
@@ -875,6 +980,28 @@ function App() {
     s?.winner ?? "",
     s?.remainingMs,
   );
+  const previousOwnReady = useRef<{ code: string; ready: boolean | null }>({
+    code: "",
+    ready: null,
+  });
+  useEffect(() => {
+    if (!s || !lobby || s.gm || !me) {
+      previousOwnReady.current = { code: s?.code ?? "", ready: null };
+      return;
+    }
+    const ready = !!me.ready;
+    const previous = previousOwnReady.current;
+    if (
+      previous.code === s.code &&
+      previous.ready === false &&
+      ready &&
+      !countdown.muted
+    ) {
+      const audioContext = sharedAudio();
+      if (audioContext) playDealCue(audioContext, "ready");
+    }
+    previousOwnReady.current = { code: s.code, ready };
+  }, [s?.code, lobby, s?.gm, me?.ready, countdown.muted]);
   const guide = s
     ? phaseGuide({
         phase: s.phase,
@@ -898,12 +1025,16 @@ function App() {
     if (!s) {
       chatRoomRef.current = "";
       lastSeenChatIdRef.current = null;
+      setMobileChatOpen(false);
+      setUnreadChat(0);
       return;
     }
     const latestId = s.chat.length ? (s.chat[s.chat.length - 1].id ?? 0) : 0;
+    if (s.chat.length === 0) setUnreadChat(0);
     if (chatRoomRef.current !== s.code) {
       chatRoomRef.current = s.code;
       lastSeenChatIdRef.current = latestId;
+      setUnreadChat(0);
       return;
     }
     if (lastSeenChatIdRef.current === null) {
@@ -917,12 +1048,12 @@ function App() {
       .reverse()
       .find((c) => c.from && c.from !== s.id);
     if (newestOther) {
-      playChatSound(
-        newestOther.secret ? "secret" : "receive",
-        countdown.muted,
-      );
+      playChatSound(newestOther.secret ? "secret" : "receive", countdown.muted);
     }
-  }, [s?.code, s?.id, s?.chat, countdown.muted]);
+    if (!mobileChatOpen) {
+      setUnreadChat((count) => count + incoming.filter((c) => c.from && c.from !== s.id).length);
+    }
+  }, [s?.code, s?.id, s?.chat, countdown.muted, mobileChatOpen]);
   useEffect(() => {
     if (!s) {
       verdictRoomRef.current = "";
@@ -993,7 +1124,11 @@ function App() {
           aria-label={sound ? "ปิดเสียงบรรยากาศ" : "เปิดเสียงบรรยากาศ"}
           onClick={() => audio(ambient())}
         >
-          {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+          {sound ? (
+            <Volume2 aria-hidden="true" />
+          ) : (
+            <VolumeX aria-hidden="true" />
+          )}
         </button>
         {document.fullscreenEnabled && (
           <button
@@ -1006,7 +1141,11 @@ function App() {
                 : document.documentElement.requestFullscreen()
             }
           >
-            {full ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
+            {full ? (
+              <Minimize aria-hidden="true" />
+            ) : (
+              <Maximize aria-hidden="true" />
+            )}
           </button>
         )}
       </div>
@@ -1151,6 +1290,16 @@ function App() {
                   ) : null}
                 </div>
                 <div className="phaseTools">
+                  <button
+                    type="button"
+                    className="mobileChatToggle"
+                    aria-label="เปิดแชต"
+                    aria-expanded={mobileChatOpen}
+                    onClick={() => { setMobileChatOpen(true); setUnreadChat(0); }}
+                  >
+                    <MessageCircle aria-hidden="true" />
+                    {unreadChat > 0 && <span className="unreadBadge">{unreadChat > 99 ? "99+" : unreadChat}</span>}
+                  </button>
                   {!!s.left && (
                     <span className={"clock " + countdown.level}>
                       <Timer aria-hidden="true" />
@@ -1164,7 +1313,7 @@ function App() {
                   {countdown.button}
                 </div>
               </div>
-              {guide?.title && (
+              {guide?.title && !(lobby && !s.gm && online) && (
                 <div
                   className={"phaseGuide " + guide.tone}
                   role="status"
@@ -1173,6 +1322,7 @@ function App() {
                   <strong>{guide.title}</strong>
                   <span>{guide.hint}</span>
                   {!s.gm &&
+                    actionable &&
                     me?.choice &&
                     s.targets.length > 0 &&
                     !s.paused &&
@@ -1193,12 +1343,27 @@ function App() {
                     )}
                 </div>
               )}
+              {lobby && !s.gm && online && (
+                <div className="lobbyReady">
+                  <button
+                    type="button"
+                    className={me?.ready ? "readyOn" : "readyGold"}
+                    aria-label={me?.ready ? "ยกเลิกพร้อม" : undefined}
+                    aria-pressed={!!me?.ready}
+                    onClick={() => act("ready")}
+                  >
+                    {me?.ready && <Check aria-hidden="true" />}
+                    {me?.ready ? "พร้อมแล้ว · ยกเลิกพร้อม" : "พร้อมเล่น"}
+                  </button>
+                  <span>พร้อมแล้ว {readyCount}/8 คน</span>
+                </div>
+              )}
               <div className="circle">
                 {countdown.overlay}
                 <Scene fire lit={!daylight} />
                 {Array.from({ length: 8 }, (_, i) => {
                   const a = players[i],
-                    target = a && s.targets.includes(a.id),
+                    target = actionable && a && s.targets.includes(a.id),
                     canTarget = !!(a && target && !s.paused),
                     showingCard = !!(
                       a &&
@@ -1225,7 +1390,9 @@ function App() {
                             type="button"
                             disabled={!canTarget && !showingCard}
                             className={
-                              showingCard && !canTarget ? "flippable" : undefined
+                              showingCard && !canTarget
+                                ? "flippable"
+                                : undefined
                             }
                             title={
                               showingCard && !canTarget
@@ -1257,21 +1424,27 @@ function App() {
                               {a.id === s.id ? " (คุณ)" : ""}
                             </span>
                           </button>
-                          <SeatMedia p={a} self={a.id === s.id} phase={s.phase} />
+                          <SeatMedia
+                            p={a}
+                            self={a.id === s.id}
+                            phase={s.phase}
+                          />
                           <small>
-                            {!a.online
-                              ? "ออฟไลน์"
-                              : lobby
-                                ? a.ready
-                                  ? "✓ พร้อม"
-                                  : "ยังไม่พร้อม"
-                                : a.dead
-                                  ? "เสียชีวิต"
-                                  : isFlipped
-                                    ? "ซ่อนบทบาท"
-                                    : a.role
-                                      ? role[a.role]
-                                      : ""}
+                            {end && a.role
+                              ? role[a.role]
+                              : !a.online
+                                ? "ออฟไลน์"
+                                : lobby
+                                  ? a.ready
+                                    ? "✓ พร้อม"
+                                    : "ยังไม่พร้อม"
+                                  : a.dead
+                                    ? "เสียชีวิต"
+                                    : isFlipped
+                                      ? "ซ่อนบทบาท"
+                                      : a.role
+                                        ? role[a.role]
+                                        : ""}
                             {a.choice ? " → " + playerName(a.choice) : ""}
                           </small>
                           {s.gm && !a.bot && (
@@ -1324,6 +1497,27 @@ function App() {
                   กำลังเชื่อมต่อ LiveKit…
                 </small>
               ) : null}
+              <VoicePlayback people={s.people} self={s.id} />
+              {s.phase === "night" && me?.role === "wolf" && !me.dead && (
+                <div className="packNote">
+                  {players
+                    .filter((p) => p.id !== s.id && p.allowed && !p.dead)
+                    .map((p) => (
+                      <span key={p.id}>
+                        {p.bot
+                          ? "คู่หมาป่าเป็นบอต จึงคุยตอบไม่ได้"
+                          : !p.online
+                            ? p.name + " ออฟไลน์"
+                            : "คุยกับ " + p.name + " · ผู้คุมได้ยินด้วย"}
+                      </span>
+                    ))}
+                  {me.mute
+                    ? "ผู้คุมปิดไมค์ไว้"
+                    : enabled("audio")
+                      ? "เปิดไมค์ทีมแล้ว"
+                      : "กดไมค์เพื่อพูด หรือใช้แชตทีมหมาป่า"}
+                </div>
+              )}
               <div className="controls">
                 <div className="mediaControls">
                   {(["audio", "video"] as const).map((k) => (
@@ -1364,7 +1558,14 @@ function App() {
                 </button>
               </div>
             </div>
-            <aside>
+            {mobileChatOpen && (
+              <div
+                className="chatBackdrop"
+                aria-hidden="true"
+                onClick={() => setMobileChatOpen(false)}
+              />
+            )}
+            <aside className="mobileChatSheet" data-open={mobileChatOpen}>
               <div className="host">
                 <div className={gm && isSpeaking(gm) ? "speaking" : undefined}>
                   <Feed p={gm!} self={s.gm} />
@@ -1375,7 +1576,9 @@ function App() {
                   </small>
                   {gm?.name}
                   {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
-                  {gm && <SeatMedia p={gm} self={s.gm} phase={s.phase} inline />}
+                  {gm && (
+                    <SeatMedia p={gm} self={s.gm} phase={s.phase} inline />
+                  )}
                 </section>
               </div>
               <div className="roleRoster">
@@ -1433,11 +1636,8 @@ function App() {
                       )}
                       <button
                         type="button"
-                        className="gold"
-                        disabled={
-                          players.length !== 8 ||
-                          players.some((a) => !a.ready || !a.online)
-                        }
+                        className="gold gmStart"
+                        disabled={!allPlayersReady}
                         onClick={() => act("start")}
                       >
                         <Play aria-hidden="true" />
@@ -1492,16 +1692,7 @@ function App() {
                     </>
                   )}
                 </div>
-              ) : lobby ? (
-                <button
-                  type="button"
-                  className="gold"
-                  onClick={() => act("ready")}
-                >
-                  <Check aria-hidden="true" />
-                  {me?.ready ? "ยกเลิกพร้อม" : "พร้อมเล่น"}
-                </button>
-              ) : (
+              ) : lobby ? null : (
                 <section>
                   {me?.role && (
                     <button type="button" onClick={() => setModal("role")}>
@@ -1510,7 +1701,7 @@ function App() {
                   )}
                   {s.info}
                   {me?.dead && "คุณเสียชีวิตแล้ว"}
-                  {s.targets.includes("abstain") && (
+                  {actionable && s.targets.includes("abstain") && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1528,6 +1719,15 @@ function App() {
                 {s.phase === "night" && (s.gm || me?.role === "wolf")
                   ? "แชตทีมหมาป่า"
                   : "แชตหมู่บ้าน"}
+                <button
+                  type="button"
+                  className="minimizeChat"
+                  aria-label="ปิดแชต"
+                  title="ปิดแชต"
+                  onClick={() => setMobileChatOpen(false)}
+                >
+                  <X aria-hidden="true" />
+                </button>
               </h2>
               <div
                 className="log"
@@ -1562,7 +1762,9 @@ function App() {
                           <div className="chatMeta">
                             {c.secret && <span className="chatTag">ลับ</span>}
                             <b className="chatAuthor">{mine ? "คุณ" : c.name}</b>
-                            {!mine && isGm && <span className="chatGm">GM</span>}
+                            {!mine && isGm && (
+                              <span className="chatGm">GM</span>
+                            )}
                           </div>
                         )}
                         <div className="chatBubble">{c.text}</div>
@@ -1578,7 +1780,7 @@ function App() {
                   if (!trimmed || !s.canChat) return;
                   unlockChatAudio();
                   playChatSound("send", countdown.muted);
-                  send({ type: "chat", text: trimmed });
+                  send({ type: "chat", text: trimmed, rev: s.rev });
                   write("");
                 }}
               >
@@ -1644,7 +1846,7 @@ function App() {
           skip={s.gm && online ? () => act("skipIntro") : undefined}
         />
       )}
-      {choice && s?.targets.includes(choice) && !s.paused && online && (
+      {choice && actionable && s?.targets.includes(choice) && !s.paused && online && (
         <ChoiceModal
           title={
             choice === "abstain"
@@ -1682,21 +1884,17 @@ function App() {
           }}
         />
       )}
-      {s &&
-        confirmKind === "next" &&
-        !s.paused &&
-        online &&
-        next[s.phase] && (
-          <ChoiceModal
-            title="จบช่วงนี้ก่อนเวลา?"
-            name={next[s.phase]}
-            cancel={() => setConfirmKind("")}
-            confirmChoice={() => {
-              setConfirmKind("");
-              act("next");
-            }}
-          />
-        )}
+      {s && confirmKind === "next" && !s.paused && online && next[s.phase] && (
+        <ChoiceModal
+          title="จบช่วงนี้ก่อนเวลา?"
+          name={next[s.phase]}
+          cancel={() => setConfirmKind("")}
+          confirmChoice={() => {
+            setConfirmKind("");
+            act("next");
+          }}
+        />
+      )}
       {s && inviteLink && (
         <ModalDialog
           key="invite"
@@ -1784,21 +1982,16 @@ function App() {
             <X aria-hidden="true" />
           </button>
           <h1 id="rulesTitle">วิธีเล่น</h1>
-          <p>
-            ผู้คุมเกมสร้างห้อง ส่งลิงก์ให้ผู้เล่น 8 คน หรือเติมบอต แล้วเริ่มเมื่อทุกคนพร้อม
-          </p>
+          <p>ผู้คุมเกมสร้างห้อง ส่งลิงก์ให้ผู้เล่น 8 คน หรือเติมบอต แล้วเริ่มเมื่อทุกคนพร้อม</p>
           <h2>กลางคืน</h2>
           <p>
-            หมาป่า 2 คนปรึกษากันในแชตลับเพื่อเลือกเหยื่อ หมอช่วยได้ 1 คน ผู้หยั่งรู้ตรวจได้
-            1 คน ส่วนชาวบ้าน 4 คนรอรุ่งเช้า
+            หมาป่า 2 คนปรึกษากันในแชตลับเพื่อเลือกเหยื่อ หมอช่วยได้ 1 คน ผู้หยั่งรู้ตรวจได้ 1 คน
+            ส่วนชาวบ้าน 4 คนรอรุ่งเช้า
           </p>
           <h2>กลางวัน</h2>
+          <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อลงคะแนน หากคะแนนเสมอกันจะไม่มีใครถูกคัดออก คนที่ตายจะถูกเปิดบทบาททันที</p>
           <p>
-            คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อลงคะแนน หากคะแนนเสมอจะโหวตซ้ำหนึ่งครั้ง
-          </p>
-          <p>
-            ชาวบ้านชนะเมื่อกำจัดหมาป่าหมด
-            หมาป่าชนะเมื่อเหลือจำนวนเท่ากับหรือมากกว่าฝ่ายชาวบ้าน
+            ชาวบ้านชนะเมื่อกำจัดหมาป่าหมด หมาป่าชนะเมื่อเหลือจำนวนเท่ากับหรือมากกว่าฝ่ายชาวบ้าน
           </p>
           <button
             type="button"

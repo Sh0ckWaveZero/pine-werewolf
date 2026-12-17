@@ -33,8 +33,12 @@ try {
   await wait(() => gm.s.phase === "intro");
   gm.send("skipIntro");
   await wait(() => gm.s.phase === "deal");
+  await Bun.sleep(9100);
   for (const p of players) p.send("flip");
   await page.getByRole("button", { name: "แตะเพื่อพลิกการ์ด", exact: true }).click();
+  await wait(() => gm.s.people.filter((a) => a.opened).length === 8);
+  for (const p of players) p.send("ack");
+  await page.getByRole("button", { name: "รับทราบ", exact: true }).click();
   await wait(() => gm.s.phase === "night", 4000);
   const adv = async (ph) => { gm.send("next"); await wait(() => gm.s.phase === ph); };
   await adv("dawn");

@@ -38,6 +38,14 @@ describe('Game', () => {
     expect(playersWithRole(game, 'villager')).toHaveLength(4);
   });
 
+  it('starts at night 1 with no opening day', () => {
+    const game = new Game(IDS);
+    expect(game.phase).toBe('night');
+    expect(game.round).toBe(1);
+    expect(game.dead).toEqual([]);
+    expect(game.lastVerdict).toBeUndefined();
+  });
+
   it('lets the doctor save the wolf target and gives the seer a private result', () => {
     const game = new Game(IDS);
     const wolves = playersWithRole(game, 'wolf');
@@ -60,7 +68,7 @@ describe('Game', () => {
     expect(game.choices).toEqual({});
   });
 
-  it('allows doctor self-protection, blocks consecutive repeat protection, and rejects invalid night actions', () => {
+  it('allows doctor self-protection, including the same person again, and rejects invalid night actions', () => {
     const game = new Game(IDS);
     const doctor = playersWithRole(game, 'doctor')[0];
     const wolf = playersWithRole(game, 'wolf')[0];
@@ -79,7 +87,7 @@ describe('Game', () => {
 
     expect(game.phase).toBe('night');
     expect(game.round).toBe(2);
-    expect(game.targets(doctor)).not.toContain(doctor);
+    expect(game.targets(doctor)).toContain(doctor);
   });
 
   it('does not kill on tied or missing wolf votes', () => {
@@ -101,7 +109,7 @@ describe('Game', () => {
     expect(game.news).toContain('ไม่มีผู้เสียชีวิต');
   });
 
-  it('runs one runoff among tied leaders, then skips elimination if the runoff ties again', () => {
+  it('votes nobody out on a tie, with no runoff', () => {
     const game = new Game(IDS);
     advanceToVote(game);
     const [first, second] = IDS;
@@ -109,16 +117,12 @@ describe('Game', () => {
     voters.forEach((id, index) => game.choose(id, index < 3 ? first : second));
 
     game.next();
-    expect(game.phase).toBe('vote');
-    expect(game.news).toContain('คะแนนเสมอ');
-    expect(game.targets(voters[0]).filter((id) => id !== 'abstain')).toEqual([first, second]);
-
-    voters.forEach((id, index) => game.choose(id, index % 2 === 0 ? first : second));
-    game.next();
     expect(game.phase).toBe('night');
     expect(game.round).toBe(2);
     expect(game.dead).toEqual([]);
-    expect(game.news).toContain('ไม่มีผู้ถูกคัดออก');
+    expect(game.lastVerdict?.kind).toBe('vote_none');
+    expect(game.lastVerdict?.tiedIds).toEqual([first, second]);
+    expect(game.news).toContain('คะแนนเสมอ');
   });
 
   it('allows abstentions with no exile and starts the next round', () => {
@@ -182,7 +186,7 @@ describe('Game', () => {
     expect(game.phase).toBe('end');
   });
 
-  it('records structured round verdicts for dawn, runoff, exile, no-exile, and winner', () => {
+  it('records structured round verdicts for dawn, tie, exile, and winner', () => {
     const game = new Game(IDS);
     const wolves = playersWithRole(game, 'wolf');
     const doctor = playersWithRole(game, 'doctor')[0];
@@ -199,7 +203,7 @@ describe('Game', () => {
     });
     expect(game.fate[victim]).toBe('wolf');
 
-    // Advance to vote and trigger runoff tie
+    // Advance to vote and tie: nobody is exiled
     game.next(); // dawn -> day
     game.next(); // day -> vote
     const candidates = IDS.filter((id) => id !== victim);
@@ -213,7 +217,7 @@ describe('Game', () => {
     game.choose(p2, 'abstain');
     game.next();
     expect(game.lastVerdict?.seq).toBe(2);
-    expect(game.lastVerdict?.kind).toBe('vote_runoff');
+    expect(game.lastVerdict?.kind).toBe('vote_none');
     expect(game.lastVerdict?.round).toBe(1);
     expect(game.lastVerdict?.tiedIds).toEqual([p1, p2]);
     expect(game.lastVerdict?.abstainCount).toBe(3);
@@ -221,16 +225,6 @@ describe('Game', () => {
       { id: p1, votes: 2 },
       { id: p2, votes: 2 },
     ]);
-
-    // Tie again -> vote_none
-    game.choose(p3, p1);
-    game.choose(p4, p2);
-    game.choose(p5, 'abstain');
-    game.next();
-    expect(game.lastVerdict?.seq).toBe(3);
-    expect(game.lastVerdict?.kind).toBe('vote_none');
-    expect(game.lastVerdict?.round).toBe(1);
-    expect(game.lastVerdict?.abstainCount).toBe(1);
 
     // Night 2 doctor save -> dawn_safe
     const saveVictim = townTargets(game)[0];

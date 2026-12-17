@@ -1,0 +1,116 @@
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: [
+    "--disable-webgl",
+    "--mute-audio",
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+  ],
+});
+try {
+  async function open() {
+    const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await p.addInitScript(() => {
+      window.playbacks = new Set();
+      const originalPlay = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        if (this.tagName === "AUDIO") window.playbacks.add(this);
+        return originalPlay.call(this);
+      };
+      window.sounds = [];
+      for (const type of [OscillatorNode, AudioBufferSourceNode]) {
+        const start = type.prototype.start;
+        type.prototype.start = function (...args) {
+          window.sounds.push(type.name);
+          return start.apply(this, args);
+        };
+      }
+    });
+    p.setDefaultTimeout(14000);
+    p.on("pageerror", (e) => console.error(e.message));
+    await p.goto(process.env.ORIGIN || "http://127.0.0.1:3240/");
+    await p.locator("b.on").waitFor();
+    return p;
+  }
+  const click = (p, name) =>
+    p.getByRole("button", { name, exact: true }).click();
+  const gm = await open();
+  await click(gm, "สร้างห้อง");
+  await gm.locator("input").fill("GM");
+  await click(gm, "สร้างห้องเป็น Game Master");
+  const code = (await gm.locator("header button").first().textContent())
+    .trim()
+    .split(" ")[1];
+  const players = await Promise.all(
+    Array.from({ length: 8 }, async (_, i) => {
+      const p = await open();
+      await click(p, "เข้าร่วมห้อง");
+      await p
+        .locator("input")
+        .first()
+        .fill("Seat " + (i + 1));
+      await p.locator("input").last().fill(code);
+      await click(p, "เข้าห้อง");
+      await click(p, "พร้อมเล่น");
+      return p;
+    }),
+  );
+  await click(gm, "เริ่มเกม");
+  await click(gm, "ข้ามบทนำ");
+  await gm.locator(".dealThumb").first().waitFor();
+  assert.equal(await gm.locator(".dealThumb").count(), 8);
+  await gm.screenshot({ path: "/tmp/gm-role-list.png" });
+  await gm.getByRole("button", { name: "เริ่มคืนแรก", exact: true }).click();
+  await Promise.all(players.map((p) => p.locator(".room.night").waitFor()));
+  const wolves = [],
+    others = [];
+  for (const p of players)
+    ((await p.locator(".self .seatRole.wolf").count()) ? wolves : others).push(
+      p,
+    );
+  console.log("wolves", wolves.length);
+  assert.equal(wolves.length, 2);
+  for (const p of wolves) {
+    await p.getByRole("button", { name: /เปิดแชต/ }).click();
+    const input = p.locator("aside form input");
+    await input.fill("pack only");
+    await input.press("Enter");
+    await p.getByRole("button", { name: "ปิดแชต", exact: true }).click();
+    await p.locator(".mediaControls button").first().click();
+  }
+  await Promise.all(
+    wolves.map((p) =>
+      p.locator(".chatRow.secret").nth(1).waitFor({ state: "attached" }),
+    ),
+  );
+  await gm.waitForTimeout(3500);
+  for (const p of [...wolves, gm, ...others]) {
+    const badge = p.locator(".mobileChatToggle .unreadBadge");
+    if (wolves.includes(p)) {
+      const index = wolves.indexOf(p);
+      if (index === 0) await badge.getByText("1", { exact: true }).waitFor();
+      else assert.equal(await badge.count(), 0);
+    } else if (p === gm) {
+      await badge.getByText("2", { exact: true }).waitFor();
+    } else {
+      assert.equal(await badge.count(), 0);
+    }
+    const playing = await p.evaluate(() =>
+      [...window.playbacks]
+        .filter((a) => a.srcObject && !a.paused && !a.muted)
+        .map((a) => a.currentTime),
+    );
+    console.log("playback", playing);
+    assert.equal(playing.length, p === gm ? 2 : wolves.includes(p) ? 1 : 0);
+    assert.ok(playing.every((t) => t > 0));
+    assert.equal(
+      await p.locator(".chatRow.secret").count(),
+      others.includes(p) ? 0 : 2,
+    );
+  }
+  console.log("PASS wolf-only voice and chat with GM");
+} finally {
+  await browser.close();
+}

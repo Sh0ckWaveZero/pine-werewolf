@@ -116,14 +116,6 @@ export function playVerdictFlip(kind: VerdictKind, muted: boolean): void {
     return;
   }
 
-  if (kind === "vote_runoff") {
-    // Urgent suspended double-chime: D4 -> A4 -> Eb5
-    scheduleNote(ctx, now + 0.03, 0.16, 293.66, 293.66, "triangle", 0.065, 0.01, 1600);
-    scheduleNote(ctx, now + 0.12, 0.18, 440, 440, "triangle", 0.065, 0.01, 1800);
-    scheduleNote(ctx, now + 0.22, 0.32, 622.25, 622.25, "sine", 0.072, 0.01);
-    return;
-  }
-
   // "vote_none" / "dawn_safe": warm relieving D-minor triad D4 -> F4 -> A4
   scheduleNote(ctx, now + 0.03, 0.2, 293.66, 293.66, "sine", 0.055, 0.012);
   scheduleNote(ctx, now + 0.1, 0.22, 349.23, 349.23, "sine", 0.06, 0.012);

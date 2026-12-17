@@ -7,6 +7,7 @@ import {
   playVictory,
 } from "./verdict-audio";
 import type { VictorySide } from "./victory";
+import { ClawMarks } from "./claw-marks";
 import "./verdict.css";
 
 export type ClientVerdict = {
@@ -32,7 +33,7 @@ const AUTO_FLIP_MS = 12000;
 const AUTO_CLOSE_MS = 10000;
 
 type VerdictMeta = {
-  tone: "exile" | "runoff" | "safe";
+  tone: "exile" | "tie" | "safe";
   tag: string;
   headline: string;
   sub: string;
@@ -57,17 +58,15 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
         sub: "ถูกพบว่าเสียชีวิตในค่ำคืนนี้",
         Icon: Skull,
       };
-    case "vote_runoff":
-      return {
-        tone: "runoff",
-        tag: "RUNOFF",
-        headline: "คะแนนเสมอกัน",
-        sub: verdict.tiedNames?.length
-          ? `โหวตซ้ำ: ${verdict.tiedNames.join(", ")}`
-          : "ให้ลงคะแนนซ้ำเฉพาะผู้ที่เสมอ",
-        Icon: Scale,
-      };
     case "vote_none":
+      if (verdict.tiedNames?.length)
+        return {
+          tone: "tie",
+          tag: "TIE",
+          headline: "คะแนนเสมอกัน",
+          sub: `ไม่มีใครถูกคัดออก (${verdict.tiedNames.join(", ")})`,
+          Icon: Scale,
+        };
       return {
         tone: "safe",
         tag: "SPARED",
@@ -98,7 +97,8 @@ export function VictoryFx({
     let stop: (() => void) | undefined;
     let live = true;
     import("./victory").then((v) => {
-      if (live && ref.current) stop = v.mountVictory(ref.current, side, intense);
+      if (live && ref.current)
+        stop = v.mountVictory(ref.current, side, intense);
     });
     return () => {
       live = false;
@@ -213,6 +213,7 @@ export function VerdictReveal({
   if (!open) return null;
 
   const isDawn = verdict.kind.startsWith("dawn_");
+  const isDawnKill = verdict.kind === "dawn_kill";
   const meta = describeVerdict(verdict);
   const { Icon } = meta;
   const topTally = verdict.tally ?? [];
@@ -274,20 +275,32 @@ export function VerdictReveal({
             <div className="verdictBody">
               <div className="verdictCrest" aria-hidden="true">
                 <Icon />
+                {isDawnKill && (
+                  <ClawMarks className="verdictClawOverlay" />
+                )}
               </div>
               <small>✦　{meta.tag}　✦</small>
               <h3>{meta.headline}</h3>
               <p>{meta.sub}</p>
-              {verdict.targetRole && roleLabels[verdict.targetRole] && (
-                <div
-                  className={"verdictRole seatRole " + verdict.targetRole}
-                  role="img"
-                  aria-label={`บทบาทที่เปิดเผย: ${roleLabels[verdict.targetRole]}`}
-                >
-                  <div className="seatRoleQuad" aria-hidden="true" />
-                  <span>บทบาท · {roleLabels[verdict.targetRole]}</span>
-                </div>
-              )}
+              {verdict.winner &&
+                verdict.targetRole &&
+                roleLabels[verdict.targetRole] && (
+                  <div
+                    className={
+                      "verdictRole seatRole " +
+                      verdict.targetRole +
+                      (isDawnKill ? " dawnKilled" : "")
+                    }
+                    role="img"
+                    aria-label={`บทบาทที่เปิดเผย: ${roleLabels[verdict.targetRole]}`}
+                  >
+                    <div className="seatRoleQuad" aria-hidden="true" />
+                    <span>บทบาท · {roleLabels[verdict.targetRole]}</span>
+                    {isDawnKill && (
+                      <ClawMarks className="verdictClawOverlay" />
+                    )}
+                  </div>
+                )}
               {winSide && (
                 <div className={"verdictRibbon win " + winSide}>
                   {winSide === "wolves" ? "หมาป่าชนะ" : "ชาวบ้านชนะ"}
@@ -317,7 +330,9 @@ export function VerdictReveal({
       <div className="dealFoot">
         {!flipped ? (
           <small>
-            {isDawn ? "แตะการ์ดด้านบนเพื่อเปิดผลยามเช้า" : "แตะการ์ดด้านบนเพื่อเปิดผลคะแนน"}
+            {isDawn
+              ? "แตะการ์ดด้านบนเพื่อเปิดผลยามเช้า"
+              : "แตะการ์ดด้านบนเพื่อเปิดผลคะแนน"}
             {autoClose && secondsLeft > 0 && ` · เปิดอัตโนมัติใน ${secondsLeft} วิ`}
           </small>
         ) : (
@@ -333,7 +348,10 @@ export function VerdictReveal({
             data-autofocus=""
             onClick={onClose}
           >
-            รับทราบ{autoClose && !winSide && secondsLeft > 0 ? ` (${secondsLeft})` : ""}
+            รับทราบ
+            {autoClose && !winSide && secondsLeft > 0
+              ? ` (${secondsLeft})`
+              : ""}
           </button>
         )}
       </div>
