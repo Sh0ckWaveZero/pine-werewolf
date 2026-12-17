@@ -29,7 +29,7 @@ export class Game {
   round = 1;
   dead: string[] = [];
   /** How each dead player left the game: night attack or village vote. */
-  fate: Record<string, 'wolf' | 'vote'> = {};
+  fate: Record<string, 'wolf' | 'vote' | 'left'> = {};
   choices: Record<string, string> = {};
   news = 'เกมเริ่มแล้ว กลางคืนมาเยือน';
   winner = '';
@@ -121,6 +121,17 @@ export class Game {
         this.resolveVote();
         break;
     }
+  }
+
+  /** A player who quits mid-game is out for good; returns false if there was nothing to do. */
+  forfeit(id: string): boolean {
+    if (!this.roles[id] || this.dead.includes(id) || this.phase === 'end') return false;
+    this.dead.push(id);
+    this.fate[id] = 'left';
+    delete this.choices[id];
+    this.news = `${id} ออกจากเกม`;
+    this.checkWinner();
+    return true;
   }
 
   /** The latest private result for the seer; all other roles receive no result. */

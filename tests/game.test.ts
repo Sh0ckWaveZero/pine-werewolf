@@ -262,4 +262,22 @@ describe('Game', () => {
     expect(game.lastVerdict?.kind).toBe('vote_exile');
     expect(game.lastVerdict?.winner).toBe('villagers');
   });
+
+  it('forfeit removes a player for good and can end the game', () => {
+    const game = new Game(IDS);
+    const [wolfA, wolfB] = playersWithRole(game, 'wolf');
+    const villager = townTargets(game)[0];
+    game.choose(wolfA, villager);
+    expect(game.forfeit(wolfA)).toBe(true);
+    expect(game.dead).toContain(wolfA);
+    expect(game.fate[wolfA]).toBe('left');
+    expect(game.choices[wolfA]).toBeUndefined();
+    expect(game.forfeit(wolfA)).toBe(false);
+    expect(game.targets(wolfA)).toEqual([]);
+    expect(game.phase).toBe('night');
+    expect(game.forfeit(wolfB)).toBe(true);
+    expect(game.phase).toBe('end');
+    expect(game.winner).toBe('villagers');
+    expect(game.forfeit(villager)).toBe(false);
+  });
 });

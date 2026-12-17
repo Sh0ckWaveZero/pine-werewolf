@@ -13,6 +13,8 @@ type Player = {
   bot: boolean;
   ready: boolean;
   mute: boolean;
+  /** Quit mid-game: the seat stays until the room resets, but the session is dead. */
+  left?: boolean;
 };
 const rooms = new Map<string, Room>();
 const rates = new WeakMap<Socket, { start: number; count: number }>();
@@ -306,6 +308,32 @@ class Room {
           g.choose(a.id, options[Math.floor(Math.random() * options.length)]);
       }
   }
+  /** Take a non-GM player out for good. Mid-game they forfeit and stay as a dead seat until reset. */
+  leave(p: Player) {
+    this.drop(p);
+    this.locked.delete(p.id);
+    const g = this.game;
+    if (!g) {
+      this.players = this.players.filter((a) => a !== p);
+      if (this.introUntil) {
+        clearTimeout(this.introTimer);
+        this.introUntil = 0;
+        this.rev++;
+      }
+    } else {
+      p.left = true;
+      p.token = crypto.randomUUID();
+      p.ready = false;
+      if (g.forfeit(p.id)) {
+        if (g.phase === "end") this.step();
+        else if (this.dealUntil && this.players.every((a) => a.bot || a.left || this.accepted.has(a.id)))
+          this.beginNight();
+      }
+    }
+    p.ws = undefined;
+    p.camera = false;
+    this.broadcast();
+  }
   /** True when every live player with an action has chosen and locked in (bots count as locked, at least one human must act). */
   allLocked() {
     const g = this.game;
@@ -341,7 +369,7 @@ class Room {
       else if (m.type === "ack" && this.opened.has(p.id))
         this.accepted.add(p.id);
       else return;
-      if (this.players.every((a) => a.bot || this.accepted.has(a.id)))
+      if (this.players.every((a) => a.bot || a.left || this.accepted.has(a.id)))
         this.beginNight();
       else this.broadcast();
       return;
@@ -433,6 +461,7 @@ class Room {
       if (g?.phase === "end" && m.type === "reset") {
         this.game = undefined;
         this.chat = [];
+        this.players = this.players.filter((a) => !a.left);
         for (const a of this.players) {
           a.ready = a.bot;
           a.mute = false;
@@ -665,12 +694,8 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
             rooms.delete(r.code);
             for (const a of r.all) a.ws?.close(4001);
           } else {
-            if (r.phase === "lobby") {
-              r.players = r.players.filter((a) => a !== p);
-              ws.close(4001);
-            } else {
-              ws.close(4002);
-            }
+            r.leave(p);
+            ws.close(4001);
           }
           return;
         }
