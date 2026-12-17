@@ -1487,3 +1487,38 @@ aside input {
   color: #ff8a7c;
   text-shadow: 0 0 14px #ff3b2e77;
 }
+
+/* Speaking: a green ring on the tile and a live mic badge, so a quiet room still shows who has the floor. */
+.seat.speaking > button:first-child,
+.host > div.speaking {
+  border-color: #7fe6ab;
+  box-shadow:
+    0 0 0 2px #7fe6ab,
+    0 0 18px #7fe6ab88;
+}
+.seatMedia i.speaking {
+  color: #062014;
+  background: #7fe6ab;
+  border-color: #7fe6ab;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .seat.speaking > button:first-child,
+  .host > div.speaking {
+    animation: speakingRing 1.1s ease-in-out infinite;
+  }
+  .seatMedia i.speaking {
+    animation: speakingBadge 0.7s ease-in-out infinite;
+  }
+  @keyframes speakingRing {
+    50% {
+      box-shadow:
+        0 0 0 2px #7fe6ab,
+        0 0 6px #7fe6ab44;
+    }
+  }
+  @keyframes speakingBadge {
+    50% {
+      transform: scale(1.18);
+    }
+  }
+}
