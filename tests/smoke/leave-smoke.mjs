@@ -70,6 +70,7 @@ try {
   await wait(() => gm.s.people.filter((a) => a.opened).length === 8);
   for (const p of players) p.send("ack");
   await wait(() => gm.s.phase === "night");
+  assert.equal(gm.s.round, 1);
   // In game: leaving forfeits for good and the token stops working.
   const leaver = players[0];
   const { id, token } = leaver.s;

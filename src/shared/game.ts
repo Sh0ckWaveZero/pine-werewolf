@@ -6,7 +6,6 @@ export type VerdictKind =
   | 'dawn_kill'
   | 'dawn_safe'
   | 'vote_exile'
-  | 'vote_runoff'
   | 'vote_none';
 
 export type Verdict = {
@@ -38,9 +37,6 @@ export class Game {
   private readonly playerIds: string[];
   private readonly seerInfo: Record<string, string> = {};
   private verdictSeq = 0;
-  private doctorLastTarget = '';
-  private runoffCandidates: string[] | null = null;
-  private hasRunoff = false;
 
   constructor(ids: string[]) {
     if (ids.length !== 8) {
@@ -70,7 +66,7 @@ export class Game {
         case 'seer':
           return alive.filter((target) => target !== id);
         case 'doctor':
-          return alive.filter((target) => target !== this.doctorLastTarget);
+          return alive;
         default:
           return [];
       }
@@ -78,7 +74,7 @@ export class Game {
 
     if (this.phase === 'vote') {
       const candidates = alive.filter((target) =>
-        target !== id && (!this.runoffCandidates || this.runoffCandidates.includes(target)),
+        target !== id,
       );
       return [...candidates, ABSTAIN];
     }
@@ -114,8 +110,6 @@ export class Game {
       case 'day':
         this.phase = 'vote';
         this.choices = {};
-        this.runoffCandidates = null;
-        this.hasRunoff = false;
         break;
       case 'vote':
         this.resolveVote();
@@ -150,7 +144,6 @@ export class Game {
 
     const doctorId = alive.find((id) => this.roles[id] === 'doctor');
     const protectedTarget = doctorId ? this.choices[doctorId] ?? '' : '';
-    this.doctorLastTarget = protectedTarget;
 
     const seerId = alive.find((id) => this.roles[id] === 'seer');
     const inspectedTarget = seerId ? this.choices[seerId] : undefined;
@@ -198,23 +191,6 @@ export class Game {
     }
 
     const voteRound = this.round;
-    if (leaders.length > 1 && !this.hasRunoff) {
-      this.hasRunoff = true;
-      this.runoffCandidates = leaders;
-      this.news = `คะแนนเสมอกัน (${leaders.join(', ')}) ให้ลงคะแนนซ้ำเฉพาะผู้ที่เสมอ`;
-      this.lastVerdict = {
-        seq: ++this.verdictSeq,
-        kind: 'vote_runoff',
-        round: voteRound,
-        tiedIds: [...leaders],
-        tally,
-        abstainCount,
-      };
-      this.choices = {};
-      return;
-    }
-
-    this.runoffCandidates = null;
     if (leaders.length === 1) {
       const expelled = leaders[0];
       this.dead.push(expelled);
@@ -229,11 +205,16 @@ export class Game {
         abstainCount,
       };
     } else {
-      this.news = 'ไม่มีผู้ถูกคัดออกจากการลงคะแนน';
+      // Original rules: a tie (or no votes) means nobody is voted out.
+      const tied = leaders.length > 1;
+      this.news = tied
+        ? `คะแนนเสมอกัน (${leaders.join(', ')}) ไม่มีผู้ถูกคัดออก`
+        : 'ไม่มีผู้ถูกคัดออกจากการลงคะแนน';
       this.lastVerdict = {
         seq: ++this.verdictSeq,
         kind: 'vote_none',
         round: voteRound,
+        tiedIds: tied ? [...leaders] : undefined,
         tally,
         abstainCount,
       };

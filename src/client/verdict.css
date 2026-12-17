@@ -47,7 +47,7 @@ dialog.verdictDialog::backdrop {
     radial-gradient(circle at 50% 24%, #441319cc, transparent 58%),
     #070c16;
 }
-.verdictCard.runoff {
+.verdictCard.tie {
   --tone: #ffb84d;
   background:
     radial-gradient(circle at 50% 24%, #422b0dcc, transparent 58%),
@@ -92,6 +92,7 @@ dialog.verdictDialog::backdrop {
   line-height: 1.42;
 }
 .verdictCrest {
+  position: relative;
   width: clamp(56px, 9dvh, 74px);
   height: clamp(56px, 9dvh, 74px);
   border-radius: 50%;
@@ -102,10 +103,29 @@ dialog.verdictDialog::backdrop {
   background: color-mix(in srgb, var(--tone) 15%, #070c16);
   box-shadow: 0 0 28px color-mix(in srgb, var(--tone) 32%, transparent);
   margin-bottom: 4px;
+  overflow: hidden;
 }
-.verdictCrest svg {
+.verdictCrest:has(.verdictClawOverlay) {
+  width: 112px;
+  height: 112px;
+  overflow: visible;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+.verdictCrest:has(.verdictClawOverlay) > svg:first-child { display: none; }
+.verdictCrest > svg:first-child {
+  position: relative;
+  z-index: 0;
   width: clamp(28px, 4.4dvh, 36px);
   height: clamp(28px, 4.4dvh, 36px);
+}
+.verdictCrest .verdictClawOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
 }
 .verdictRibbon {
   margin-top: 2px;
@@ -181,11 +201,51 @@ dialog.verdictDialog::backdrop {
 .verdictRole span {
   position: absolute;
   inset: auto 0 0;
+  z-index: 3;
   padding: 18px 8px 6px;
   font-size: 13px;
   font-weight: 700;
   color: #fff4dc;
   background: linear-gradient(transparent, #030818f0);
+}
+.verdictRole .verdictClawOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .verdictClawOverlay .clawSlash {
+    clip-path: inset(0 0 100% 0);
+    animation: clawStrike 0.38s cubic-bezier(0.16, 0.9, 0.28, 1) both;
+  }
+  .verdictClawOverlay .clawTwo {
+    animation-delay: 70ms;
+  }
+  .verdictClawOverlay .clawThree {
+    animation-delay: 140ms;
+  }
+  .verdictClawOverlay .clawFour { animation-delay: 210ms; }
+  @keyframes clawStrike {
+    from {
+      opacity: 0;
+      clip-path: inset(0 0 100% 0);
+    }
+    28% {
+      opacity: 1;
+    }
+    to {
+      opacity: 1;
+      clip-path: inset(0);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .verdictClawOverlay .clawSlash {
+    animation: none;
+    opacity: 1;
+  }
 }
 
 .verdictDialog .dealFoot button.autoClosing {

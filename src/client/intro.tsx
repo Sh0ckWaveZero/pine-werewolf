@@ -229,7 +229,7 @@ export function Intro({
             : "แต่สองคนในวงนี้… เป็นหมาป่า"}
         </div>
       </div>
-      <div className="introTime">คืนแรกจะเริ่มใน {second} วินาที</div>
+      <div className="introTime">เริ่มแจกบทใน {second} วินาที</div>
       {skip && (
         <button className="skipIntro" onClick={skip}>
           ข้ามบทนำ <ChevronsRight />

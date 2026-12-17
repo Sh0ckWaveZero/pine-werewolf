@@ -25,12 +25,13 @@ async function open(msg) {
   await wait(() => client.s || client.error);
   return client;
 }
-async function wait(check) {
-  for (let i = 0; i < 300; i++) {
+async function wait(check, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() <= deadline) {
     if (check()) return;
     await Bun.sleep(10);
   }
-  throw Error("timeout " + check);
+  throw Error(`timeout after ${timeoutMs}ms: ${check}`);
 }
 try {
   const page = await fetch(origin + "?room=ABC123");
@@ -101,7 +102,8 @@ try {
   gm.send("skipIntro");
   await wait(() => [gm, ...players].every((p) => p.s.phase === "deal"));
   for (const p of [gm, ...players]) {
-    assert.ok(p.s.people.every((a) => !a.allowed && !a.role));
+    assert.ok(p.s.people.every((a) => !a.allowed && (p === gm || !a.role)));
+    if (p === gm) assert.equal(p.s.people.filter((a) => a.role).length, 8);
     assert.equal(p.s.left, 0);
     assert.equal(p.s.canChat, false);
     assert.equal(p.s.targets.length, 0);
@@ -118,15 +120,15 @@ try {
   }
   await wait(() => [gm, ...players].every((p) => p.s.phase === "night"));
   assert.equal(gm.s.left, 60);
-  const wolves = players.filter(
-    (p) => p.s.people.filter((a) => a.role).length === 2,
+  assert.equal(gm.s.round, 1);
+  assert.equal(gm.s.verdict, undefined);
+  const wolves = players.filter((p) =>
+    p.s.people.some((a) => a.id === p.s.id && a.role === "wolf"),
   );
   assert.equal(wolves.length, 2);
   for (const p of players) {
-    assert.equal(
-      p.s.people.filter((a) => a.role).length,
-      wolves.includes(p) ? 2 : 1,
-    );
+    // Wolves know their pack; everyone else knows only themselves.
+    assert.equal(p.s.people.filter((a) => a.role).length, wolves.includes(p) ? 2 : 1);
     // Wolves may use media at night and see each other's open mic.
     // Everyone else sees only the GM, so an open wolf mic does not give a wolf away.
     assert.equal(
@@ -136,45 +138,70 @@ try {
   }
   assert.equal(gm.s.people.filter((a) => a.allowed).length, 3);
   wolves[0].send("chat", { text: "secret" });
-  await wait(() => wolves[1].s.chat.length);
+  await wait(() => wolves[1].s.chat.some((c) => c.text === "secret" && c.secret));
+  assert.ok(gm.s.chat.some((c) => c.text === "secret" && c.secret));
+  assert.ok(wolves[1].s.chat.some((c) => c.text === "secret" && c.secret));
   const ordinary = players.find((p) => !wolves.includes(p));
   ordinary.send("next");
   gm.send("pause");
   await wait(() => ordinary.s.paused);
   assert.equal(ordinary.s.phase, "night");
-  assert.equal(ordinary.s.chat.length, 0);
+  assert.equal(ordinary.s.chat.filter((c) => c.secret).length, 0);
   gm.send("pause");
   async function advance(phase) {
     gm.send("next");
     await wait(() => [gm, ...players].every((p) => p.s.phase === phase));
   }
+  let victim;
   for (let i = 0; i < 2; i++) {
     if (i === 0) {
       // Night ends by itself once every acting player has chosen and locked in.
       const actors = players.filter((p) => p.s.targets.length);
-      // Wolves hit a villager and the doctor protects the same one, so nobody dies.
-      const victim = wolves[0].s.targets[0];
+      // Kill a villager to verify the dawn announcement reveals the role.
+      victim = gm.s.people.find((a) => a.role === "villager").id;
       for (const p of actors) {
-        const t = p.s.targets.includes(victim) ? victim : p.s.targets[0];
+        const t = wolves.includes(p)
+          ? victim
+          : p.s.targets.find((id) => id !== victim);
         p.send("choose", { target: t });
       }
-      await wait(() => gm.s.people.filter((a) => a.choice).length === actors.length);
+      await wait(
+        () => gm.s.people.filter((a) => a.choice).length === actors.length,
+      );
       for (const p of actors) p.send("lock", { value: true });
       await wait(() => [gm, ...players].every((p) => p.s.phase === "dawn"));
     } else await advance("dawn");
+    if (i === 0) assert.equal(gm.s.verdict.kind, "dawn_kill");
+    for (const p of players) {
+      if (i === 0) {
+        // Original rules: the fallen player's role is public.
+        assert.equal(p.s.verdict.targetRole, "villager");
+        assert.equal(p.s.people.find((a) => a.id === victim).role, "villager");
+      } else assert.equal(p.s.verdict.targetRole, undefined);
+      // Living players other than yourself (and your pack) stay hidden.
+      assert.ok(
+        p.s.people.every(
+          (a) =>
+            !a.role ||
+            a.id === p.s.id ||
+            a.dead ||
+            (wolves.includes(p) && wolves.some((w) => w.s.id === a.id)),
+        ),
+      );
+    }
     await advance("day");
     await advance("vote");
     const target = wolves[i].s.id;
     for (const p of players)
       if (p.s.targets.includes(target)) p.send("choose", { target });
     await wait(
-      () => gm.s.people.filter((a) => a.choice === target).length === 7 - i,
+      () => gm.s.people.filter((a) => a.choice === target).length === 6 - i,
     );
     await advance(i ? "end" : "night");
     for (const p of [gm, ...players]) {
       assert.equal(p.s.verdict.kind, "vote_exile");
-      // The exiled role stays hidden until the game ends.
-      assert.equal(p.s.verdict.targetRole, i ? "wolf" : undefined);
+      // The exiled player's role is revealed at once.
+      assert.equal(p.s.verdict.targetRole, "wolf");
     }
   }
   assert.equal(gm.s.winner, "villagers");
@@ -184,8 +211,21 @@ try {
   gm.send("reset");
   await wait(() => ordinary.s.phase === "lobby");
   assert.equal(ordinary.s.chat.length, 0);
+  for (const p of players) p.send("ready");
+  await wait(() => gm.s.people.slice(1).every((a) => a.ready));
+  gm.send("start");
+  await wait(() => gm.s.phase === "intro");
+  gm.send("skipIntro");
+  await wait(() => gm.s.phase === "deal");
+  await Bun.sleep(9100);
+  for (const p of players) p.send("flip");
+  await wait(() => gm.s.people.filter((a) => a.opened).length === 8);
+  for (const p of players) p.send("ack");
+  await wait(() => gm.s.phase === "night");
+  assert.equal(gm.s.left, 60);
+  assert.equal(gm.s.round, 1);
   console.log(
-    "PASS: GM + 8, room capacity, private roles/chat, pause, votes, end and reset",
+    "PASS: GM + 8, room capacity, night-first start, chat/media/actions/timeout, private night chat, pause, votes, end and reset",
   );
 } finally {
   for (const c of clients) c.ws.close();

@@ -157,7 +157,8 @@ class Room {
       this.phase === "night" &&
       a !== this.gm &&
       viewer !== this.gm &&
-      this.game?.roles[viewer.id] !== "wolf"
+      (this.game?.roles[viewer.id] !== "wolf" ||
+        this.game.dead.includes(viewer.id))
     )
       return false;
     return ok;
@@ -181,7 +182,7 @@ class Room {
         g &&
         alive &&
         !gm &&
-        ["night", "vote"].includes(g.phase)
+        ["night", "vote"].includes(this.phase)
           ? g.targets(p.id)
           : [];
       p.ws.send(
@@ -203,7 +204,10 @@ class Room {
             ? Math.max(0, this.introUntil - Date.now())
             : undefined,
           paused: this.paused,
-          news: this.describe(g?.news),
+          news:
+            this.phase === "deal" || this.phase === "intro"
+              ? ""
+              : this.describe(g?.news),
           winner: g?.winner,
           verdict: g?.lastVerdict
             ? {
@@ -213,10 +217,10 @@ class Room {
                 targetName: g.lastVerdict.targetId
                   ? this.describe(g.lastVerdict.targetId)
                   : undefined,
+                // Original rules: whoever dies, by wolves or by vote, is shown with their role.
                 targetRole:
                   (g.lastVerdict.kind === "dawn_kill" ||
-                    (g.lastVerdict.kind === "vote_exile" &&
-                      g.phase === "end")) &&
+                    g.lastVerdict.kind === "vote_exile") &&
                   g.lastVerdict.targetId
                     ? g.roles[g.lastVerdict.targetId]
                     : undefined,
@@ -239,7 +243,7 @@ class Room {
             (this.phase === "night"
               ? !!wolf && alive
               : this.phase !== "dawn" && (alive || this.phase === "end")),
-          chat: this.chat.filter((c) => !c.secret || gm || wolf),
+          chat: this.chat.filter((c) => !c.secret || gm || (wolf && alive)),
           people: this.all.map((a) => ({
             id: a.id,
             name: a.name,
@@ -260,12 +264,14 @@ class Room {
                 ? this.accepted.has(a.id)
                 : undefined,
             role: this.dealUntil
-              ? a === p && this.opened.has(p.id)
-                ? g?.roles[p.id]
+              ? gm || (a === p && this.opened.has(p.id))
+                ? g?.roles[a.id]
                 : undefined
               : gm ||
                   a === p ||
-                  g?.phase === "end" ||
+                  (g?.phase === "end" && g.winner) ||
+                  // The dead are shown with their roles, and wolves know their pack.
+                  g?.dead.includes(a.id) ||
                   (wolf && g?.roles[a.id] === "wolf")
                 ? g?.roles[a.id]
                 : undefined,
@@ -273,7 +279,7 @@ class Room {
             locked:
               gm ||
               p === a ||
-              (g?.phase === "night" && wolf && g.roles[a.id] === "wolf")
+              (this.phase === "night" && wolf && g?.roles[a.id] === "wolf")
                 ? this.locked.has(a.id)
                 : undefined,
           })),
@@ -299,7 +305,7 @@ class Room {
     this.pausedMs = 0;
     this.deadline = this.left ? Date.now() + this.left * 1000 : 0;
     const g = this.game;
-    if (g && ["night", "vote"].includes(g.phase))
+    if (g && ["night", "vote"].includes(this.phase))
       for (const a of this.players.filter(
         (a) => a.bot && !g.dead.includes(a.id),
       )) {
@@ -325,8 +331,13 @@ class Room {
       p.token = crypto.randomUUID();
       p.ready = false;
       if (g.forfeit(p.id)) {
-        if (g.phase === "end") this.step();
-        else if (this.dealUntil && this.players.every((a) => a.bot || a.left || this.accepted.has(a.id)))
+        if (g.phase === "end") {
+          this.dealUntil = 0;
+          this.step();
+        } else if (
+          this.dealUntil &&
+          this.players.every((a) => a.bot || a.left || this.accepted.has(a.id))
+        )
           this.beginNight();
       }
     }
@@ -337,7 +348,7 @@ class Room {
   /** True when every live player with an action has chosen and locked in (bots count as locked, at least one human must act). */
   allLocked() {
     const g = this.game;
-    if (this.paused || !g || !["night", "vote"].includes(g.phase)) return false;
+    if (this.paused || !g || !["night", "vote"].includes(this.phase)) return false;
     const actors = this.players.filter((a) => g.targets(a.id).length > 0);
     return (
       actors.some((a) => !a.bot) &&
@@ -376,6 +387,7 @@ class Room {
     }
     if (m.type === "ready" && !g && p !== this.gm) p.ready = !p.ready;
     if (m.type === "chat" && typeof m.text === "string" && m.text.trim()) {
+      if (m.rev !== this.rev) return;
       const secret = this.phase === "night";
       if (
         this.phase === "dawn" ||
@@ -400,7 +412,7 @@ class Room {
       !this.paused &&
       p !== this.gm &&
       !g.dead.includes(p.id) &&
-      ["night", "vote"].includes(g.phase) &&
+      ["night", "vote"].includes(this.phase) &&
       g.targets(p.id).includes(m.target)
     ) {
       g.choose(p.id, m.target);
@@ -413,7 +425,7 @@ class Room {
       !this.paused &&
       p !== this.gm &&
       !g.dead.includes(p.id) &&
-      ["night", "vote"].includes(g.phase) &&
+      ["night", "vote"].includes(this.phase) &&
       g.choices[p.id] !== undefined
     ) {
       if (m.value === false) this.locked.delete(p.id);
@@ -551,8 +563,14 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
         };
         if (path !== "/") return new Response(file, { headers });
         // Link previews need absolute URLs, so the page learns its own address here.
-        const site = (publicOrigin ?? (publicGame ? "https://game.midseelee.com" : u.origin)) + (mounted ? "/werewolf/" : "/");
-        const html = (await file.text()).replaceAll("__SITE_URL__", site.replace(/[&"<>]/g, ""));
+        const site =
+          (publicOrigin ??
+            (publicGame ? "https://game.midseelee.com" : u.origin)) +
+          (mounted ? "/werewolf/" : "/");
+        const html = (await file.text()).replaceAll(
+          "__SITE_URL__",
+          site.replace(/[&"<>]/g, ""),
+        );
         return new Response(html, {
           headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
         });
@@ -634,7 +652,11 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
             r = new Room(code, p);
             rooms.set(code, r);
           } else {
-            r = rooms.get(String(m.code || "").trim().toUpperCase());
+            r = rooms.get(
+              String(m.code || "")
+                .trim()
+                .toUpperCase(),
+            );
             if (!r) return fail("ไม่พบห้องนี้ กรุณาตรวจรหัสอีกครั้ง");
             if (m.type === "resume") {
               p = r.all.find((a) => a.token === m.token);

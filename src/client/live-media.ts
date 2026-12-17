@@ -93,6 +93,7 @@ export class LiveMedia {
    * With `resume`, a mic or camera that the rules shut (dealing, night) comes
    * back on by itself when they reopen. The GM needs this, since the GM is
    * the one person who cannot stop to tap the buttons again every phase.
+   * `stopTracks` clears opted-in tracks at a public-to-private transition.
    */
   sync(
     self: string,
@@ -100,6 +101,7 @@ export class LiveMedia {
     allowed: boolean,
     resume = false,
     audience?: string[],
+    stopTracks = false,
   ): void {
     const nextSelf = String(self ?? "");
     const nextPeers = new Set(
@@ -175,6 +177,15 @@ export class LiveMedia {
         if (!this.resumeKinds[kind]) continue;
         this.resumeKinds[kind] = false;
         this.wants[kind] = true;
+        this.requestVersion[kind] += 1;
+        void this.applyKind(kind);
+      }
+    }
+
+    if (stopTracks) {
+      for (const kind of ["audio", "video"] as const) {
+        this.resumeKinds[kind] = false;
+        this.wants[kind] = false;
         this.requestVersion[kind] += 1;
         void this.applyKind(kind);
       }

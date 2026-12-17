@@ -17,7 +17,7 @@ try {
         };
       }
     });
-    await p.goto("http://127.0.0.1:3240/");
+    await p.goto((process.env.ORIGIN || "http://127.0.0.1:3240") + "/");
     await p.locator("b.on").waitFor();
     return p;
   }

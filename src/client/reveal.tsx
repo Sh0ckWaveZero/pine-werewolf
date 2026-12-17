@@ -23,7 +23,7 @@ type Seat = {
 const details: Record<string, string[]> = {
   wolf: ["Werewolf", "หมาป่า", "ร่วมกับฝูงเลือกเหยื่อหนึ่งคนในแต่ละคืน"],
   seer: ["Seer", "ผู้หยั่งรู้", "ตรวจผู้เล่นหนึ่งคนในแต่ละคืนว่าเป็นหมาป่าหรือไม่"],
-  doctor: ["Doctor", "หมอ", "ปกป้องหนึ่งคนต่อคืน ห้ามเลือกคนเดิมสองคืนติดกัน"],
+  doctor: ["Doctor", "หมอ", "ปกป้องหนึ่งคนต่อคืน รวมถึงตัวเองได้"],
   villager: ["Villager", "ชาวบ้าน", "จับพิรุธและโหวตหาหมาป่าในตอนกลางวัน"],
 };
 export function RoleCard({ role }: { role: string }) {
@@ -164,7 +164,13 @@ export function Deal({
         <div className="dealList">
           {players.map((a) => (
             <div key={a.id}>
-              <strong>{a.name}</strong>
+              {a.role && (
+                <div className={"dealThumb " + a.role} aria-hidden="true" />
+              )}
+              <strong>
+                {a.name}
+                {a.role && <small>{details[a.role][1]}</small>}
+              </strong>
               <span>
                 {a.bot || a.accepted
                   ? "✓ รับทราบแล้ว"

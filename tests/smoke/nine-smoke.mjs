@@ -226,7 +226,7 @@ async function inspect(client) {
         document.querySelector(".seat.self video") ||
         document.querySelector(".host video");
       const remotes = [...document.querySelectorAll(".seat video, .host video")]
-        .filter((video) => !video.muted)
+        .filter((video) => video.dataset.remote === "yes")
         .map((video) => ({
           width: video.videoWidth,
           height: video.videoHeight,
@@ -269,7 +269,7 @@ async function waitForMediaFlow(phase) {
           const ids = new Set(peers.flatMap((p) => p.receiving));
           const videos = Array.from(
             document.querySelectorAll(".seat video,.host video"),
-          ).filter((v) => !v.muted);
+          ).filter((v) => v.dataset.remote === "yes");
           return (
             peers.some(
               (p) => p.outbound.audio.bytes > 0 && p.outbound.video.frames > 0,
@@ -447,7 +447,7 @@ try {
     page.evaluate(() =>
       [...document.querySelectorAll(".seat video, .host video")].filter(
         (v) =>
-          !v.muted &&
+          v.dataset.remote === "yes" &&
           v.srcObject?.getTracks().some((t) => t.readyState === "live" && !t.muted),
       ).length,
     );
@@ -457,7 +457,7 @@ try {
         () =>
           [...document.querySelectorAll(".seat video, .host video")].filter(
             (v) =>
-              !v.muted &&
+              v.dataset.remote === "yes" &&
               v.srcObject?.getTracks().some((t) => t.readyState === "live" && !t.muted),
           ).length === 2,
         null,

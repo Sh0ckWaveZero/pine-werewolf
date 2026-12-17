@@ -298,3 +298,25 @@ section.deal {
     display: none;
   }
 }
+.dealList > div {
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+.dealList strong {
+  flex: 1;
+  text-align: left;
+}
+.dealList strong small {
+  display: block;
+  color: #e9d2ad;
+  font-weight: 400;
+}
+.dealThumb {
+  width: 38px;
+  height: 50px;
+  flex: none;
+  border: 1px solid var(--tone);
+  border-radius: 6px;
+  background: url(/assets/roles.webp) var(--pos) / auto 200% no-repeat;
+}
