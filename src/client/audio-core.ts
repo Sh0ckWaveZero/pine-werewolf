@@ -11,6 +11,16 @@ let installed = false;
 
 type AudioSessionNav = Navigator & { audioSession?: { type: string } };
 
+/**
+ * iOS treats a "playback" session as output only, so it refuses the microphone.
+ * Use "play-and-record" while the mic is wanted, "playback" otherwise.
+ */
+export function setAudioSession(type: "playback" | "play-and-record") {
+  try {
+    (navigator as AudioSessionNav).audioSession!.type = type;
+  } catch {}
+}
+
 /** The shared context, created on first use and resumed if the browser suspended it. */
 export function sharedAudio(): AudioContext | null {
   if (typeof AudioContext === "undefined") return null;
@@ -33,9 +43,7 @@ function unlock() {
 export function installAudioUnlock() {
   if (installed || typeof window === "undefined") return;
   installed = true;
-  try {
-    (navigator as AudioSessionNav).audioSession!.type = "playback";
-  } catch {}
+  setAudioSession("playback");
   for (const type of ["pointerdown", "touchend", "click", "keydown"])
     window.addEventListener(type, unlock, { passive: true });
   document.addEventListener("visibilitychange", () => {

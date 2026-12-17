@@ -75,8 +75,8 @@ try {
   );
   await click(gm, "ประกาศผล");
   await click(gm, "ยืนยัน");
-  await gm.locator(".verdictBack").click();
-  await gm.getByRole("button", { name: /^รับทราบ/ }).click();
+  // The GM gets no pop-up card, only a highlighted replay button.
+  await gm.locator(".verdictReplay.fresh").waitFor();
   await click(gm, "เริ่มพูดคุย");
   await click(gm, "ยืนยัน");
   await click(gm, "เปิดโหวต");

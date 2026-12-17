@@ -436,8 +436,8 @@ try {
   await Promise.all(
     clients.map(({ page }) => page.waitForSelector(".room.dawn")),
   );
-  await gm.locator(".verdictBack").click();
-  await gm.getByRole("button", { name: /^รับทราบ/ }).click();
+  // The GM gets no pop-up card, only a highlighted replay button.
+  await gm.locator(".verdictReplay.fresh").waitFor();
   await click(gm, "เริ่มพูดคุย");
   await click(gm, "ยืนยัน");
   await Promise.all(
@@ -455,6 +455,10 @@ try {
           controls.length === 2 && controls.every((button) => !button.disabled)
         );
       });
+      // Players get the dawn card as a pop-up. Close it before using the controls.
+      const card = page.locator("dialog.verdictDialog[open]");
+      await card.waitFor({ timeout: 10_000 }).catch(() => {});
+      await card.locator(".verdictClose").click({ timeout: 5000 }).catch(() => {});
       await click(page, "กล้อง");
       await click(page, "ไมค์");
       await page.waitForFunction(

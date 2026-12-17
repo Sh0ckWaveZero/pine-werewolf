@@ -132,7 +132,7 @@ type State = {
 };
 type MediaLike = {
   readonly streams: Map<string, MediaStream>;
-  sync(self: string, peers: string[], allowed: boolean): void;
+  sync(self: string, peers: string[], allowed: boolean, resume?: boolean): void;
   connect(url: string, token: string): Promise<void>;
   toggle(kind: "audio" | "video"): Promise<void>;
   close(): void;
@@ -145,7 +145,7 @@ function createLazyMedia(
   const empty = new Map<string, MediaStream>();
   let inner: MediaLike | null = null;
   let loading: Promise<MediaLike> | null = null;
-  let lastSync: [string, string[], boolean] | null = null;
+  let lastSync: [string, string[], boolean, boolean?] | null = null;
   let closed = false;
   function load(): Promise<MediaLike> {
     if (inner) return Promise.resolve(inner);
@@ -168,10 +168,10 @@ function createLazyMedia(
     get streams() {
       return inner ? inner.streams : empty;
     },
-    sync(self, peers, allowed) {
+    sync(self, peers, allowed, resume) {
       if (closed) return;
-      lastSync = [self, peers, allowed];
-      if (inner) inner.sync(self, peers, allowed);
+      lastSync = [self, peers, allowed, resume];
+      if (inner) inner.sync(self, peers, allowed, resume);
       else void load();
     },
     async connect(url, token) {
@@ -551,6 +551,7 @@ function App() {
       initialFlipped: boolean;
       auto?: boolean;
     } | null>(null),
+    [gmSeenVerdict, setGmSeenVerdict] = useState(0),
     [flippedSeats, setFlippedSeats] = useState<Record<string, boolean>>({}),
     [, refresh] = useState(0);
   useEffect(() => {
@@ -781,6 +782,7 @@ function App() {
             .filter((p: Person) => p.id !== m.id && p.online && !p.bot)
             .map((p: Person) => p.id),
           me.allowed,
+          m.gm,
         );
         if (!requested) {
           requested = true;
@@ -925,6 +927,9 @@ function App() {
     }
     if (s.verdict.seq > lastVerdictSeqRef.current) {
       lastVerdictSeqRef.current = s.verdict.seq;
+      // The GM runs the game, so a card that locks the screen for ~20s would block the controls.
+      // The GM gets a highlighted replay button instead, and the card only when the game ends.
+      if (s.gm && s.phase !== "end") return;
       if (s.phase !== "intro" && s.phase !== "deal") {
         setChoice("");
         setConfirmKind("");
@@ -1100,6 +1105,12 @@ function App() {
             >
               <BookOpen aria-hidden="true" />
             </button>
+            <SeasonPicker
+              className="headerSeason"
+              pref={season.pref}
+              active={season.active}
+              choose={season.choose}
+            />
           </header>
           <div className="layout">
             <div className="board">
@@ -1368,13 +1379,17 @@ function App() {
               {s.verdict && (
                 <button
                   type="button"
-                  className="verdictReplay"
-                  onClick={() =>
+                  className={
+                    "verdictReplay" +
+                    (s.gm && gmSeenVerdict !== s.verdict.seq ? " fresh" : "")
+                  }
+                  onClick={() => {
+                    setGmSeenVerdict(s.verdict!.seq);
                     setVerdictModal({
                       verdict: s.verdict!,
                       initialFlipped: false,
-                    })
-                  }
+                    });
+                  }}
                 >
                   <ScrollText aria-hidden="true" />
                   เปิดการ์ดผลรอบนี้

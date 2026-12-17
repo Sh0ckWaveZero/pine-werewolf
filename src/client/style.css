@@ -932,6 +932,21 @@ aside {
   font-size: 14px;
   padding: 8px 14px;
 }
+.verdictReplay.fresh {
+  border-color: #efca87;
+  color: var(--gold);
+  box-shadow: 0 0 0 0 #efca8766;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .verdictReplay.fresh {
+    animation: replayPulse 1.6s ease-out infinite;
+  }
+}
+@keyframes replayPulse {
+  to {
+    box-shadow: 0 0 0 10px #efca8700;
+  }
+}
 .verdictReplay svg {
   width: 17px;
   height: 17px;
