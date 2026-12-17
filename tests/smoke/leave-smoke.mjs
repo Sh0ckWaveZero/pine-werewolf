@@ -69,7 +69,7 @@ try {
   for (const p of players) p.send("flip");
   await wait(() => gm.s.people.filter((a) => a.opened).length === 8);
   for (const p of players) p.send("ack");
-  await wait(() => gm.s.phase === "night");
+  await wait(() => gm.s.phase === "day");
   assert.equal(gm.s.round, 1);
   // In game: leaving forfeits for good and the token stops working.
   const leaver = players[0];
@@ -81,7 +81,7 @@ try {
   assert.equal(seat.fate, "left");
   assert.equal(seat.online, false);
   assert.equal(gm.s.people.length, 9);
-  assert.equal(gm.s.phase, "night");
+  assert.equal(gm.s.phase, "day");
   const back = await open({ type: "resume", code, token });
   assert.ok(back.error, "resume must fail after leaving");
   gm.send("reset");

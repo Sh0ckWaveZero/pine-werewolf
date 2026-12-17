@@ -613,6 +613,7 @@ function App() {
     [confirmKind, setConfirmKind] = useState<"" | "leave" | "next">(""),
     [inviteLink, setInviteLink] = useState("");
   const [mobileChatOpen, setMobileChatOpen] = useState(false),
+    [mobileInfoOpen, setMobileInfoOpen] = useState(false),
     [unreadChat, setUnreadChat] = useState(0);
 
   const [s, state] = useState<State>(),
@@ -956,19 +957,32 @@ function App() {
   }, [s?.chat.length, lastChatId, mobileChatOpen]);
   useEffect(() => {
     // Freeze the page behind the open chat sheet (the CSS only applies on phones).
-    document.documentElement.classList.toggle("chatLock", mobileChatOpen);
+    document.documentElement.classList.toggle("chatLock", mobileChatOpen || mobileInfoOpen);
     return () => document.documentElement.classList.remove("chatLock");
-  }, [mobileChatOpen]);
+  }, [mobileChatOpen, mobileInfoOpen]);
   useEffect(() => {
-    if (!mobileChatOpen) return;
-    const dismiss = (event: KeyboardEvent) => { if (event.key === "Escape") setMobileChatOpen(false); };
+    if (!mobileChatOpen && !mobileInfoOpen) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMobileChatOpen(false);
+      setMobileInfoOpen(false);
+    };
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [mobileChatOpen]);
+  }, [mobileChatOpen, mobileInfoOpen]);
   useEffect(() => write(""), [s?.phase]);
   const me = s?.people.find((a) => a.id === s.id),
     players = s?.people.slice(1) ?? [],
     gm = s?.people[0],
+    seerResult = (() => {
+      const text = s && !s.gm ? s.info : "";
+      const at = text ? text.lastIndexOf(": ") : -1;
+      if (at < 1) return undefined;
+      return {
+        name: text.slice(0, at),
+        wolf: text.slice(at + 2).trim() === "เป็นหมาป่า",
+      };
+    })(),
     lobby = s?.phase === "lobby",
     end = s?.phase === "end",
     daylight =
@@ -1296,6 +1310,17 @@ function App() {
                   ) : null}
                 </div>
                 <div className="phaseTools">
+                  {!s.gm && (
+                    <button
+                      type="button"
+                      className="mobileInfoToggle"
+                      aria-label="เปิดข้อมูลผู้คุมเกม"
+                      aria-expanded={mobileInfoOpen}
+                      onClick={() => setMobileInfoOpen(true)}
+                    >
+                      <Crown aria-hidden="true" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="mobileChatToggle"
@@ -1347,6 +1372,20 @@ function App() {
                             : "ยืนยัน · พร้อมแล้ว"}
                       </button>
                     )}
+                </div>
+              )}
+              {seerResult && (
+                <div
+                  className={"seerResult " + (seerResult.wolf ? "wolf" : "clear")}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <Eye aria-hidden="true" />
+                  <span>
+                    <small>ผลตรวจล่าสุด</small>
+                    <strong>{seerResult.name}</strong>
+                  </span>
+                  <b>{seerResult.wolf ? "เป็นหมาป่า" : "ไม่ใช่หมาป่า"}</b>
                 </div>
               )}
               {lobby && !s.gm && online && (
@@ -1564,14 +1603,36 @@ function App() {
                 </button>
               </div>
             </div>
-            {mobileChatOpen && (
+            {(mobileChatOpen || mobileInfoOpen) && (
               <div
                 className="chatBackdrop"
                 aria-hidden="true"
-                onClick={() => setMobileChatOpen(false)}
+                onClick={() => {
+                  setMobileChatOpen(false);
+                  setMobileInfoOpen(false);
+                }}
               />
             )}
-            <aside className="mobileChatSheet" data-open={mobileChatOpen}>
+            <aside
+              className="mobileChatSheet"
+              data-open={mobileChatOpen}
+              data-info={mobileInfoOpen}
+              data-gm={!!s.gm}
+            >
+              <div className="gmInfo">
+              <h2 className="infoHeading">
+                <Crown aria-hidden="true" />
+                ข้อมูลผู้คุมเกม
+                <button
+                  type="button"
+                  className="minimizeChat"
+                  aria-label="ปิดข้อมูลผู้คุมเกม"
+                  title="ปิด"
+                  onClick={() => setMobileInfoOpen(false)}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              </h2>
               <div className="host">
                 <div className={gm && isSpeaking(gm) ? "speaking" : undefined}>
                   <Feed p={gm!} self={s.gm} />
@@ -1630,6 +1691,7 @@ function App() {
                   {s.winner === "wolves" ? "หมาป่า" : "ชาวบ้าน"}ชนะ
                 </p>
               )}
+              </div>
               {s.gm ? (
                 <div className="panel">
                   {lobby ? (
@@ -1705,7 +1767,6 @@ function App() {
                       ดูการ์ด · {role[me.role]}
                     </button>
                   )}
-                  {s.info}
                   {me?.dead && "คุณเสียชีวิตแล้ว"}
                   {actionable && s.targets.includes("abstain") && (
                     <button
@@ -1989,6 +2050,10 @@ function App() {
           </button>
           <h1 id="rulesTitle">วิธีเล่น</h1>
           <p>ผู้คุมเกมสร้างห้อง ส่งลิงก์ให้ผู้เล่น 8 คน หรือเติมบอต แล้วเริ่มเมื่อทุกคนพร้อม</p>
+          <h2>เริ่มเกม</h2>
+          <p>
+            หลังแจกบท เกมเริ่มด้วยช่วงกลางวัน 180 วินาทีให้ทุกคนพูดคุยกัน แล้วลงคะแนน 30 วินาที จากนั้นเข้าสู่คืนที่ 1
+          </p>
           <h2>กลางคืน</h2>
           <p>
             หมาป่า 2 คนปรึกษากันในแชตลับเพื่อเลือกเหยื่อ หมอช่วยได้ 1 คน ผู้หยั่งรู้ตรวจได้ 1 คน

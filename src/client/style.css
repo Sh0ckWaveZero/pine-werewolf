@@ -1250,23 +1250,32 @@ aside input {
 }
 
 @media (min-width: 901px) {
-  .mobileChatToggle, .minimizeChat, .chatBackdrop { display: none; }
+  .mobileChatToggle, .mobileInfoToggle, .minimizeChat, .chatBackdrop, .infoHeading { display: none; }
 }
+.gmInfo { display: contents; }
 @media (max-width: 900px) {
   .phaseTools { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
-  .mobileChatToggle { position: relative; min-width: 44px; min-height: 44px; padding: 8px; }
+  .mobileChatToggle, .mobileInfoToggle { position: relative; min-width: 44px; min-height: 44px; padding: 8px; }
   .unreadBadge { position: absolute; top: -5px; right: -5px; min-width: 19px; height: 19px; padding: 0 4px; border-radius: 99px; background: #d83d43; color: white; font: 700 11px/19px sans-serif; text-align: center; }
   .mobileChatSheet { display: flex; padding: 12px; border: 0; background: transparent; }
   .mobileChatSheet[data-open="false"] > .chatHeading,
   .mobileChatSheet[data-open="false"] > .log,
   .mobileChatSheet[data-open="false"] > form { display: none; }
-  .mobileChatSheet[data-open="true"] {
+  .mobileChatSheet[data-open="true"], .mobileChatSheet[data-info="true"] {
     display: flex; position: fixed; z-index: 100; inset: auto 0 0; width: 100%;
     max-height: min(78dvh, 680px); overflow: auto; border-radius: 20px 20px 0 0;
     padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
     background: #0b1424f7; box-shadow: 0 0 0 100vmax #0009, 0 -12px 40px #0009;
   }
   .mobileChatSheet[data-open="true"] > :not(.chatHeading):not(.log):not(form) { display: none; }
+  /* Game Master info lives behind the crown icon for players; the GM keeps it inline. */
+  .mobileChatSheet[data-gm="false"] > .gmInfo { display: none; }
+  .mobileChatSheet[data-info="true"] > :not(.gmInfo) { display: none; }
+  .mobileChatSheet[data-info="true"] > .gmInfo { display: flex; flex-direction: column; gap: 12px; }
+  .mobileChatSheet[data-gm="true"] .infoHeading { display: none; }
+  .infoHeading { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1em; }
+  .mobileChatSheet .infoHeading .minimizeChat { display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; margin-left: auto; }
+  .mobileChatSheet[data-info="true"] { overscroll-behavior: contain; touch-action: pan-y; }
   .mobileChatSheet .chatHeading { justify-content: space-between; margin: 0; }
   .mobileChatSheet .minimizeChat { display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; }
   .mobileChatSheet .minimizeChat svg { width: 20px; height: 20px; }
@@ -1600,4 +1609,49 @@ aside input {
   display: block;
   font-weight: 600;
   color: #ffc08f;
+}
+
+/* The seer's latest result: private, so it sits with the board where it is seen at dawn. */
+.seerResult {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 2px 0;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--tone, #6ad3ff66);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 18%, transparent), transparent 70%), #0a1424;
+}
+.seerResult.wolf {
+  --tone: #ff594b;
+}
+.seerResult.clear {
+  --tone: #7fe6ab;
+}
+.seerResult > svg {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: var(--tone);
+}
+.seerResult > span {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.seerResult small {
+  color: #afbed4;
+  font-size: 12px;
+}
+.seerResult strong {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.seerResult b {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 99px;
+  color: #060d1b;
+  background: var(--tone);
+  font-size: 14px;
 }

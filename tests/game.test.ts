@@ -38,12 +38,26 @@ describe('Game', () => {
     expect(playersWithRole(game, 'villager')).toHaveLength(4);
   });
 
-  it('starts at night 1 with no opening day', () => {
+  it('starts at night 1 by default', () => {
     const game = new Game(IDS);
     expect(game.phase).toBe('night');
     expect(game.round).toBe(1);
     expect(game.dead).toEqual([]);
     expect(game.lastVerdict).toBeUndefined();
+  });
+
+  it('opens with a day and a vote before night 1 when asked', () => {
+    const game = new Game(IDS, { openingDay: true });
+    expect(game.phase).toBe('day');
+    expect(game.round).toBe(1);
+    expect(game.targets(IDS[0])).toEqual([]);
+
+    game.next();
+    expect(game.phase).toBe('vote');
+    game.next();
+    expect(game.phase).toBe('night');
+    expect(game.round).toBe(1);
+    expect(game.lastVerdict?.kind).toBe('vote_none');
   });
 
   it('lets the doctor save the wolf target and gives the seer a private result', () => {

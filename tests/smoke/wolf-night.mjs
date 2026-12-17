@@ -62,8 +62,17 @@ try {
   await gm.locator(".dealThumb").first().waitFor();
   assert.equal(await gm.locator(".dealThumb").count(), 8);
   await gm.screenshot({ path: "/tmp/gm-role-list.png" });
-  await gm.getByRole("button", { name: "เริ่มคืนแรก", exact: true }).click();
+  await gm.getByRole("button", { name: "เริ่มช่วงกลางวัน", exact: true }).click();
+  await Promise.all(players.map((p) => p.locator(".room.day").waitFor()));
+  await click(gm, "เปิดโหวต");
+  await click(gm, "ยืนยัน");
+  await Promise.all(players.map((p) => p.locator(".room.vote").waitFor()));
+  await click(gm, "สรุปคะแนน");
+  await click(gm, "ยืนยัน");
   await Promise.all(players.map((p) => p.locator(".room.night").waitFor()));
+  // Nobody voted, so the tie verdict card pops up for players; close it.
+  for (const p of players)
+    await p.locator("dialog.verdictDialog[open] .verdictClose").click({ timeout: 4000 }).catch(() => {});
   const wolves = [],
     others = [];
   for (const p of players)
