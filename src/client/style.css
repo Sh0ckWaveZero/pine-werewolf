@@ -38,7 +38,7 @@ button,
 .controls,
 .tools,
 .host,
-h4,
+.chatHeading,
 header,
 footer,
 .ornament,
@@ -54,6 +54,21 @@ button {
   cursor: pointer;
   transition: 0.18s;
   font-weight: 600;
+}
+:where(button, input, a, [tabindex]):focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
 }
 button:hover:enabled,
 .active,
@@ -136,12 +151,12 @@ main {
 .ornament span {
   font-size: 12px;
 }
-h1,
+main h1,
 header strong {
   font-family: Cinzel, serif;
   text-transform: uppercase;
 }
-h1 {
+main h1 {
   font-size: 6.35vw;
   line-height: 1.26;
   letter-spacing: -0.045em;
@@ -212,20 +227,41 @@ footer b.on {
   background: #84dcaf;
   box-shadow: 0 0 10px #75dda8aa;
 }
-.veil,
 .toast {
   position: fixed;
   z-index: 6;
 }
-.veil {
-  inset: 0;
-  background: #03081799;
-  backdrop-filter: blur(8px);
-  display: grid;
-  place-items: center;
-  padding: 18px;
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  max-height: 90dvh;
+  color: inherit;
 }
-[role="dialog"],
+dialog::backdrop {
+  background-color: #03081700;
+  backdrop-filter: blur(0px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+dialog[open]::backdrop {
+  background-color: #03081799;
+  backdrop-filter: blur(8px);
+}
+dialog {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+dialog[open] {
+  opacity: 1;
+}
+dialog.modal,
 aside,
 .board,
 .toast {
@@ -234,24 +270,43 @@ aside,
   border-radius: 18px;
   padding: 26px;
 }
-[role="dialog"] {
+dialog.modal {
   position: relative;
-  width: min(440px, 100%);
-  max-height: 90dvh;
+  width: min(440px, calc(100% - 32px));
   overflow: auto;
   padding: 38px;
 }
-[role="dialog"] form,
+dialog.modal h1 {
+  font-size: 1.5em;
+  margin: 0 0 14px;
+}
+dialog.modal h2 {
+  font-size: 1.17em;
+  margin: 14px 0 6px;
+}
+dialog.roleDialog {
+  border: 0;
+  background: transparent;
+  padding: 18px;
+  max-width: calc(100vw - 16px);
+  overflow: visible;
+}
+dialog.modal form,
 .panel,
 aside {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
-[role="dialog"] .gold,
+dialog.modal .gold,
 label input {
   width: 100%;
   margin-top: 8px;
+}
+.formError {
+  color: #ff8e84;
+  font-size: 14px;
+  margin: 0;
 }
 .close {
   position: absolute;
@@ -263,7 +318,10 @@ label input {
 }
 h2,
 h3,
-h4,
+.chatHeading,
+.winner,
+dialog.modal h1,
+.choice h1,
 .host small,
 .log b,
 .phase,
@@ -274,11 +332,89 @@ p {
   margin: 8px 0 14px;
   color: #e5e7ef;
 }
+.winner {
+  font-size: 1.17em;
+  font-weight: 700;
+  margin: 0;
+}
 .toast {
-  bottom: 25px;
-  left: 50%;
+  inset: auto auto 25px 50%;
   transform: translateX(-50%);
-  padding: 12px 24px;
+  margin: 0;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 14px 10px 20px;
+  color: inherit;
+}
+.toast:not([popover]),
+.toast[popover]:popover-open {
+  display: flex;
+}
+.toast[popover] {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+.toast[popover]:popover-open {
+  opacity: 1;
+}
+.toastClose {
+  padding: 4px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  min-width: 28px;
+  min-height: 28px;
+}
+.toastClose svg {
+  width: 16px;
+  height: 16px;
+}
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+  }
+  dialog[open]::backdrop {
+    background-color: #03081700;
+    backdrop-filter: blur(0px);
+  }
+  .toast[popover]:popover-open {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog {
+    transform: scale(0.95);
+  }
+  dialog[open] {
+    transform: scale(1);
+  }
+  .toast[popover] {
+    transform: translate(-50%, 8px);
+  }
+  .toast[popover]:popover-open {
+    transform: translate(-50%, 0);
+  }
+  @starting-style {
+    dialog[open] {
+      transform: scale(0.95);
+    }
+    .toast[popover]:popover-open {
+      transform: translate(-50%, 8px);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog,
+  dialog::backdrop {
+    transition-duration: 0.1s;
+  }
+  .toast[popover] {
+    transition-duration: 0.1s;
+  }
 }
 .room {
   padding: 24px 3vw;
@@ -422,6 +558,14 @@ video {
   top: 5px;
   left: 5px;
   padding: 5px;
+  min-width: 28px;
+  min-height: 28px;
+}
+@media (pointer: coarse) {
+  .mini {
+    min-width: 36px;
+    min-height: 36px;
+  }
 }
 .remove {
   left: auto;
@@ -467,7 +611,8 @@ aside input {
   flex: 1;
   min-width: 0;
 }
-h4 {
+.chatHeading {
+  font-size: 1em;
   justify-content: start;
   border-top: var(--border);
   padding-top: 16px;
@@ -486,7 +631,7 @@ h4 {
   .menu {
     width: 59%;
   }
-  h1 {
+  main h1 {
     font-size: 7.5vw;
   }
   .room .tools {
@@ -514,7 +659,7 @@ h4 {
     width: 100%;
     margin-bottom: max(65px, 9dvh);
   }
-  h1 {
+  main h1 {
     font-size: 12.6vw;
   }
   .subtitle {
@@ -615,10 +760,6 @@ h4 {
   box-shadow: 0 24px 90px #000a;
   text-align: center;
 }
-.choice::backdrop {
-  background: #030817aa;
-  backdrop-filter: blur(8px);
-}
 .choice section {
   padding: 32px clamp(18px, 5vw, 32px);
 }
@@ -628,7 +769,7 @@ h4 {
 .choice .ornament i {
   width: 48px;
 }
-.choice h2 {
+.choice h1 {
   font-size: 18px;
   font-weight: 400;
   margin: 18px 0 6px;

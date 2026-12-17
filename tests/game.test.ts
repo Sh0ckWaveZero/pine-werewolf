@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { Game } from './game';
+import { Game } from '../src/shared/game';
 
 const IDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 

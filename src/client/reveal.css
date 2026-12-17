@@ -102,7 +102,6 @@ section.deal {
 .deckBack.full {
   transition: box-shadow 0.2s;
   padding-bottom: min(11dvh, 18vw);
-  animation: arrive 0.45s ease-out;
 }
 .deckBack.full:hover:enabled {
   background-color: #192743;
@@ -114,7 +113,6 @@ section.deal {
   padding: 0;
   background: #070c16;
   box-shadow: 0 0 65px color-mix(in srgb, var(--tone) 45%, transparent);
-  animation: flipCard 0.65s ease-out;
 }
 .tarot:after {
   position: absolute;
@@ -173,7 +171,6 @@ section.deal {
   bottom: -8%;
   font-style: normal;
   text-shadow: 0 0 8px currentColor;
-  animation: sparks 3.7s linear infinite;
 }
 .wolf .aura:after {
   content: "";
@@ -186,7 +183,6 @@ section.deal {
     transparent 12% 14%
   );
   clip-path: polygon(38% 0, 92% 0, 60% 100%, 6% 100%);
-  animation: slash 0.85s ease-out both;
 }
 .seer .aura:after {
   content: "✧";
@@ -200,7 +196,6 @@ section.deal {
   border: 1px dashed currentColor;
   border-radius: 50%;
   box-shadow: 0 0 20px currentColor;
-  animation: orbit 9s linear infinite;
 }
 .dealFoot,
 .cardReview {
@@ -281,13 +276,24 @@ section.deal {
     transform: rotate(360deg);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .tarot,
-  .deckBack.full,
-  .aura i,
-  .aura:after {
-    animation: none !important;
+@media (prefers-reduced-motion: no-preference) {
+  .deckBack.full {
+    animation: arrive 0.45s ease-out;
   }
+  .tarot {
+    animation: flipCard 0.65s ease-out;
+  }
+  .aura i {
+    animation: sparks 3.7s linear infinite;
+  }
+  .wolf .aura:after {
+    animation: slash 0.85s ease-out both;
+  }
+  .seer .aura:after {
+    animation: orbit 9s linear infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
   .wolf .aura:after {
     display: none;
   }

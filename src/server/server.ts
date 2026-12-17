@@ -1,5 +1,5 @@
 import { Conference } from "./live-server";
-import { Game } from "./game";
+import { Game } from "../shared/game";
 import type { ServerWebSocket } from "bun";
 type Socket = ServerWebSocket<{ external?: boolean; room?: Room; p?: Player }>;
 type Player = {

@@ -35,7 +35,7 @@ brew install cloudflared
 bun run internet
 ```
 
-หากใช้ reverse proxy ที่มีอยู่แล้ว ให้รัน bun run build ตามด้วย PUBLIC_ORIGIN=https://ชื่อโฮสต์ bun --env-file=.env.cloud server.ts แล้วส่ง HTTPS และ WSS เข้า loopback พอร์ต 3210 ห้ามใส่ path ต่อท้าย PUBLIC_ORIGIN สามารถใช้ /werewolf/ เป็น path ของหน้าเกมได้
+หากใช้ reverse proxy ที่มีอยู่แล้ว ให้รัน bun run build ตามด้วย PUBLIC_ORIGIN=https://ชื่อโฮสต์ bun --env-file=.env.cloud src/server/server.ts แล้วส่ง HTTPS และ WSS เข้า loopback พอร์ต 3210 ห้ามใส่ path ต่อท้าย PUBLIC_ORIGIN สามารถใช้ /werewolf/ เป็น path ของหน้าเกมได้
 
 ห้องละ 9 ที่นั่งรวมผู้คุม บอตไม่เชื่อมต่อ SFU เซิร์ฟเวอร์ออกตั๋วอายุ 90 วินาทีให้แต่ละคนหลังรับเข้าห้องเท่านั้น จากนั้นเปิดสิทธิ์รับสื่อและส่งกล้องกับไมค์ตามช่วงเกม ไม่เปิดสิทธิ์แชร์หน้าจอหรือส่งข้อมูลผ่าน LiveKit ติดตามโควตานาทีและข้อมูลส่งออกในหน้า Usage ของโปรเจกต์
 
@@ -53,9 +53,9 @@ bun test
 bun run test:livekit
 bun run build
 # เปิดเซิร์ฟเวอร์ไว้ในอีก terminal สำหรับคำสั่งต่อไป
-bun room-smoke.mjs
-ORIGIN=http://127.0.0.1:3210/werewolf bun room-smoke.mjs
-node smoke.mjs
+bun tests/smoke/room-smoke.mjs
+ORIGIN=http://127.0.0.1:3210/werewolf bun tests/smoke/room-smoke.mjs
+node tests/smoke/smoke.mjs
 ORIGIN=http://127.0.0.1:3210 bun run test:nine
 ```
 
@@ -67,4 +67,4 @@ room-smoke จำลองเก้าเซสชันผ่าน WebSocket �
 
 ห้องอยู่ในหน่วยความจำ ผู้ที่มีลิงก์เว็บไซต์สามารถสร้างห้องได้ ใช้ลิงก์ชั่วคราวกับกลุ่มที่ไว้ใจกันเท่านั้น ก่อนเปิดบริการสาธารณะถาวรควรเพิ่มการยืนยันตัวตนผู้สร้างห้องและโควตาต่อบัญชี
 
-ดูรายละเอียดเพิ่มเติมใน [แผนโครงการ](GAME_PLAN.md)
+ดูรายละเอียดเพิ่มเติมใน [แผนโครงการ](docs/GAME_PLAN.md)

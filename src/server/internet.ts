@@ -39,7 +39,7 @@ try {
       /https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/,
     )?.[0];
     if (!origin || server) continue;
-    server = Bun.spawn(["bun", "server.ts"], {
+    server = Bun.spawn(["bun", "src/server/server.ts"], {
       env: {
         ...process.env,
         HOST: "127.0.0.1",

@@ -22,8 +22,7 @@ body:has(.prologue) {
 .prologue::after {
   content: "";
   background: #030712;
-  animation: shutter 7s ease both;
-  animation-delay: var(--elapsed);
+  opacity: 0;
 }
 .story {
   position: absolute;
@@ -48,7 +47,6 @@ body:has(.prologue) {
 .prophecy {
   font-size: clamp(16px, min(2vw, 3.2vh), 32px);
   color: #f7d6b1;
-  animation: whisper 0.7s ease-out both;
 }
 .introTime,
 .skipIntro {
@@ -74,8 +72,6 @@ body:has(.prologue) {
   height: 3px;
   transform-origin: left;
   background: var(--gold);
-  animation: count 7s linear both;
-  animation-delay: var(--elapsed);
   z-index: 1;
 }
 @keyframes count {
@@ -132,12 +128,20 @@ body:has(.prologue) {
     font-size: 7.5vh;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .prologue::after,
-  .prophecy,
-  .introProgress {
-    animation: none;
+@media (prefers-reduced-motion: no-preference) {
+  .prologue::after {
+    animation: shutter 7s ease both;
+    animation-delay: var(--elapsed);
   }
+  .prophecy {
+    animation: whisper 0.7s ease-out both;
+  }
+  .introProgress {
+    animation: count 7s linear both;
+    animation-delay: var(--elapsed);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
   .prologue::after,
   .introProgress {
     display: none;

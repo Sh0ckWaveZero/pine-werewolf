@@ -153,12 +153,14 @@ export function useCountdown(
               : "",
     button: (
       <button
+        type="button"
         className="countSound"
         aria-pressed={!muted}
+        aria-label="เสียงเกมและนับถอยหลัง"
         title={muted ? "เปิดเสียงเกมและนับถอยหลัง" : "ปิดเสียงเกมและนับถอยหลัง"}
         onClick={toggle}
       >
-        {muted ? <BellOff /> : <Bell />}
+        {muted ? <BellOff aria-hidden="true" /> : <Bell aria-hidden="true" />}
       </button>
     ),
     overlay:

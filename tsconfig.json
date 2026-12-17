@@ -9,5 +9,5 @@
     "noEmit": true,
     "types": ["bun", "vite/client"]
   },
-  "include": ["*.ts", "*.tsx"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts"]
 }
