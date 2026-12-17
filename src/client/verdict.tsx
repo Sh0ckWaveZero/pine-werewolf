@@ -258,7 +258,14 @@ export function VerdictReveal({
             {isDawn ? "แตะเพื่อพลิกดูผล" : "แตะเพื่อพลิกดูผลโหวต"}
           </button>
         ) : (
-          <div className={"tarot verdictCard " + meta.tone}>
+          <div
+            className={
+              "tarot verdictCard " +
+              meta.tone +
+              " frame-" +
+              (isDawnKill ? "wolf" : verdict.kind === "vote_exile" ? "exile" : meta.tone)
+            }
+          >
             <div className="aura" aria-hidden>
               {Array.from({ length: 14 }, (_, i) => (
                 <i

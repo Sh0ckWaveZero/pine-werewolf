@@ -85,6 +85,68 @@ export function playVerdictArrive(muted: boolean): void {
   scheduleNote(ctx, now + 0.02, 0.22, 220, 220, "triangle", 0.022, 0.06, 620);
 }
 
+/** Growl with a throaty tremolo, three claw slashes, then a heavy thud. */
+function playWolfAttack(ctx: AudioContext, at: number) {
+  const growl = (
+    start: number,
+    duration: number,
+    from: number,
+    to: number,
+    peak: number,
+    cutoff: number,
+    rate: number,
+  ) => {
+    const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const env = ctx.createGain();
+    const tremolo = ctx.createGain();
+    const lfo = ctx.createOscillator();
+    const lfoDepth = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(from, start);
+    osc.frequency.exponentialRampToValueAtTime(to, start + duration * 0.9);
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(cutoff, start);
+    lp.frequency.exponentialRampToValueAtTime(cutoff * 0.45, start + duration);
+    lp.Q.value = 3;
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(peak, start + 0.07);
+    env.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    tremolo.gain.value = 0.65;
+    lfo.frequency.value = rate;
+    lfoDepth.gain.value = 0.35;
+    lfo.connect(lfoDepth).connect(tremolo.gain);
+    osc.connect(lp).connect(env).connect(tremolo).connect(ctx.destination);
+    autoDisconnect(osc, [osc, lp, env, tremolo, lfo, lfoDepth]);
+    lfo.start(start);
+    osc.start(start);
+    osc.stop(start + duration + 0.02);
+    lfo.stop(start + duration + 0.02);
+  };
+  growl(at, 0.62, 118, 58, 0.085, 900, 27);
+  growl(at + 0.02, 0.55, 176, 84, 0.04, 1400, 33);
+
+  // Claw slashes: short bright noise swipes that sweep downward.
+  for (const [offset, level] of [[0.1, 0.06], [0.19, 0.07], [0.28, 0.085]]) {
+    const src = ctx.createBufferSource();
+    src.buffer = getFlipBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(5200, at + offset);
+    bp.frequency.exponentialRampToValueAtTime(1500, at + offset + 0.085);
+    const gain = ctx.createGain();
+    gain.gain.value = level;
+    src.connect(bp).connect(gain).connect(ctx.destination);
+    autoDisconnect(src, [src, bp, gain]);
+    src.start(at + offset);
+    src.stop(at + offset + 0.09);
+  }
+
+  scheduleNote(ctx, at + 0.34, 0.5, 72, 38, "sine", 0.13, 0.01);
+  scheduleNote(ctx, at + 0.34, 0.3, 140, 70, "triangle", 0.05, 0.01, 420);
+}
+
 export function playVerdictFlip(kind: VerdictKind, muted: boolean): void {
   if (muted) return;
   const ctx = getVerdictAudioContext();
@@ -108,7 +170,12 @@ export function playVerdictFlip(kind: VerdictKind, muted: boolean): void {
   src.start(now);
   src.stop(now + 0.09);
 
-  if (kind === "vote_exile" || kind === "dawn_kill") {
+  if (kind === "dawn_kill") {
+    playWolfAttack(ctx, now + 0.03);
+    return;
+  }
+
+  if (kind === "vote_exile") {
     // Deep dramatic toll: D3 -> Bb2 + dark fifth overtone & muted thud
     scheduleNote(ctx, now + 0.03, 0.42, 146.83, 116.54, "triangle", 0.095, 0.012, 650);
     scheduleNote(ctx, now + 0.03, 0.36, 98, 65.41, "sine", 0.09, 0.008);
