@@ -40,9 +40,9 @@ type OrientationCtor = typeof DeviceOrientationEvent & {
 
 /**
  * Turning the phone moves the foil and tilts the card. iOS only allows motion data after a
- * tap and a permission prompt, so this starts from the first tap anywhere.
+ * tap and a permission prompt, so call this from a tap (the card flip button).
  */
-function startGyro() {
+export function startGyro() {
   if (gyroOn || typeof DeviceOrientationEvent === "undefined") return;
   const listen = () => {
     if (gyroOn) return;
@@ -117,9 +117,6 @@ export function installHolo() {
   document.addEventListener("pointerout", (e) => {
     if (active && !active.contains(e.relatedTarget as Node | null)) release();
   });
-
-  for (const type of ["click", "touchend"])
-    document.addEventListener(type, startGyro, { once: true, passive: true });
 
   // Idle sway: the foil drifts in a slow figure-eight while the card itself stays still,
   // so buttons keep a steady hit area.

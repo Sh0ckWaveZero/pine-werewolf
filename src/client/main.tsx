@@ -43,6 +43,7 @@ const roleIcons = { wolf: PawPrint, seer: Eye, doctor: Cross, villager: House };
 import { useCountdown } from "./countdown";
 import { playChatSound, unlockChatAudio } from "./chat-audio";
 import { ClawMarks } from "./claw-marks";
+import { startGyro } from "./holo";
 import { Deal, RoleCard } from "./reveal";
 import { VerdictReveal, VictoryFx, type ClientVerdict } from "./verdict";
 import { History, type GmRound } from "./history";
@@ -1320,7 +1321,10 @@ function App() {
                       className="roleCardToggle"
                       title={"ดูการ์ด · " + role[me.role]}
                       aria-label={"ดูการ์ด · " + role[me.role]}
-                      onClick={() => setModal("role")}
+                      onClick={() => {
+                        startGyro(); // no-op once started; covers a reload after the deal
+                        setModal("role");
+                      }}
                     >
                       {(() => {
                         const Icon = roleIcons[me.role as keyof typeof roleIcons];
