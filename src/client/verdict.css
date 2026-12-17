@@ -39,7 +39,7 @@ dialog.verdictDialog::backdrop {
 }
 .verdictCard {
   justify-content: center;
-  padding: 44px 44px;
+  padding: 22px 20px;
 }
 .verdictCard.exile {
   --tone: #ff594b;
