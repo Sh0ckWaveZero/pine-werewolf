@@ -45,6 +45,7 @@ import { playChatSound, unlockChatAudio } from "./chat-audio";
 import { ClawMarks } from "./claw-marks";
 import { Deal, RoleCard } from "./reveal";
 import { VerdictReveal, VictoryFx, type ClientVerdict } from "./verdict";
+import { History, type GmRound } from "./history";
 import { playSeatFlip } from "./verdict-audio";
 import { Intro } from "./intro";
 import { SeasonCanvas, SeasonPicker, useSeason } from "./season-picker";
@@ -119,6 +120,7 @@ type State = {
   news: string;
   winner: string;
   verdict?: ClientVerdict;
+  history?: GmRound[];
   info: string;
   targets: string[];
   canChat: boolean;
@@ -1788,6 +1790,9 @@ function App() {
                     งดออกเสียง
                   </button>
                 </section>
+              )}
+              {s.gm && s.history && (
+                <History rounds={s.history} ended={end} />
               )}
               <h2 className="chatHeading">
                 <Radio aria-hidden="true" />

@@ -1,0 +1,161 @@
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.historyTitle {
+  margin: 0;
+  font-size: 1em;
+  color: var(--gold);
+}
+.historyList {
+  list-style: none;
+  /* The padding keeps the global focus ring inside this scroll box; the negative margin keeps the cards aligned. */
+  margin: -6px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(34vh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #efca8766 transparent;
+}
+.historyRound {
+  border: 1px solid #e6c99333;
+  border-radius: 10px;
+  background: #0c1628b8;
+}
+.historyRound.current {
+  border-color: #efca8766;
+}
+.historyRound h3 {
+  margin: 0;
+}
+.historyHead {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: #f5ebd6;
+  font-size: 13px;
+  text-align: left;
+  width: 100%;
+}
+/* The global button:hover:enabled rule outranks a bare class, so pin the hover tint one level up. */
+.history .historyHead:hover:enabled {
+  background: #16233a99;
+  border-color: transparent;
+}
+.historyRoundName {
+  font-weight: 600;
+  flex: none;
+}
+.historyLive {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: #17644388;
+  border: 1px solid #72e0a966;
+  color: #d9ffeb;
+  flex: none;
+}
+.historyBrief {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #c4d0e4;
+  font-size: 12px;
+}
+.historyChevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--gold);
+}
+.historyRound.open .historyChevron {
+  transform: rotate(90deg);
+}
+.historyBody {
+  margin: 0;
+  padding: 2px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: #e9eef8;
+  border-top: 1px solid #e6c99322;
+}
+.historyBody dd {
+  margin: 0;
+}
+.historyRow {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+}
+.historyTerm {
+  color: #afbed4;
+  font-size: 11.5px;
+  white-space: nowrap;
+  padding-top: 2px;
+}
+.historyLines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.historyOutcome {
+  color: var(--gold);
+  font-weight: 600;
+}
+.historyRole {
+  color: var(--tone);
+  font-weight: 600;
+}
+.historyRole.wolf {
+  --tone: #ff594b;
+}
+.historyRole.seer {
+  --tone: #dc99ff;
+}
+.historyRole.doctor {
+  --tone: #59ffd1;
+}
+.historyRole.villager {
+  --tone: #ffc05e;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .historyChevron {
+    transition: transform 0.18s;
+  }
+}
+/* On desktop the sidebar is exactly as tall as the board, so the panel claims a fixed
+   slice and shares what is left with the chat log instead of growing the page with every
+   card. `contain: size` keeps the cards from setting the sidebar's height; below 901px the
+   sidebar is content-sized, so the list keeps its own max-height there. */
+@media (min-width: 901px) {
+  .history {
+    flex: 1 0 185px;
+    max-height: 355px;
+  }
+  .historyList {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+    contain: size;
+  }
+}
