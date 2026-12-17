@@ -39,7 +39,6 @@ const roleIcons = { wolf: PawPrint, seer: Eye, doctor: Cross, villager: House };
 import { useCountdown } from "./countdown";
 import { Deal, RoleCard } from "./reveal";
 import { Intro } from "./intro";
-import { LiveMedia as Media } from "./live-media";
 const role: Record<string, string> = {
   wolf: "หมาป่า",
   doctor: "หมอ",
@@ -94,7 +93,68 @@ type State = {
   chat: { name: string; text: string; secret: boolean }[];
   people: Person[];
 };
-let ws: WebSocket, media: Media, ctx: AudioContext | undefined;
+type MediaLike = {
+  readonly streams: Map<string, MediaStream>;
+  sync(self: string, peers: string[], allowed: boolean): void;
+  connect(url: string, token: string): Promise<void>;
+  toggle(kind: "audio" | "video"): Promise<void>;
+  close(): void;
+};
+function createLazyMedia(
+  sendMsg: (m: object) => void,
+  changed: () => void,
+  error: (msg: string) => void,
+): MediaLike {
+  const empty = new Map<string, MediaStream>();
+  let inner: MediaLike | null = null;
+  let loading: Promise<MediaLike> | null = null;
+  let lastSync: [string, string[], boolean] | null = null;
+  let closed = false;
+  function load(): Promise<MediaLike> {
+    if (inner) return Promise.resolve(inner);
+    if (!loading) {
+      loading = import("./live-media").then(({ LiveMedia }) => {
+        const instance = new LiveMedia(sendMsg, changed, error);
+        if (closed) {
+          instance.close();
+        } else {
+          inner = instance;
+          if (lastSync) instance.sync(...lastSync);
+          changed();
+        }
+        return instance;
+      });
+    }
+    return loading;
+  }
+  return {
+    get streams() {
+      return inner ? inner.streams : empty;
+    },
+    sync(self, peers, allowed) {
+      if (closed) return;
+      lastSync = [self, peers, allowed];
+      if (inner) inner.sync(self, peers, allowed);
+      else void load();
+    },
+    async connect(url, token) {
+      if (closed) return;
+      const instance = await load();
+      if (!closed) await instance.connect(url, token);
+    },
+    async toggle(kind) {
+      if (closed) return;
+      const instance = await load();
+      if (!closed) await instance.toggle(kind);
+    },
+    close() {
+      closed = true;
+      lastSync = null;
+      inner?.close();
+    },
+  };
+}
+let ws: WebSocket, media: MediaLike, ctx: AudioContext | undefined;
 function send(m: object) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m));
 }
@@ -206,45 +266,22 @@ function ModalDialog({
   useEffect(() => {
     const dialog = ref.current!;
     let active = true;
-    let pressedOutside = false;
 
     if (!dialog.open) dialog.showModal();
 
+    const handleCancel = (e: Event) => {
+      e.preventDefault();
+    };
     const handleClose = () => {
       if (active) onCloseRef.current();
     };
+    dialog.addEventListener("cancel", handleCancel);
     dialog.addEventListener("close", handleClose);
-
-    const supportsClosedBy = "closedBy" in HTMLDialogElement.prototype;
-    const outside = (e: PointerEvent) => {
-      const r = dialog.getBoundingClientRect();
-      return (
-        e.clientX < r.left ||
-        e.clientX > r.right ||
-        e.clientY < r.top ||
-        e.clientY > r.bottom
-      );
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      pressedOutside = outside(e);
-    };
-    const onPointerUp = (e: PointerEvent) => {
-      if (pressedOutside && outside(e)) dialog.close();
-      pressedOutside = false;
-    };
-
-    if (!supportsClosedBy) {
-      dialog.addEventListener("pointerdown", onPointerDown);
-      dialog.addEventListener("pointerup", onPointerUp);
-    }
 
     return () => {
       active = false;
+      dialog.removeEventListener("cancel", handleCancel);
       dialog.removeEventListener("close", handleClose);
-      if (!supportsClosedBy) {
-        dialog.removeEventListener("pointerdown", onPointerDown);
-        dialog.removeEventListener("pointerup", onPointerUp);
-      }
       if (dialog.open) dialog.close();
     };
   }, []);
@@ -256,7 +293,7 @@ function ModalDialog({
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
       aria-label={ariaLabel}
-      {...({ closedby: "any" } as Record<string, string>)}
+      {...({ closedby: "none" } as Record<string, string>)}
     >
       {children}
     </dialog>
@@ -412,7 +449,7 @@ function App() {
       endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const socket = (ws = new WebSocket(endpoint));
       let requested = false;
-      const current = (media = new Media(
+      const current = (media = createLazyMedia(
         send,
         () => refresh((n) => n + 1),
         toast,
