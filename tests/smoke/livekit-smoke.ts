@@ -1,6 +1,6 @@
 import { RoomServiceClient, TokenVerifier } from "livekit-server-sdk";
 import assert from "node:assert/strict";
-import { Conference } from "./live-server";
+import { Conference } from "../../src/server/live-server";
 const {
   LIVEKIT_URL: url,
   LIVEKIT_API_KEY: key,

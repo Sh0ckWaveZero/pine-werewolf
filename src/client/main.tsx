@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useId, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BookOpen,
@@ -33,7 +33,7 @@ import "@fontsource/cinzel/latin-700.css";
 import "@fontsource/noto-sans-thai/thai-400.css";
 import "@fontsource/noto-sans-thai/thai-600.css";
 import "./style.css";
-import { roleCounts } from "./roles";
+import { roleCounts } from "../shared/roles";
 import { PawPrint, Eye, Cross, House } from "lucide-react";
 const roleIcons = { wolf: PawPrint, seer: Eye, doctor: Cross, villager: House };
 import { useCountdown } from "./countdown";
@@ -170,14 +170,98 @@ function Feed({ p, self }: { p: Person; self: boolean }) {
         autoPlay
         playsInline
         muted={self || !p.allowed}
+        width={320}
+        height={240}
+        aria-hidden="true"
         style={{ opacity: show ? 1 : 0 }}
       />
-      {!show && (p.dead ? <Skull /> : <UserRound />)}
+      {!show && (p.dead ? <Skull aria-hidden="true" /> : <UserRound aria-hidden="true" />)}
     </>
   );
 }
+const supportsPopover =
+  typeof HTMLElement !== "undefined" &&
+  Object.hasOwn(HTMLElement.prototype, "popover");
 const gameRoot = new URL("./", location.href);
 const invite = new URLSearchParams(location.search).get("room") || "";
+function ModalDialog({
+  className,
+  labelledBy,
+  describedBy,
+  ariaLabel,
+  onClose,
+  children,
+}: {
+  className?: string;
+  labelledBy?: string;
+  describedBy?: string;
+  ariaLabel?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const dialog = ref.current!;
+    let active = true;
+    let pressedOutside = false;
+
+    if (!dialog.open) dialog.showModal();
+
+    const handleClose = () => {
+      if (active) onCloseRef.current();
+    };
+    dialog.addEventListener("close", handleClose);
+
+    const supportsClosedBy = "closedBy" in HTMLDialogElement.prototype;
+    const outside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return (
+        e.clientX < r.left ||
+        e.clientX > r.right ||
+        e.clientY < r.top ||
+        e.clientY > r.bottom
+      );
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      pressedOutside = outside(e);
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (pressedOutside && outside(e)) dialog.close();
+      pressedOutside = false;
+    };
+
+    if (!supportsClosedBy) {
+      dialog.addEventListener("pointerdown", onPointerDown);
+      dialog.addEventListener("pointerup", onPointerUp);
+    }
+
+    return () => {
+      active = false;
+      dialog.removeEventListener("close", handleClose);
+      if (!supportsClosedBy) {
+        dialog.removeEventListener("pointerdown", onPointerDown);
+        dialog.removeEventListener("pointerup", onPointerUp);
+      }
+      if (dialog.open) dialog.close();
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      className={className}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      aria-label={ariaLabel}
+      {...({ closedby: "any" } as Record<string, string>)}
+    >
+      {children}
+    </dialog>
+  );
+}
 function ChoiceModal({
   title,
   name,
@@ -189,45 +273,42 @@ function ChoiceModal({
   cancel: () => void;
   confirmChoice: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
   return (
-    <dialog
-      ref={ref}
+    <ModalDialog
       className="choice"
-      aria-labelledby="choiceTitle"
-      aria-describedby="choiceName"
-      onCancel={cancel}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) cancel();
-      }}
+      labelledBy="choiceTitle"
+      describedBy="choiceName"
+      onClose={cancel}
     >
       <section>
-        <button className="close" aria-label="ปิด" onClick={cancel}>
-          <X />
+        <button
+          type="button"
+          className="close"
+          aria-label="ปิด"
+          onClick={cancel}
+        >
+          <X aria-hidden="true" />
         </button>
         <div className="ornament">
           <i />
           <span>✦</span>
-          <img src="./assets/wolf-moon.svg" alt="" />
+          <img src="./assets/wolf-moon.svg" alt="" width={64} height={64} />
           <span>✦</span>
           <i />
         </div>
-        <h2 id="choiceTitle">{title}</h2>
+        <h1 id="choiceTitle">{title}</h1>
         <strong id="choiceName">{name}</strong>
         <div className="choiceActions">
-          <button onClick={cancel}>ยกเลิก</button>
-          <button className="gold" onClick={confirmChoice}>
-            <Check />
+          <button type="button" autoFocus onClick={cancel}>
+            ยกเลิก
+          </button>
+          <button type="button" className="gold" onClick={confirmChoice}>
+            <Check aria-hidden="true" />
             ยืนยัน
           </button>
         </div>
       </section>
-    </dialog>
+    </ModalDialog>
   );
 }
 function App() {
@@ -238,6 +319,8 @@ function App() {
     [name, setName] = useState(""),
     [code, setCode] = useState(invite),
     [notice, note] = useState(""),
+    [liveNotice, setLiveNotice] = useState(""),
+    [formError, setFormError] = useState(""),
     [sound, audio] = useState(false),
     [full, fullscreen] = useState(false),
     [online, status] = useState(false),
@@ -245,13 +328,82 @@ function App() {
     [draft, write] = useState(""),
     [, refresh] = useState(0);
   useEffect(() => setChoice(""), [s?.rev, s?.id, online, s?.paused]);
+  useEffect(() => setFormError(""), [modal, name, code]);
+  const modalRef = useRef(modal);
+  modalRef.current = modal;
+  const nameId = useId(),
+    codeId = useId(),
+    formErrorId = useId();
   const timer = useRef(0),
+    liveTimer = useRef(0),
+    toastRef = useRef<HTMLDivElement>(null),
+    lastFocusRef = useRef<HTMLElement | null>(null),
     log = useRef<HTMLDivElement>(null);
-  function toast(msg: string) {
-    note(msg);
+  function dismissToast(manual = false) {
     clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => note(""), 3500);
+    const el = toastRef.current as
+      | (HTMLDivElement & { hidePopover?: () => void })
+      | null;
+    if (el && supportsPopover) {
+      try {
+        if (el.matches(":popover-open")) el.hidePopover?.();
+      } catch {}
+    }
+    note("");
+    if (manual) {
+      const prior = lastFocusRef.current;
+      lastFocusRef.current = null;
+      if (prior && prior.isConnected) prior.focus();
+    }
   }
+  function scheduleDismiss() {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      if (toastRef.current?.contains(document.activeElement)) return;
+      dismissToast(false);
+    }, 3500);
+  }
+  function toast(msg: string) {
+    if (!toastRef.current?.contains(document.activeElement)) {
+      lastFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
+    note(msg);
+    if ("ariaNotify" in document) {
+      (document as unknown as { ariaNotify: (text: string) => void }).ariaNotify(
+        msg,
+      );
+    } else {
+      clearTimeout(liveTimer.current);
+      setLiveNotice("");
+      liveTimer.current = window.setTimeout(() => setLiveNotice(msg), 20);
+    }
+    scheduleDismiss();
+  }
+  useEffect(() => {
+    const el = toastRef.current as
+      | (HTMLDivElement & {
+          showPopover?: () => void;
+          hidePopover?: () => void;
+        })
+      | null;
+    if (!notice || !supportsPopover || !el) return;
+    try {
+      if (!el.matches(":popover-open")) el.showPopover?.();
+    } catch {}
+    return () => {
+      try {
+        if (el.matches(":popover-open")) el.hidePopover?.();
+      } catch {}
+    };
+  }, [notice]);
+  useEffect(() => {
+    document.title = s
+      ? `ห้อง ${s.code} · ${phases[s.phase] ?? s.phase} | Werewolf · คืนหมอก ณ ลานสน`
+      : "Werewolf · คืนหมอก ณ ลานสน";
+  }, [s?.code, s?.phase]);
   useEffect(() => {
     document.onfullscreenchange = () =>
       fullscreen(!!document.fullscreenElement);
@@ -281,7 +433,11 @@ function App() {
             sessionStorage.removeItem("session");
             state(undefined);
           }
-          toast(m.error);
+          if (modalRef.current === "create" || modalRef.current === "join") {
+            setFormError(m.error);
+          } else {
+            toast(m.error);
+          }
           return;
         }
         if (m.type === "tick") {
@@ -375,21 +531,25 @@ function App() {
     <>
       <div className="tools">
         <button
+          type="button"
           title={sound ? "ปิดเสียงบรรยากาศ" : "เปิดเสียงบรรยากาศ"}
+          aria-label={sound ? "ปิดเสียงบรรยากาศ" : "เปิดเสียงบรรยากาศ"}
           onClick={() => audio(ambient())}
         >
-          {sound ? <Volume2 /> : <VolumeX />}
+          {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
         </button>
         {document.fullscreenEnabled && (
           <button
+            type="button"
             title="เต็มหน้าจอ"
+            aria-label={full ? "ออกจากเต็มหน้าจอ" : "เต็มหน้าจอ"}
             onClick={() =>
               full
                 ? document.exitFullscreen()
                 : document.documentElement.requestFullscreen()
             }
           >
-            {full ? <Minimize /> : <Maximize />}
+            {full ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
           </button>
         )}
       </div>
@@ -400,34 +560,42 @@ function App() {
             <div className="ornament">
               <i />
               <span>✦</span>
-              <img src="./assets/wolf-moon.svg" alt="" />
+              <img src="./assets/wolf-moon.svg" alt="" width={64} height={64} />
               <span>✦</span>
               <i />
             </div>
             <h1>Werewolf</h1>
             <div className="subtitle">คืนหมอก ณ ลานสน</div>
             <div className="actions">
-              <button className="gold" onClick={() => setModal("create")}>
-                <Plus />
+              <button
+                type="button"
+                className="gold"
+                onClick={() => setModal("create")}
+              >
+                <Plus aria-hidden="true" />
                 สร้างห้อง
               </button>
-              <button onClick={() => setModal("join")}>
-                <LogIn />
+              <button type="button" onClick={() => setModal("join")}>
+                <LogIn aria-hidden="true" />
                 เข้าร่วมห้อง
               </button>
-              <button className="plain" onClick={() => setModal("rules")}>
-                <BookOpen />
+              <button
+                type="button"
+                className="plain"
+                onClick={() => setModal("rules")}
+              >
+                <BookOpen aria-hidden="true" />
                 วิธีเล่น
               </button>
             </div>
           </div>
           <footer>
             <span>
-              <b className={online ? "on" : ""} />
+              <b className={online ? "on" : ""} aria-hidden="true" />
               {online ? "เชื่อมต่อแล้ว" : "กำลังเชื่อมต่อ"}
             </span>
             <span>
-              <Users />8 ผู้เล่น + 1 Game Master
+              <Users aria-hidden="true" />8 ผู้เล่น + 1 Game Master
             </span>
           </footer>
         </main>
@@ -439,6 +607,7 @@ function App() {
           <header>
             <strong>Werewolf</strong>
             <button
+              type="button"
               onClick={async () => {
                 const link = new URL("?room=" + s.code, gameRoot).href;
                 try {
@@ -449,21 +618,30 @@ function App() {
                 }
               }}
             >
-              ห้อง {s.code} <Copy />
+              ห้อง {s.code} <Copy aria-hidden="true" />
             </button>
-            <button title="วิธีเล่น" onClick={() => setModal("rules")}>
-              <BookOpen />
+            <button
+              type="button"
+              title="วิธีเล่น"
+              aria-label="วิธีเล่น"
+              onClick={() => setModal("rules")}
+            >
+              <BookOpen aria-hidden="true" />
             </button>
           </header>
           <div className="layout">
             <div className="board">
               <div className="phase">
-                {s.phase === "night" || lobby ? <Moon /> : <Sun />}
+                {s.phase === "night" || lobby ? (
+                  <Moon aria-hidden="true" />
+                ) : (
+                  <Sun aria-hidden="true" />
+                )}
                 {phases[s.phase]}{" "}
                 {lobby ? players.length + "/8" : end ? "" : "· รอบ " + s.round}
                 {!!s.left && (
                   <span className={"clock " + countdown.level}>
-                    <Timer />
+                    <Timer aria-hidden="true" />
                     {s.paused
                       ? "พักเกม"
                       : Math.floor(s.left / 60) +
@@ -479,7 +657,7 @@ function App() {
                   const Icon = roleIcons[key as keyof typeof roleIcons];
                   return (
                     <span key={key}>
-                      <Icon aria-hidden />
+                      <Icon aria-hidden="true" />
                       {role[key]} <b>×{count}</b>
                     </span>
                   );
@@ -505,6 +683,7 @@ function App() {
                       {a ? (
                         <>
                           <button
+                            type="button"
                             disabled={!target || s.paused}
                             onClick={() => {
                               setChoice(a.id);
@@ -532,26 +711,34 @@ function App() {
                           </small>
                           {s.gm && !a.bot && (
                             <button
+                              type="button"
                               className="mini"
                               title={a.mute ? "คืนสิทธิ์สื่อ" : "ระงับสื่อ"}
+                              aria-label={`${a.mute ? "คืนสิทธิ์สื่อ" : "ระงับสื่อ"} ${a.name}`}
                               onClick={() => act("mute", a.id, !a.mute)}
                             >
-                              {a.mute ? <MicOff /> : <Mic />}
+                              {a.mute ? (
+                                <MicOff aria-hidden="true" />
+                              ) : (
+                                <Mic aria-hidden="true" />
+                              )}
                             </button>
                           )}
                           {s.gm && lobby && (
                             <button
+                              type="button"
                               className="mini remove"
                               title="นำออก"
+                              aria-label={`นำ ${a.name} ออก`}
                               onClick={() => act("remove", a.id)}
                             >
-                              <X />
+                              <X aria-hidden="true" />
                             </button>
                           )}
                         </>
                       ) : (
                         <div className="empty">
-                          <UserRound />
+                          <UserRound aria-hidden="true" />
                           ที่นั่ง {i + 1}
                         </div>
                       )}
@@ -564,7 +751,7 @@ function App() {
                   เล่นผ่านแชตได้ · รอเชื่อมต่อ LiveKit Cloud
                 </small>
               ) : av === "error" ? (
-                <button onClick={() => location.reload()}>
+                <button type="button" onClick={() => location.reload()}>
                   เชื่อมต่อ LiveKit ไม่สำเร็จ · ลองใหม่
                 </button>
               ) : av !== "ready" ? (
@@ -576,32 +763,35 @@ function App() {
                 {(["audio", "video"] as const).map((k) => (
                   <button
                     key={k}
+                    type="button"
                     className={enabled(k) ? "active" : ""}
                     disabled={!me?.allowed || !online || av !== "ready"}
                     onClick={() => media.toggle(k)}
                   >
                     {k === "audio" ? (
                       enabled(k) ? (
-                        <Mic />
+                        <Mic aria-hidden="true" />
                       ) : (
-                        <MicOff />
+                        <MicOff aria-hidden="true" />
                       )
                     ) : enabled(k) ? (
-                      <Video />
+                      <Video aria-hidden="true" />
                     ) : (
-                      <VideoOff />
+                      <VideoOff aria-hidden="true" />
                     )}
                     {k === "audio" ? "ไมค์" : "กล้อง"}
                   </button>
                 ))}
                 <button
+                  type="button"
                   title="ออกจากห้อง"
+                  aria-label="ออกจากห้อง"
                   onClick={() => {
                     if (confirm(s.gm ? "ปิดห้องสำหรับทุกคน?" : "ออกจากห้อง?"))
                       act("leave");
                   }}
                 >
-                  <LogOut />
+                  <LogOut aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -612,26 +802,31 @@ function App() {
                 </div>
                 <section>
                   <small>
-                    <Crown /> GAME MASTER
+                    <Crown aria-hidden="true" /> GAME MASTER
                   </small>
                   {gm?.name}
                   {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
                 </section>
               </div>
-              {!online && <p>กำลังเชื่อมต่อใหม่…</p>}
-              {s.news && <p>{s.news}</p>}
-              {end && <h3>{s.winner === "wolves" ? "หมาป่า" : "ชาวบ้าน"}ชนะ</h3>}
+              {!online && <p role="status">กำลังเชื่อมต่อใหม่…</p>}
+              {s.news && <p aria-live="polite">{s.news}</p>}
+              {end && (
+                <p className="winner" role="status">
+                  {s.winner === "wolves" ? "หมาป่า" : "ชาวบ้าน"}ชนะ
+                </p>
+              )}
               {s.gm ? (
                 <div className="panel">
                   {lobby ? (
                     <>
                       {players.length < 8 && (
-                        <button onClick={() => act("bots")}>
-                          <Plus />
+                        <button type="button" onClick={() => act("bots")}>
+                          <Plus aria-hidden="true" />
                           เติมบอตให้ครบ 8 คน
                         </button>
                       )}
                       <button
+                        type="button"
                         className="gold"
                         disabled={
                           players.length !== 8 ||
@@ -639,24 +834,35 @@ function App() {
                         }
                         onClick={() => act("start")}
                       >
-                        <Play />
+                        <Play aria-hidden="true" />
                         เริ่มเกม
                       </button>
                     </>
                   ) : end ? (
-                    <button className="gold" onClick={() => act("reset")}>
+                    <button
+                      type="button"
+                      className="gold"
+                      onClick={() => act("reset")}
+                    >
                       กลับห้องรอ
                     </button>
                   ) : (
                     <>
                       <div>
-                        <button onClick={() => act("pause")}>
-                          {s.paused ? <Play /> : <Pause />}
+                        <button type="button" onClick={() => act("pause")}>
+                          {s.paused ? (
+                            <Play aria-hidden="true" />
+                          ) : (
+                            <Pause aria-hidden="true" />
+                          )}
                           {s.paused ? "เล่นต่อ" : "พักเกม"}
                         </button>
-                        <button onClick={() => act("extend")}>+30 วิ</button>
+                        <button type="button" onClick={() => act("extend")}>
+                          +30 วิ
+                        </button>
                       </div>
                       <button
+                        type="button"
                         className="gold"
                         disabled={s.paused}
                         onClick={() => {
@@ -665,9 +871,10 @@ function App() {
                         }}
                       >
                         {next[s.phase]}
-                        <ChevronRight />
+                        <ChevronRight aria-hidden="true" />
                       </button>
                       <button
+                        type="button"
                         onClick={() =>
                           act("mute", "all", !players.every((a) => a.mute))
                         }
@@ -680,14 +887,18 @@ function App() {
                   )}
                 </div>
               ) : lobby ? (
-                <button className="gold" onClick={() => act("ready")}>
-                  <Check />
+                <button
+                  type="button"
+                  className="gold"
+                  onClick={() => act("ready")}
+                >
+                  <Check aria-hidden="true" />
                   {me?.ready ? "ยกเลิกพร้อม" : "พร้อมเล่น"}
                 </button>
               ) : (
                 <section>
                   {me?.role && (
-                    <button onClick={() => setModal("role")}>
+                    <button type="button" onClick={() => setModal("role")}>
                       ดูการ์ด · {role[me.role]}
                     </button>
                   )}
@@ -707,19 +918,25 @@ function App() {
                     </p>
                   ) : null}
                   {s.targets.includes("abstain") && (
-                    <button onClick={() => setChoice("abstain")}>
+                    <button type="button" onClick={() => setChoice("abstain")}>
                       งดออกเสียง
                     </button>
                   )}
                 </section>
               )}
-              <h4>
-                <Radio />
+              <h2 className="chatHeading">
+                <Radio aria-hidden="true" />
                 {s.phase === "night" && (s.gm || me?.role === "wolf")
                   ? "แชตทีมหมาป่า"
                   : "แชตหมู่บ้าน"}
-              </h4>
-              <div className="log" ref={log}>
+              </h2>
+              <div
+                className="log"
+                ref={log}
+                role="log"
+                aria-live="polite"
+                aria-relevant="additions"
+              >
                 {s.chat.map((c, i) => (
                   <div key={i}>
                     <b>
@@ -739,13 +956,23 @@ function App() {
               >
                 <input
                   disabled={!s.canChat}
+                  aria-label={
+                    s.phase === "night" && (s.gm || me?.role === "wolf")
+                      ? "ข้อความแชตทีมหมาป่า"
+                      : "ข้อความแชตหมู่บ้าน"
+                  }
                   placeholder={s.canChat ? "พิมพ์ข้อความ…" : "ปิดการสนทนา"}
                   maxLength={250}
                   value={draft}
                   onChange={(e) => write(e.target.value)}
                 />
-                <button disabled={!s.canChat} title="ส่ง">
-                  <Send />
+                <button
+                  type="submit"
+                  disabled={!s.canChat}
+                  title="ส่ง"
+                  aria-label="ส่งข้อความ"
+                >
+                  <Send aria-hidden="true" />
                 </button>
               </form>
             </aside>
@@ -793,93 +1020,172 @@ function App() {
         />
       )}
       {modal === "role" && me?.role && (
-        <div className="veil" onClick={() => setModal("")}>
+        <ModalDialog
+          key="role"
+          className="roleDialog"
+          ariaLabel="การ์ดบทบาทของคุณ"
+          onClose={() => setModal("")}
+        >
           <div className="cardReview">
             <RoleCard role={me.role} />
             <button
+              type="button"
               autoFocus
               onClick={() => setModal("")}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setModal("");
-              }}
             >
               ปิดการ์ด
             </button>
           </div>
-        </div>
+        </ModalDialog>
       )}
-      {modal && modal !== "role" && (
-        <div className="veil" onClick={() => setModal("")}>
-          <div role="dialog" onClick={(e) => e.stopPropagation()}>
-            <button className="close" title="ปิด" onClick={() => setModal("")}>
-              <X />
-            </button>
-            {modal === "rules" ? (
-              <>
-                <h2>วิธีเล่น</h2>
-                <p>
-                  ผู้คุมเกมสร้างห้อง ส่งลิงก์ให้ผู้เล่น 8 คน หรือเติมบอต แล้วเริ่มเมื่อทุกคนพร้อม
-                </p>
-                <h3>กลางคืน</h3>
-                <p>
-                  หมาป่า 2 คนปรึกษากันในแชตลับเพื่อเลือกเหยื่อ หมอช่วยได้ 1 คน ผู้หยั่งรู้ตรวจได้
-                  1 คน ส่วนชาวบ้าน 4 คนรอรุ่งเช้า
-                </p>
-                <h3>กลางวัน</h3>
-                <p>
-                  คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อลงคะแนน หากคะแนนเสมอจะโหวตซ้ำหนึ่งครั้ง
-                </p>
-                <p>
-                  ชาวบ้านชนะเมื่อกำจัดหมาป่าหมด
-                  หมาป่าชนะเมื่อเหลือจำนวนเท่ากับหรือมากกว่าฝ่ายชาวบ้าน
-                </p>
-                <button className="gold" onClick={() => setModal("")}>
-                  เข้าใจแล้ว
-                </button>
-              </>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  send({ type: modal, name, code: code.toUpperCase() });
-                }}
-              >
-                <h2>{modal === "create" ? "สร้างห้อง" : "เข้าร่วมห้อง"}</h2>
-                <label>
-                  ชื่อ{modal === "create" ? "ผู้คุมเกม" : "ผู้เล่น"}
-                  <input
-                    autoFocus
-                    required
-                    value={name}
-                    maxLength={20}
-                    placeholder="ชื่อของคุณ"
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </label>
-                {modal === "join" && (
-                  <label>
-                    รหัสห้อง
-                    <input
-                      required
-                      maxLength={6}
-                      minLength={6}
-                      value={code}
-                      onChange={(e) =>
-                        setCode(e.target.value.trim().toUpperCase())
-                      }
-                    />
-                  </label>
-                )}
-                <button disabled={!online || !name.trim()} className="gold">
-                  {modal === "create" ? "สร้างห้องเป็น Game Master" : "เข้าห้อง"}
-                  <ChevronRight />
-                </button>
-              </form>
+      {modal === "rules" && (
+        <ModalDialog
+          key="rules"
+          className="modal"
+          labelledBy="rulesTitle"
+          onClose={() => setModal("")}
+        >
+          <button
+            type="button"
+            className="close"
+            title="ปิด"
+            aria-label="ปิด"
+            onClick={() => setModal("")}
+          >
+            <X aria-hidden="true" />
+          </button>
+          <h1 id="rulesTitle">วิธีเล่น</h1>
+          <p>
+            ผู้คุมเกมสร้างห้อง ส่งลิงก์ให้ผู้เล่น 8 คน หรือเติมบอต แล้วเริ่มเมื่อทุกคนพร้อม
+          </p>
+          <h2>กลางคืน</h2>
+          <p>
+            หมาป่า 2 คนปรึกษากันในแชตลับเพื่อเลือกเหยื่อ หมอช่วยได้ 1 คน ผู้หยั่งรู้ตรวจได้
+            1 คน ส่วนชาวบ้าน 4 คนรอรุ่งเช้า
+          </p>
+          <h2>กลางวัน</h2>
+          <p>
+            คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อลงคะแนน หากคะแนนเสมอจะโหวตซ้ำหนึ่งครั้ง
+          </p>
+          <p>
+            ชาวบ้านชนะเมื่อกำจัดหมาป่าหมด
+            หมาป่าชนะเมื่อเหลือจำนวนเท่ากับหรือมากกว่าฝ่ายชาวบ้าน
+          </p>
+          <button
+            type="button"
+            className="gold"
+            autoFocus
+            onClick={() => setModal("")}
+          >
+            เข้าใจแล้ว
+          </button>
+        </ModalDialog>
+      )}
+      {(modal === "create" || modal === "join") && (
+        <ModalDialog
+          key={modal}
+          className="modal"
+          labelledBy="roomModalTitle"
+          onClose={() => setModal("")}
+        >
+          <button
+            type="button"
+            className="close"
+            title="ปิด"
+            aria-label="ปิด"
+            onClick={() => setModal("")}
+          >
+            <X aria-hidden="true" />
+          </button>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setFormError("");
+              send({ type: modal, name, code: code.toUpperCase() });
+            }}
+          >
+            <h1 id="roomModalTitle">
+              {modal === "create" ? "สร้างห้อง" : "เข้าร่วมห้อง"}
+            </h1>
+            <label htmlFor={nameId}>
+              ชื่อ{modal === "create" ? "ผู้คุมเกม" : "ผู้เล่น"}
+              <input
+                id={nameId}
+                name="name"
+                autoComplete="nickname"
+                autoFocus
+                required
+                value={name}
+                maxLength={20}
+                placeholder="ชื่อของคุณ"
+                aria-invalid={formError ? true : undefined}
+                aria-describedby={formError ? formErrorId : undefined}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            {modal === "join" && (
+              <label htmlFor={codeId}>
+                รหัสห้อง
+                <input
+                  id={codeId}
+                  name="roomCode"
+                  autoComplete="one-time-code"
+                  required
+                  maxLength={6}
+                  minLength={6}
+                  value={code}
+                  aria-invalid={formError ? true : undefined}
+                  aria-describedby={formError ? formErrorId : undefined}
+                  onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
+                />
+              </label>
             )}
-          </div>
-        </div>
+            {formError && (
+              <p id={formErrorId} className="formError" role="alert">
+                {formError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={!online || !name.trim()}
+              className="gold"
+            >
+              {modal === "create" ? "สร้างห้องเป็น Game Master" : "เข้าห้อง"}
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </form>
+        </ModalDialog>
       )}
-      {notice && <div className="toast">{notice}</div>}
+      <div className="toastRegion" role="region" aria-label="การแจ้งเตือน">
+        <p className="visually-hidden">การแจ้งเตือน</p>
+        <div className="visually-hidden" aria-live="polite" aria-atomic="true">
+          {liveNotice}
+        </div>
+        {notice && (
+          <div
+            ref={toastRef}
+            className="toast"
+            {...(supportsPopover
+              ? ({ popover: "manual" } as Record<string, string>)
+              : {})}
+            onFocus={() => clearTimeout(timer.current)}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                scheduleDismiss();
+            }}
+          >
+            <span>{notice}</span>
+            <button
+              type="button"
+              className="toastClose"
+              aria-label="ปิดการแจ้งเตือน"
+              onClick={() => dismissToast(true)}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
     </>
   );
 }

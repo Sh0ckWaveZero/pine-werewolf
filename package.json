@@ -3,14 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun run build && bun server.ts",
+    "dev": "bun run build && bun src/server/server.ts",
     "build": "vite build --base ./",
     "check": "tsc --noEmit",
     "test": "bun test",
-    "sfu": "bun local-livekit.ts",
-    "internet": "bun run build && bun --env-file=.env.cloud internet.ts",
-    "test:livekit": "bun livekit-smoke.ts",
-    "test:nine": "node --env-file-if-exists=.env.local nine-smoke.mjs"
+    "sfu": "bun src/server/local-livekit.ts",
+    "internet": "bun run build && bun --env-file=.env.cloud src/server/internet.ts",
+    "test:livekit": "bun tests/smoke/livekit-smoke.ts",
+    "test:nine": "node --env-file-if-exists=.env.local tests/smoke/nine-smoke.mjs"
   },
   "dependencies": {
     "@fontsource/cinzel": "^5.3.1",
