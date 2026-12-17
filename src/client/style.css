@@ -1253,6 +1253,7 @@ aside input {
   .mobileChatToggle, .mobileInfoToggle, .minimizeChat, .chatBackdrop, .infoHeading { display: none; }
 }
 .gmInfo { display: contents; }
+.roleCardToggle { position: relative; min-width: 44px; min-height: 44px; padding: 8px; }
 @media (max-width: 900px) {
   .phaseTools { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
   .mobileChatToggle, .mobileInfoToggle { position: relative; min-width: 44px; min-height: 44px; padding: 8px; }
