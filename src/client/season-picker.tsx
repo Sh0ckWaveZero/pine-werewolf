@@ -65,20 +65,26 @@ export function useSeason() {
   return { pref, choose, active };
 }
 
-export function SeasonCanvas({ kind }: { kind: SeasonKind }) {
+export function SeasonCanvas({ kind, calm }: { kind: SeasonKind; calm: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let stop: (() => void) | undefined;
     let live = true;
     import("./season").then((s) => {
-      if (live && ref.current) stop = s.mountSeason(ref.current, kind);
+      if (live && ref.current) stop = s.mountSeason(ref.current, kind, calm);
     });
     return () => {
       live = false;
       stop?.();
     };
-  }, [kind]);
-  return <canvas ref={ref} className="seasonLayer" aria-hidden="true" />;
+  }, [kind, calm]);
+  return (
+    <canvas
+      ref={ref}
+      className={calm ? "seasonLayer calm" : "seasonLayer"}
+      aria-hidden="true"
+    />
+  );
 }
 
 export function SeasonPicker({

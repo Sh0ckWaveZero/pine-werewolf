@@ -253,12 +253,12 @@ function firefliesLayer(w: number, h: number): Layer {
   };
 }
 
-function layersFor(kind: SeasonKind, w: number, h: number): Layer[] {
+function layersFor(kind: SeasonKind, w: number, h: number, calm: boolean): Layer[] {
   switch (kind) {
     case "snow":
       return [snowLayer(w, h, 1)];
     case "christmas":
-      return [snowLayer(w, h, 0.7), garlandLayer(w, h)];
+      return calm ? [snowLayer(w, h, 0.6)] : [snowLayer(w, h, 0.7), garlandLayer(w, h)];
     case "rain":
       return [rainLayer(w, h)];
     case "autumn":
@@ -269,7 +269,8 @@ function layersFor(kind: SeasonKind, w: number, h: number): Layer[] {
 }
 
 /** Draws a seasonal particle overlay on `canvas`; returns a cleanup function. */
-export function mountSeason(canvas: HTMLCanvasElement, kind: SeasonKind) {
+/** `calm` drops the top garland, for pages with their own header and controls. */
+export function mountSeason(canvas: HTMLCanvasElement, kind: SeasonKind, calm = false) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return () => {};
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -284,7 +285,7 @@ export function mountSeason(canvas: HTMLCanvasElement, kind: SeasonKind) {
     h = Math.max(canvas.clientHeight, 1);
     canvas.width = Math.round(w * ratio);
     canvas.height = Math.round(h * ratio);
-    layers = layersFor(kind, w, h);
+    layers = layersFor(kind, w, h, calm);
   };
   const render = (t: number) => {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);

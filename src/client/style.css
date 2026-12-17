@@ -1305,6 +1305,28 @@ aside input {
   line-height: 1.5;
   color: #c4d0e4;
 }
+.phaseGuide .lockBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1b1405;
+  background: linear-gradient(180deg, #f6dca2, #e2b765);
+  border: 1px solid #f6dca2aa;
+}
+.phaseGuide .lockBtn svg {
+  width: 16px;
+  height: 16px;
+}
+.phaseGuide .lockBtn.locked {
+  color: #bff0d6;
+  background: #123326;
+  border-color: #6fd6a488;
+}
 .phaseGuide.act {
   --gt: #efca87;
 }
@@ -1387,8 +1409,26 @@ aside input {
   color: #7fe6ab;
   border-color: #7fe6ab88;
 }
+.seatMedia i {
+  position: relative;
+}
 .seatMedia i.blocked {
-  opacity: 0.55;
+  opacity: 0.6;
+  border-style: dashed;
+}
+.seatMedia .lock {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 11px;
+  height: 11px;
+  padding: 1px;
+  border-radius: 50%;
+  background: #060d1b;
+  color: #e2c27a;
+}
+.seatMedia i.muted .lock {
+  color: #ff9a8e;
 }
 .seatMedia i.muted {
   color: #ff9a8e;

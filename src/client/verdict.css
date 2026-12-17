@@ -63,6 +63,8 @@ dialog.verdictDialog::backdrop {
   position: relative;
   z-index: 1;
   width: 100%;
+  min-height: 0;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -125,8 +127,18 @@ dialog.verdictDialog::backdrop {
   flex-direction: column;
   gap: 5px;
   font-size: 13px;
+  /* Every candidate is listed. The list shrinks to the card and scrolls when it runs long. */
+  flex: 0 1 auto;
+  min-height: 84px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #efca8766 transparent;
 }
 .verdictTallyRow {
+  flex: none;
   display: flex;
   justify-content: space-between;
   align-items: center;

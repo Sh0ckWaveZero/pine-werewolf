@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
+import { sharedAudio } from "./audio-core";
 import "./countdown.css";
 
 function playHeartbeat(
@@ -77,7 +78,8 @@ export function useCountdown(
     if (muted || !window.AudioContext) return;
     const unlock = () => {
       const created = !audio.current;
-      const ctx = (audio.current ??= new AudioContext());
+      const ctx = (audio.current ??= sharedAudio());
+      if (!ctx) return;
       if (ctx.state === "suspended") {
         void ctx.resume().then(() => setAudioReady((n) => n + 1));
       } else if (created) {
@@ -89,7 +91,6 @@ export function useCountdown(
       window.removeEventListener("click", unlock);
       zeroBellStopRef.current?.();
       zeroBellStopRef.current = null;
-      void audio.current?.close();
       audio.current = null;
     };
   }, [muted]);

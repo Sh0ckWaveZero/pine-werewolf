@@ -143,7 +143,19 @@ try {
     await wait(() => [gm, ...players].every((p) => p.s.phase === phase));
   }
   for (let i = 0; i < 2; i++) {
-    await advance("dawn");
+    if (i === 0) {
+      // Night ends by itself once every acting player has chosen and locked in.
+      const actors = players.filter((p) => p.s.targets.length);
+      // Wolves hit a villager and the doctor protects the same one, so nobody dies.
+      const victim = wolves[0].s.targets[0];
+      for (const p of actors) {
+        const t = p.s.targets.includes(victim) ? victim : p.s.targets[0];
+        p.send("choose", { target: t });
+      }
+      await wait(() => gm.s.people.filter((a) => a.choice).length === actors.length);
+      for (const p of actors) p.send("lock", { value: true });
+      await wait(() => [gm, ...players].every((p) => p.s.phase === "dawn"));
+    } else await advance("dawn");
     await advance("day");
     await advance("vote");
     const target = wolves[i].s.id;

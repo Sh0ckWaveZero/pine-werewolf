@@ -1,19 +1,9 @@
 import type { VerdictKind } from "../shared/game";
+import { sharedAudio } from "./audio-core";
 
-let verdictAudioCtx: AudioContext | null = null;
 let flipNoiseBuffer: AudioBuffer | null = null;
 
-function getVerdictAudioContext(): AudioContext | null {
-  if (typeof AudioContext === "undefined") return null;
-  if (!verdictAudioCtx || verdictAudioCtx.state === "closed") {
-    verdictAudioCtx = new AudioContext();
-    flipNoiseBuffer = null;
-  }
-  if (verdictAudioCtx.state === "suspended") {
-    void verdictAudioCtx.resume().catch(() => {});
-  }
-  return verdictAudioCtx;
-}
+const getVerdictAudioContext = sharedAudio;
 
 function getFlipBuffer(ctx: AudioContext): AudioBuffer {
   if (flipNoiseBuffer && flipNoiseBuffer.sampleRate === ctx.sampleRate) {

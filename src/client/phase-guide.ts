@@ -81,7 +81,7 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
         ? {
             tone: "done",
             title: `เลือก ${i.choiceName} แล้ว`,
-            hint: "เปลี่ยนใจได้จนหมดเวลา แตะที่นั่งอื่นเพื่อเปลี่ยน",
+            hint: "แตะที่นั่งอื่นเพื่อเปลี่ยนใจ หรือกดยืนยัน ถ้าทุกคนยืนยันแล้วจะข้ามเวลาที่เหลือ",
           }
         : { tone: "act", ...act };
     }
@@ -111,7 +111,7 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
         ? {
             tone: "done",
             title: `โหวต ${i.choiceName} แล้ว`,
-            hint: "เปลี่ยนใจได้จนหมดเวลา",
+            hint: "เปลี่ยนใจได้จนกว่าจะกดยืนยัน ถ้าทุกคนยืนยันแล้วจะสรุปผลทันที",
           }
         : {
             tone: "act",

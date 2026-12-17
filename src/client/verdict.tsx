@@ -215,7 +215,7 @@ export function VerdictReveal({
   const isDawn = verdict.kind.startsWith("dawn_");
   const meta = describeVerdict(verdict);
   const { Icon } = meta;
-  const topTally = (verdict.tally ?? []).slice(0, 4);
+  const topTally = verdict.tally ?? [];
   const showTally =
     !isDawn && (topTally.length > 0 || (verdict.abstainCount ?? 0) > 0);
 
