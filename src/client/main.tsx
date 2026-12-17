@@ -1310,6 +1310,20 @@ function App() {
                   ) : null}
                 </div>
                 <div className="phaseTools">
+                  {!s.gm && !lobby && me?.role && (
+                    <button
+                      type="button"
+                      className="roleCardToggle"
+                      title={"ดูการ์ด · " + role[me.role]}
+                      aria-label={"ดูการ์ด · " + role[me.role]}
+                      onClick={() => setModal("role")}
+                    >
+                      {(() => {
+                        const Icon = roleIcons[me.role as keyof typeof roleIcons];
+                        return <Icon aria-hidden="true" />;
+                      })()}
+                    </button>
+                  )}
                   {!s.gm && (
                     <button
                       type="button"
@@ -1760,25 +1774,17 @@ function App() {
                     </>
                   )}
                 </div>
-              ) : lobby ? null : (
+              ) : lobby || !(actionable && s.targets.includes("abstain")) ? null : (
                 <section>
-                  {me?.role && (
-                    <button type="button" onClick={() => setModal("role")}>
-                      ดูการ์ด · {role[me.role]}
-                    </button>
-                  )}
-                  {me?.dead && "คุณเสียชีวิตแล้ว"}
-                  {actionable && s.targets.includes("abstain") && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmKind("");
-                        setChoice("abstain");
-                      }}
-                    >
-                      งดออกเสียง
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmKind("");
+                      setChoice("abstain");
+                    }}
+                  >
+                    งดออกเสียง
+                  </button>
                 </section>
               )}
               <h2 className="chatHeading">
