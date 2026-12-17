@@ -1,0 +1,28 @@
+# Game only, with LiveKit Cloud:
+#   cp docker.env.example .env   # fill in the wss:// URL, key and secret
+#   docker compose up --build -d
+# Game plus a local LiveKit SFU (LAN or localhost play):
+#   docker compose --profile local up --build -d
+services:
+  werewolf:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3210}:3210"
+    env_file: .env
+    environment:
+      # Passed through only when set in .env or the shell. An empty value would break the Origin check.
+      - PUBLIC_ORIGIN
+      - LIVEKIT_INTERNAL_URL
+
+  livekit:
+    profiles: ["local"]
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    command: ["--bind", "0.0.0.0", "--node-ip", "${LIVEKIT_NODE_IP:-127.0.0.1}", "--udp-port", "7882"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY in .env}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET in .env}"
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"

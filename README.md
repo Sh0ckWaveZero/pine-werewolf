@@ -39,6 +39,36 @@ bun run internet
 
 ห้องละ 9 ที่นั่งรวมผู้คุม บอตไม่เชื่อมต่อ SFU เซิร์ฟเวอร์ออกตั๋วอายุ 90 วินาทีให้แต่ละคนหลังรับเข้าห้องเท่านั้น จากนั้นเปิดสิทธิ์รับสื่อและส่งกล้องกับไมค์ตามช่วงเกม ไม่เปิดสิทธิ์แชร์หน้าจอหรือส่งข้อมูลผ่าน LiveKit ติดตามโควตานาทีและข้อมูลส่งออกในหน้า Usage ของโปรเจกต์
 
+## Docker Compose
+
+```sh
+cp docker.env.example .env   # ใส่ LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
+docker compose up --build -d
+```
+
+เปิด `http://127.0.0.1:3210` เซิร์ฟเวอร์ต้องมีค่า LiveKit ในไฟล์ `.env` ก่อนเริ่ม ไม่เช่นนั้น container จะหยุดพร้อมข้อความบอกสาเหตุ
+
+- LiveKit Cloud: ใช้ URL แบบ `wss://` ตามตัวอย่างในไฟล์ `docker.env.example` (ตัวเลือก A)
+- SFU ในเครื่อง: ตั้งค่าตัวเลือก B ใน `.env` แล้วรัน `docker compose --profile local up --build -d` ถ้าให้เครื่องอื่นในวง LAN เข้าร่วม ให้ตั้ง `LIVEKIT_NODE_IP` เป็น IP ของเครื่องแม่ข่าย
+- ใช้ reverse proxy แบบ HTTPS: ตั้ง `PUBLIC_ORIGIN=https://ชื่อโฮสต์` ใน `.env` ห้ามใส่ path ต่อท้าย
+- `LIVEKIT_INTERNAL_URL` ใช้เมื่อเซิร์ฟเวอร์เกมเรียก SFU ผ่านชื่อ service ใน Docker network ส่วนเบราว์เซอร์ใช้ `LIVEKIT_URL`
+- ห้องเก็บในหน่วยความจำ รีสตาร์ท container แล้วห้องหายตามปกติ
+
+### Windows (Docker Desktop)
+
+ใช้ Docker Desktop โหมด Linux containers (WSL 2) ซึ่งเป็นค่าเริ่มต้น
+
+1. เปิด Docker Desktop ให้ขึ้นสถานะ Running
+2. ดับเบิลคลิก `docker-start.cmd` หรือรันใน PowerShell: `Copy-Item docker.env.example .env` แก้ไฟล์ `.env` แล้ว `docker compose up --build -d`
+3. เปิด `http://127.0.0.1:3210`
+
+ข้อควรระวัง
+
+- บันทึก `.env` เป็น UTF-8 ด้วย Notepad หรือ VS Code อย่าสร้างด้วย `echo >` หรือ `Out-File` ของ PowerShell 5 เพราะจะได้ UTF-16 ที่ Compose อ่านไม่ได้
+- ถ้าพอร์ต 3210 ถูกจองโดย Windows (Hyper-V) ให้ตั้ง `PORT=` เป็นเลขอื่นใน `.env` หรือดูช่วงที่ถูกจองด้วย `netsh int ipv4 show excludedportrange protocol=tcp`
+- เล่นผ่าน LAN ด้วย SFU ในเครื่อง: ตั้ง `LIVEKIT_NODE_IP` และ `LIVEKIT_URL` เป็น IP ของเครื่อง Windows แล้วอนุญาต TCP 3210, 7880, 7881 และ UDP 7882 ใน Windows Defender Firewall ผู้เล่นเปิดเกมจาก `http://IP:3210` ไม่ได้รับไมค์/กล้องบน HTTP ที่ไม่ใช่ localhost จึงควรใช้ HTTPS (reverse proxy หรือ LiveKit Cloud พร้อม tunnel)
+- clone ด้วย git บน Windows ได้ไฟล์ LF ตาม `.gitattributes` ไม่ต้องแปลงเอง
+
 ## Cloudflare Tunnel
 
 สำหรับ [หน้าเกม](https://game.midseelee.com/werewolf) ตั้ง hostname เป็น `game.midseelee.com` และ Path เป็น `^/werewolf(/.*)?$` ให้ชี้ไปที่ `http://127.0.0.1:3210` เมื่อ cloudflared รันบนเครื่องเดียวกับเกม วางกฎนี้ก่อนกฎที่รับทุก path ของ hostname เดียวกัน คง Host เดิมและส่ง path เต็มไปยัง Bun เพื่อให้ WebSocket ที่ `/werewolf/ws` ตรวจสอบ Origin ได้
