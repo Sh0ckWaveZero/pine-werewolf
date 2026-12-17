@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'bun:test';
+import { Game } from './game';
+
+const IDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+function playersWithRole(game: Game, role: string): string[] {
+  return IDS.filter((id) => game.roles[id] === role);
+}
+
+function townTargets(game: Game): string[] {
+  return IDS.filter((id) => game.roles[id] !== 'wolf' && !game.dead.includes(id));
+}
+
+function advanceToVote(game: Game): void {
+  if (game.phase === 'night') game.next(); // night -> dawn
+  if (game.phase === 'dawn') game.next(); // dawn -> day
+  if (game.phase === 'day') game.next(); // day -> vote
+}
+
+function everyoneVotesFor(game: Game, target: string): void {
+  for (const id of IDS) {
+    if (!game.dead.includes(id) && id !== target) game.choose(id, target);
+  }
+}
+
+describe('Game', () => {
+  it('requires exactly eight unique player IDs and deals the planned roles', () => {
+    expect(() => new Game(IDS.slice(0, 7))).toThrow();
+    expect(() => new Game([...IDS.slice(0, 7), IDS[0]])).toThrow();
+
+    const game = new Game(IDS);
+    expect(game.phase).toBe('night');
+    expect(game.round).toBe(1);
+    expect(Object.keys(game.roles)).toHaveLength(8);
+    expect(playersWithRole(game, 'wolf')).toHaveLength(2);
+    expect(playersWithRole(game, 'seer')).toHaveLength(1);
+    expect(playersWithRole(game, 'doctor')).toHaveLength(1);
+    expect(playersWithRole(game, 'villager')).toHaveLength(4);
+  });
+
+  it('lets the doctor save the wolf target and gives the seer a private result', () => {
+    const game = new Game(IDS);
+    const wolves = playersWithRole(game, 'wolf');
+    const doctor = playersWithRole(game, 'doctor')[0];
+    const seer = playersWithRole(game, 'seer')[0];
+    const victim = townTargets(game)[0];
+    const inspected = IDS.find((id) => id !== seer)!;
+
+    for (const wolf of wolves) game.choose(wolf, victim);
+    game.choose(doctor, victim);
+    game.choose(seer, inspected);
+    game.next();
+
+    expect(game.phase).toBe('dawn');
+    expect(game.dead).toEqual([]);
+    expect(game.news).toContain('ไม่มีผู้เสียชีวิต');
+    expect(game.info(seer)).toContain(inspected);
+    expect(game.info(seer)).toContain(game.roles[inspected] === 'wolf' ? 'เป็นหมาป่า' : 'ไม่ใช่หมาป่า');
+    expect(game.info(wolves[0])).toBe('');
+    expect(game.choices).toEqual({});
+  });
+
+  it('allows doctor self-protection, blocks consecutive repeat protection, and rejects invalid night actions', () => {
+    const game = new Game(IDS);
+    const doctor = playersWithRole(game, 'doctor')[0];
+    const wolf = playersWithRole(game, 'wolf')[0];
+    const otherWolf = playersWithRole(game, 'wolf')[1];
+
+    expect(game.targets(doctor)).toContain(doctor);
+    expect(game.targets(wolf)).not.toContain(otherWolf);
+    expect(game.targets(IDS.find((id) => game.roles[id] === 'villager')!)).toEqual([]);
+    expect(() => game.choose(doctor, 'not-a-player')).toThrow();
+    expect(() => game.choose(wolf, otherWolf)).toThrow();
+
+    game.choose(doctor, doctor);
+    advanceToVote(game);
+    for (const id of IDS) game.choose(id, 'abstain');
+    game.next();
+
+    expect(game.phase).toBe('night');
+    expect(game.round).toBe(2);
+    expect(game.targets(doctor)).not.toContain(doctor);
+  });
+
+  it('does not kill on tied or missing wolf votes', () => {
+    const game = new Game(IDS);
+    const wolves = playersWithRole(game, 'wolf');
+    const targets = game.targets(wolves[0]);
+    game.choose(wolves[0], targets[0]);
+    game.choose(wolves[1], targets[1]);
+    game.next();
+    expect(game.dead).toEqual([]);
+
+    advanceToVote(game);
+    for (const id of IDS) game.choose(id, 'abstain');
+    game.next();
+    expect(game.phase).toBe('night');
+
+    game.next();
+    expect(game.dead).toEqual([]);
+    expect(game.news).toContain('ไม่มีผู้เสียชีวิต');
+  });
+
+  it('runs one runoff among tied leaders, then skips elimination if the runoff ties again', () => {
+    const game = new Game(IDS);
+    advanceToVote(game);
+    const [first, second] = IDS;
+    const voters = IDS.filter((id) => id !== first && id !== second);
+    voters.forEach((id, index) => game.choose(id, index < 3 ? first : second));
+
+    game.next();
+    expect(game.phase).toBe('vote');
+    expect(game.news).toContain('คะแนนเสมอ');
+    expect(game.targets(voters[0]).filter((id) => id !== 'abstain')).toEqual([first, second]);
+
+    voters.forEach((id, index) => game.choose(id, index % 2 === 0 ? first : second));
+    game.next();
+    expect(game.phase).toBe('night');
+    expect(game.round).toBe(2);
+    expect(game.dead).toEqual([]);
+    expect(game.news).toContain('ไม่มีผู้ถูกคัดออก');
+  });
+
+  it('allows abstentions with no exile and starts the next round', () => {
+    const game = new Game(IDS);
+    advanceToVote(game);
+    for (const id of IDS) game.choose(id, 'abstain');
+    game.next();
+
+    expect(game.phase).toBe('night');
+    expect(game.round).toBe(2);
+    expect(game.dead).toEqual([]);
+  });
+
+  it('ends with a villager win after the last wolf is voted out', () => {
+    const game = new Game(IDS);
+    const wolves = playersWithRole(game, 'wolf');
+
+    advanceToVote(game);
+    everyoneVotesFor(game, wolves[0]);
+    game.next();
+    expect(game.phase).toBe('night');
+    expect(game.winner).toBe('');
+
+    advanceToVote(game);
+    everyoneVotesFor(game, wolves[1]);
+    game.next();
+    expect(game.phase).toBe('end');
+    expect(game.winner).toBe('villagers');
+  });
+
+  it('ends with a wolf win when the wolves equal the remaining town', () => {
+    const game = new Game(IDS);
+    const wolves = playersWithRole(game, 'wolf');
+
+    for (let round = 0; round < 2; round += 1) {
+      const victim = townTargets(game)[0];
+      wolves.forEach((id) => game.choose(id, victim));
+      game.next(); // wolf kill
+      advanceToVote(game);
+      const exile = townTargets(game)[0];
+      everyoneVotesFor(game, exile);
+      game.next(); // town exile
+    }
+
+    expect(game.phase).toBe('end');
+    expect(game.winner).toBe('wolves');
+    expect(game.dead).toHaveLength(4);
+  });
+
+  it('does not accept actions from dead players or advance past the end', () => {
+    const game = new Game(IDS);
+    game.dead.push(IDS[0]);
+    expect(game.targets(IDS[0])).toEqual([]);
+
+    const wolves = playersWithRole(game, 'wolf');
+    game.dead.push(...wolves);
+    game.next();
+    expect(game.phase).toBe('end');
+    expect(game.winner).toBe('villagers');
+    game.next();
+    expect(game.phase).toBe('end');
+  });
+});
