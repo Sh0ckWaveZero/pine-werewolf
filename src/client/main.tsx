@@ -765,8 +765,8 @@ function App() {
   }, [notice]);
   useEffect(() => {
     document.title = s
-      ? `ห้อง ${s.code} · ${phases[s.phase] ?? s.phase} | Werewolf · คืนหมอก ณ ลานสน`
-      : "Werewolf · คืนหมอก ณ ลานสน";
+      ? `ห้อง ${s.code} · ${phases[s.phase] ?? s.phase} | Werewolf · คืนหอนหลอนหมาป่า`
+      : "Werewolf · คืนหอนหลอนหมาป่า";
   }, [s?.code, s?.phase]);
   useEffect(() => {
     document.onfullscreenchange = () =>
@@ -1186,7 +1186,7 @@ function App() {
               <i />
             </div>
             <h1>Werewolf</h1>
-            <div className="subtitle">คืนหมอก ณ ลานสน</div>
+            <div className="subtitle">คืนหอนหลอนหมาป่า</div>
             {liveRooms.length > 0 && (
               <div className="resumeList">
                 {liveRooms.slice(0, 2).map((r) => (
