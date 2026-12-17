@@ -28,6 +28,8 @@ import {
   Play,
   ChevronRight,
   Radio,
+  RotateCcw,
+  ScrollText,
 } from "lucide-react";
 import "@fontsource/cinzel/latin-700.css";
 import "@fontsource/noto-sans-thai/thai-400.css";
@@ -37,8 +39,23 @@ import { roleCounts } from "../shared/roles";
 import { PawPrint, Eye, Cross, House } from "lucide-react";
 const roleIcons = { wolf: PawPrint, seer: Eye, doctor: Cross, villager: House };
 import { useCountdown } from "./countdown";
+import { playChatSound, unlockChatAudio } from "./chat-audio";
 import { Deal, RoleCard } from "./reveal";
+import { VerdictReveal, type ClientVerdict } from "./verdict";
+import { playSeatFlip } from "./verdict-audio";
 import { Intro } from "./intro";
+import { phaseGuide } from "./phase-guide";
+import {
+  clearTabSession,
+  findSavedRoom,
+  loadSavedRooms,
+  loadTabSession,
+  pruneSavedRooms,
+  removeSavedRoom,
+  saveTabSession,
+  upsertSavedRoom,
+  type LiveRoomSummary,
+} from "./session";
 const role: Record<string, string> = {
   wolf: "หมาป่า",
   doctor: "หมอ",
@@ -53,6 +70,8 @@ const phases: Record<string, string> = {
   vote: "ลงคะแนน",
   end: "จบเกม",
 };
+const playerNameOf = (s: { people: { id: string; name: string }[] }, id: string) =>
+  s.people.find((a) => a.id === id)?.name || "งดออกเสียง";
 const next: Record<string, string> = {
   night: "ประกาศผล",
   dawn: "เริ่มพูดคุย",
@@ -72,6 +91,7 @@ type Person = {
   role?: string;
   choice?: string;
   dead: boolean;
+  fate?: "wolf" | "vote";
   mute: boolean;
 };
 type State = {
@@ -84,13 +104,22 @@ type State = {
   rev: number;
   round: number;
   left: number;
+  remainingMs?: number;
   paused: boolean;
   news: string;
   winner: string;
+  verdict?: ClientVerdict;
   info: string;
   targets: string[];
   canChat: boolean;
-  chat: { name: string; text: string; secret: boolean }[];
+  chat: {
+    id?: number;
+    from?: string;
+    name: string;
+    text: string;
+    secret: boolean;
+    at?: number;
+  }[];
   people: Person[];
 };
 type MediaLike = {
@@ -181,22 +210,63 @@ function ambient() {
   }
   return true;
 }
-function Scene({ fire = false }) {
+function ClawMarks() {
+  return (
+    <svg viewBox="0 0 48 48" aria-hidden="true" className="clawMarks">
+      <path d="M12 3c4 12 6 26 5 42-4-13-6-27-5-42Z" />
+      <path d="M24 2c4 13 6 28 5 45-4-14-6-29-5-45Z" />
+      <path d="M36 4c4 12 6 25 4 40-4-12-6-26-4-40Z" />
+    </svg>
+  );
+}
+function DeadIcon({ fate }: { fate?: string }) {
+  return fate === "wolf" ? <ClawMarks /> : <Skull aria-hidden="true" />;
+}
+function Scene({ fire = false, lit = true }) {
   const ref = useRef<HTMLDivElement>(null);
+  const handle = useRef<{ setLit: (on: boolean) => void } | null>(null);
+  const litRef = useRef(lit);
+  litRef.current = lit;
   useEffect(() => {
     let stop: (() => void) | undefined,
       active = true;
     import("./scene").then((s) => {
-      if (active) stop = s.mount(ref.current!, fire);
+      if (!active) return;
+      const mounted = s.mount(ref.current!, fire, litRef.current);
+      if (!mounted) return;
+      stop = mounted.stop;
+      handle.current = mounted;
     });
     return () => {
       active = false;
+      handle.current = null;
       stop?.();
     };
   }, [fire]);
+  useEffect(() => handle.current?.setLit(lit), [lit]);
   return <div ref={ref} className={fire ? "fire" : "sky"} aria-hidden />;
 }
-function Feed({ p, self }: { p: Person; self: boolean }) {
+function hasLiveVideo(p: Person, self: boolean): boolean {
+  const stream = media.streams.get(p.id);
+  return !!(
+    p.allowed &&
+    (self || p.camera) &&
+    stream
+      ?.getVideoTracks()
+      .some((t) => t.enabled && !t.muted && t.readyState === "live")
+  );
+}
+function Feed({
+  p,
+  self,
+  card = false,
+  flipped = false,
+}: {
+  p: Person;
+  self: boolean;
+  card?: boolean;
+  flipped?: boolean;
+}) {
   const ref = useRef<HTMLVideoElement>(null),
     stream = media.streams.get(p.id);
   useEffect(() => {
@@ -217,12 +287,7 @@ function Feed({ p, self }: { p: Person; self: boolean }) {
       videoTrack.removeEventListener("unmute", update);
     };
   }, [videoTrack]);
-  const show =
-    p.allowed &&
-    (self || p.camera) &&
-    stream
-      ?.getVideoTracks()
-      .some((t) => t.enabled && !t.muted && t.readyState === "live");
+  const show = hasLiveVideo(p, self);
   return (
     <>
       <video
@@ -235,7 +300,43 @@ function Feed({ p, self }: { p: Person; self: boolean }) {
         aria-hidden="true"
         style={{ opacity: show ? 1 : 0 }}
       />
-      {!show && (p.dead ? <Skull aria-hidden="true" /> : <UserRound aria-hidden="true" />)}
+      {!show &&
+        (card && p.role ? (
+          <>
+            <div
+              className={"seatRole " + p.role + (p.dead ? " deadCard" : "")}
+              aria-hidden="true"
+            >
+              <div className={"seatCard3d" + (flipped ? " isFlipped" : "")}>
+                <div className="seatCardFace front">
+                  <div className="seatRoleQuad" />
+                </div>
+                <div className="seatCardFace back" />
+              </div>
+            </div>
+            {p.dead && (
+              <span className="seatDeadMark" aria-hidden="true">
+                <DeadIcon fate={p.fate} />
+              </span>
+            )}
+          </>
+        ) : card ? (
+          <>
+            <div
+              className={"seatRole hidden" + (p.dead ? " deadCard" : "")}
+              aria-hidden="true"
+            />
+            {p.dead && (
+              <span className="seatDeadMark" aria-hidden="true">
+                <DeadIcon fate={p.fate} />
+              </span>
+            )}
+          </>
+        ) : p.dead ? (
+          <DeadIcon fate={p.fate} />
+        ) : (
+          <UserRound aria-hidden="true" />
+        ))}
     </>
   );
 }
@@ -268,6 +369,12 @@ function ModalDialog({
     let active = true;
 
     if (!dialog.open) dialog.showModal();
+    const target =
+      dialog.querySelector<HTMLElement>("[data-autofocus], [autofocus]") ??
+      dialog.querySelector<HTMLElement>(
+        "button.gold, input:not([type=hidden])",
+      );
+    target?.focus();
 
     const handleCancel = (e: Event) => {
       e.preventDefault();
@@ -310,11 +417,13 @@ function ChoiceModal({
   cancel: () => void;
   confirmChoice: () => void;
 }) {
+  const titleId = useId();
+  const nameId = useId();
   return (
     <ModalDialog
       className="choice"
-      labelledBy="choiceTitle"
-      describedBy="choiceName"
+      labelledBy={titleId}
+      describedBy={nameId}
       onClose={cancel}
     >
       <section>
@@ -333,13 +442,18 @@ function ChoiceModal({
           <span>✦</span>
           <i />
         </div>
-        <h1 id="choiceTitle">{title}</h1>
-        <strong id="choiceName">{name}</strong>
+        <h1 id={titleId}>{title}</h1>
+        <strong id={nameId}>{name}</strong>
         <div className="choiceActions">
-          <button type="button" autoFocus onClick={cancel}>
+          <button type="button" onClick={cancel}>
             ยกเลิก
           </button>
-          <button type="button" className="gold" onClick={confirmChoice}>
+          <button
+            type="button"
+            className="gold"
+            data-autofocus=""
+            onClick={confirmChoice}
+          >
             <Check aria-hidden="true" />
             ยืนยัน
           </button>
@@ -349,7 +463,9 @@ function ChoiceModal({
   );
 }
 function App() {
-  const [choice, setChoice] = useState("");
+  const [choice, setChoice] = useState(""),
+    [confirmKind, setConfirmKind] = useState<"" | "leave" | "next">(""),
+    [inviteLink, setInviteLink] = useState("");
 
   const [s, state] = useState<State>(),
     [modal, setModal] = useState(invite ? "join" : ""),
@@ -363,19 +479,74 @@ function App() {
     [online, status] = useState(false),
     [av, setAv] = useState("connecting"),
     [draft, write] = useState(""),
+    [liveRooms, setLiveRooms] = useState<LiveRoomSummary[]>([]),
+    [verdictModal, setVerdictModal] = useState<{
+      verdict: ClientVerdict;
+      initialFlipped: boolean;
+      auto?: boolean;
+    } | null>(null),
+    [flippedSeats, setFlippedSeats] = useState<Record<string, boolean>>({}),
     [, refresh] = useState(0);
-  useEffect(() => setChoice(""), [s?.rev, s?.id, online, s?.paused]);
+  useEffect(() => {
+    setChoice("");
+    setConfirmKind((v) => (v === "next" ? "" : v));
+  }, [s?.rev, s?.id, online, s?.paused]);
+  useEffect(() => {
+    if (!s) {
+      setConfirmKind("");
+      setInviteLink("");
+    }
+  }, [s]);
   useEffect(() => setFormError(""), [modal, name, code]);
   const modalRef = useRef(modal);
   modalRef.current = modal;
   const nameId = useId(),
     codeId = useId(),
-    formErrorId = useId();
+    formErrorId = useId(),
+    inviteInputId = useId();
   const timer = useRef(0),
     liveTimer = useRef(0),
     toastRef = useRef<HTMLDivElement>(null),
     lastFocusRef = useRef<HTMLElement | null>(null),
-    log = useRef<HTMLDivElement>(null);
+    log = useRef<HTMLDivElement>(null),
+    lastSeenChatIdRef = useRef<number | null>(null),
+    chatRoomRef = useRef(""),
+    activeCodeRef = useRef(""),
+    resumingRef = useRef<{ code: string; auto: boolean } | null>(null),
+    inRoomRef = useRef(false),
+    lastVerdictSeqRef = useRef<number | null>(null),
+    verdictRoomRef = useRef("");
+  inRoomRef.current = !!s;
+  function probeSavedRooms() {
+    const saved = loadSavedRooms();
+    if (saved.length === 0) {
+      setLiveRooms([]);
+      return;
+    }
+    if (ws?.readyState === 1) {
+      send({
+        type: "probe",
+        sessions: saved.map(({ code, token }) => ({ code, token })),
+      });
+    }
+  }
+  function resumeRoom(targetCode: string) {
+    const saved = findSavedRoom(targetCode);
+    if (!saved) {
+      const normalized = targetCode.trim().toUpperCase();
+      setLiveRooms((list) => list.filter((r) => r.code !== normalized));
+      toast("เซสชันห้องนี้หมดอายุแล้ว");
+      return;
+    }
+    resumingRef.current = { code: saved.code, auto: false };
+    setFormError("");
+    send({ type: "resume", code: saved.code, token: saved.token });
+  }
+  function dismissSavedRoom(targetCode: string) {
+    const normalized = targetCode.trim().toUpperCase();
+    removeSavedRoom(normalized);
+    setLiveRooms((list) => list.filter((r) => r.code !== normalized));
+  }
   function dismissToast(manual = false) {
     clearTimeout(timer.current);
     const el = toastRef.current as
@@ -457,28 +628,58 @@ function App() {
       setAv("connecting");
       socket.onopen = () => {
         status(true);
-        const saved = sessionStorage.session;
-        if (saved) {
-          const old = JSON.parse(saved);
-          if (!invite || invite === old.code) send({ type: "resume", ...old });
+        const currentInvite =
+          new URLSearchParams(location.search).get("room") || "";
+        const tabSaved = loadTabSession();
+        if (tabSaved && (!currentInvite || currentInvite === tabSaved.code)) {
+          resumingRef.current = { code: tabSaved.code, auto: true };
+          send({ type: "resume", code: tabSaved.code, token: tabSaved.token });
+        } else {
+          probeSavedRooms();
         }
       };
       socket.onmessage = (e) => {
         const m = JSON.parse(e.data);
+        if (m.type === "probeResult") {
+          const list = Array.isArray(m.rooms)
+            ? (m.rooms as LiveRoomSummary[])
+            : [];
+          pruneSavedRooms(list.map((r) => r.code));
+          setLiveRooms(list);
+          return;
+        }
         if (m.type === "error") {
-          if (sessionStorage.session && m.error !== "ทำรายการไม่ได้") {
-            sessionStorage.removeItem("session");
+          if (resumingRef.current) {
+            const failed = resumingRef.current;
+            resumingRef.current = null;
+            clearTabSession();
+            removeSavedRoom(failed.code);
+            setLiveRooms((list) => list.filter((r) => r.code !== failed.code));
             state(undefined);
-          }
-          if (modalRef.current === "create" || modalRef.current === "join") {
-            setFormError(m.error);
+            if (!failed.auto) {
+              if (modalRef.current === "create" || modalRef.current === "join") {
+                setFormError(m.error);
+              } else {
+                toast(m.error);
+              }
+            } else {
+              probeSavedRooms();
+            }
           } else {
-            toast(m.error);
+            if (modalRef.current === "create" || modalRef.current === "join") {
+              setFormError(m.error);
+            } else {
+              toast(m.error);
+            }
           }
           return;
         }
         if (m.type === "tick") {
-          state((old) => (old ? { ...old, left: m.left } : old));
+          state((old) =>
+            old
+              ? { ...old, left: m.left, remainingMs: m.remainingMs }
+              : old,
+          );
           return;
         }
         if (m.type === "ticket") {
@@ -497,11 +698,17 @@ function App() {
           return;
         }
         if (m.type !== "state") return;
-        sessionStorage.session = JSON.stringify({
+        resumingRef.current = null;
+        activeCodeRef.current = m.code;
+        const me = m.people.find((p: Person) => p.id === m.id);
+        saveTabSession({ code: m.code, token: m.token });
+        upsertSavedRoom({
           code: m.code,
           token: m.token,
+          name: me?.name,
+          gm: !!m.gm,
         });
-        const me = m.people.find((p: Person) => p.id === m.id);
+        setLiveRooms([]);
         media.sync(
           m.id,
           m.people
@@ -523,10 +730,26 @@ function App() {
         status(false);
         media.close();
         if (e.code === 4001) {
-          sessionStorage.removeItem("session");
+          clearTabSession();
+          if (activeCodeRef.current) removeSavedRoom(activeCodeRef.current);
+          activeCodeRef.current = "";
           state(undefined);
           history.replaceState(null, "", gameRoot);
           location.reload();
+          return;
+        }
+        if (e.code === 4002 || e.code === 4003) {
+          clearTabSession();
+          activeCodeRef.current = "";
+          setLiveRooms([]);
+          state(undefined);
+          history.replaceState(null, "", gameRoot);
+          toast(
+            e.code === 4002
+              ? "ออกจากห้องชั่วคราว · กลับเข้าห้องเดิมได้จากหน้าหลัก"
+              : "เปิดห้องนี้ในแท็บอื่นแล้ว",
+          );
+          setTimeout(connect, 250);
           return;
         }
         setTimeout(connect, 1500);
@@ -535,21 +758,118 @@ function App() {
     connect();
   }, []);
   useEffect(() => {
+    const refreshRooms = () => {
+      if (!inRoomRef.current && ws?.readyState === 1) probeSavedRooms();
+    };
+    window.addEventListener("focus", refreshRooms);
+    window.addEventListener("storage", refreshRooms);
+    return () => {
+      window.removeEventListener("focus", refreshRooms);
+      window.removeEventListener("storage", refreshRooms);
+    };
+  }, []);
+  const lastChatId = s?.chat.length ? s.chat[s.chat.length - 1]?.id : undefined;
+  useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [s?.chat.length]);
+  }, [s?.chat.length, lastChatId]);
   useEffect(() => write(""), [s?.phase]);
   const me = s?.people.find((a) => a.id === s.id),
     players = s?.people.slice(1) ?? [],
     gm = s?.people[0],
     lobby = s?.phase === "lobby",
-    end = s?.phase === "end";
+    end = s?.phase === "end",
+    daylight = s?.phase === "dawn" || s?.phase === "day" || s?.phase === "vote";
   const countdown = useCountdown(
     s?.left ?? 0,
     s?.rev ?? 0,
     !!s && online && !s.paused,
     s?.phase ?? "",
     s?.winner ?? "",
+    s?.remainingMs,
   );
+  const guide = s
+    ? phaseGuide({
+        phase: s.phase,
+        gm: s.gm,
+        dead: !!me?.dead,
+        role: me?.role,
+        ready: !!me?.ready,
+        paused: s.paused,
+        choiceName: me?.choice ? playerNameOf(s, me.choice) : "",
+        playerCount: players.length,
+      })
+    : null;
+  useEffect(() => {
+    setFlippedSeats({});
+  }, [s?.code, lobby, end]);
+  function toggleSeatFlip(id: string) {
+    setFlippedSeats((prev) => ({ ...prev, [id]: !prev[id] }));
+    playSeatFlip(countdown.muted);
+  }
+  useEffect(() => {
+    if (!s) {
+      chatRoomRef.current = "";
+      lastSeenChatIdRef.current = null;
+      return;
+    }
+    const latestId = s.chat.length ? (s.chat[s.chat.length - 1].id ?? 0) : 0;
+    if (chatRoomRef.current !== s.code) {
+      chatRoomRef.current = s.code;
+      lastSeenChatIdRef.current = latestId;
+      return;
+    }
+    if (lastSeenChatIdRef.current === null) {
+      lastSeenChatIdRef.current = latestId;
+      return;
+    }
+    const prevId = lastSeenChatIdRef.current;
+    const incoming = s.chat.filter((c) => (c.id ?? 0) > prevId);
+    lastSeenChatIdRef.current = Math.max(prevId, latestId);
+    const newestOther = [...incoming]
+      .reverse()
+      .find((c) => c.from && c.from !== s.id);
+    if (newestOther) {
+      playChatSound(
+        newestOther.secret ? "secret" : "receive",
+        countdown.muted,
+      );
+    }
+  }, [s?.code, s?.id, s?.chat, countdown.muted]);
+  useEffect(() => {
+    if (!s) {
+      verdictRoomRef.current = "";
+      lastVerdictSeqRef.current = null;
+      setVerdictModal(null);
+      return;
+    }
+    if (verdictRoomRef.current !== s.code) {
+      verdictRoomRef.current = s.code;
+      lastVerdictSeqRef.current = s.verdict?.seq ?? 0;
+      setVerdictModal(null);
+      return;
+    }
+    if (!s.verdict) {
+      lastVerdictSeqRef.current = 0;
+      setVerdictModal(null);
+      return;
+    }
+    if (lastVerdictSeqRef.current === null) {
+      lastVerdictSeqRef.current = s.verdict.seq;
+      return;
+    }
+    if (s.verdict.seq > lastVerdictSeqRef.current) {
+      lastVerdictSeqRef.current = s.verdict.seq;
+      if (s.phase !== "intro" && s.phase !== "deal") {
+        setChoice("");
+        setConfirmKind("");
+        setVerdictModal({
+          verdict: s.verdict,
+          initialFlipped: false,
+          auto: true,
+        });
+      }
+    }
+  }, [s?.code, s?.phase, s?.verdict?.seq]);
   const act = (type: string, target?: string, value?: boolean) =>
     send({ type, target, value, rev: s?.rev });
   const enabled = (k: string) =>
@@ -564,6 +884,9 @@ function App() {
   }, [camera, online, s?.id, me?.camera]);
   const playerName = (id: string) =>
     s?.people.find((a) => a.id === id)?.name || "งดออกเสียง";
+  const matchingSaved = liveRooms.find(
+    (r) => r.code === code.trim().toUpperCase(),
+  );
   return (
     <>
       <div className="tools">
@@ -603,6 +926,46 @@ function App() {
             </div>
             <h1>Werewolf</h1>
             <div className="subtitle">คืนหมอก ณ ลานสน</div>
+            {liveRooms.length > 0 && (
+              <div className="resumeList">
+                {liveRooms.slice(0, 2).map((r) => (
+                  <div key={r.code} className="resumeCard">
+                    <div className="resumeTop">
+                      <span className="resumeBadge">ห้อง {r.code}</span>
+                      <button
+                        type="button"
+                        className="resumeDismiss"
+                        aria-label="ซ่อนห้องเดิม"
+                        title="ซ่อนห้องเดิม"
+                        onClick={() => dismissSavedRoom(r.code)}
+                      >
+                        <X aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="resumeInfo">
+                      <strong>
+                        {r.name}
+                        {r.gm ? " · GM" : ""}
+                      </strong>
+                      <small>
+                        {phases[r.phase] ?? r.phase}
+                        {r.round ? ` · รอบ ${r.round}` : ""} · {r.players}/8 คน
+                        {r.activeHere ? " · เปิดอยู่แท็บอื่น" : ""}
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      className="gold"
+                      disabled={!online}
+                      onClick={() => resumeRoom(r.code)}
+                    >
+                      <RotateCcw aria-hidden="true" />
+                      กลับเข้าห้องเดิม
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="actions">
               <button
                 type="button"
@@ -651,7 +1014,7 @@ function App() {
                   await navigator.clipboard.writeText(link);
                   toast("คัดลอกลิงก์เชิญแล้ว");
                 } catch {
-                  prompt("ลิงก์เชิญ", link);
+                  setInviteLink(link);
                 }
               }}
             >
@@ -669,43 +1032,59 @@ function App() {
           <div className="layout">
             <div className="board">
               <div className="phase">
-                {s.phase === "night" || lobby ? (
-                  <Moon aria-hidden="true" />
-                ) : (
-                  <Sun aria-hidden="true" />
-                )}
-                {phases[s.phase]}{" "}
-                {lobby ? players.length + "/8" : end ? "" : "· รอบ " + s.round}
-                {!!s.left && (
-                  <span className={"clock " + countdown.level}>
-                    <Timer aria-hidden="true" />
-                    {s.paused
-                      ? "พักเกม"
-                      : Math.floor(s.left / 60) +
-                        ":" +
-                        String(s.left % 60).padStart(2, "0")}
+                <div className="phaseInfo">
+                  <span className="phaseName">
+                    {s.phase === "night" || lobby ? (
+                      <Moon aria-hidden="true" />
+                    ) : (
+                      <Sun aria-hidden="true" />
+                    )}
+                    {phases[s.phase]}
                   </span>
-                )}
-                {countdown.button}
-              </div>
-              <div className="roleRoster">
-                <span>{lobby ? "บทในเกม" : "บทที่แจกตอนเริ่มเกม"}</span>
-                {Object.entries(roleCounts).map(([key, count]) => {
-                  const Icon = roleIcons[key as keyof typeof roleIcons];
-                  return (
-                    <span key={key}>
-                      <Icon aria-hidden="true" />
-                      {role[key]} <b>×{count}</b>
+                  {lobby ? (
+                    <span className="phaseMeta">{players.length}/8 คน</span>
+                  ) : !end ? (
+                    <span className="phaseMeta">รอบ {s.round}</span>
+                  ) : null}
+                </div>
+                <div className="phaseTools">
+                  {!!s.left && (
+                    <span className={"clock " + countdown.level}>
+                      <Timer aria-hidden="true" />
+                      {s.paused
+                        ? "พักเกม"
+                        : Math.floor(countdown.displayLeft / 60) +
+                          ":" +
+                          String(countdown.displayLeft % 60).padStart(2, "0")}
                     </span>
-                  );
-                })}
+                  )}
+                  {countdown.button}
+                </div>
               </div>
+              {guide?.title && (
+                <div
+                  className={"phaseGuide " + guide.tone}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <strong>{guide.title}</strong>
+                  <span>{guide.hint}</span>
+                </div>
+              )}
               <div className="circle">
                 {countdown.overlay}
-                <Scene fire />
+                <Scene fire lit={!daylight} />
                 {Array.from({ length: 8 }, (_, i) => {
                   const a = players[i],
-                    target = a && s.targets.includes(a.id);
+                    target = a && s.targets.includes(a.id),
+                    canTarget = !!(a && target && !s.paused),
+                    showingCard = !!(
+                      a &&
+                      !lobby &&
+                      a.role &&
+                      !hasLiveVideo(a, a.id === s.id)
+                    ),
+                    isFlipped = !!(a && showingCard && flippedSeats[a.id]);
                   return (
                     <div
                       key={a?.id || i}
@@ -721,12 +1100,35 @@ function App() {
                         <>
                           <button
                             type="button"
-                            disabled={!target || s.paused}
+                            disabled={!canTarget && !showingCard}
+                            className={
+                              showingCard && !canTarget ? "flippable" : undefined
+                            }
+                            title={
+                              showingCard && !canTarget
+                                ? isFlipped
+                                  ? "แตะเพื่อเปิดการ์ดบทบาท"
+                                  : "แตะเพื่อคว่ำการ์ดซ่อนบทบาท"
+                                : undefined
+                            }
+                            aria-pressed={
+                              showingCard && !canTarget ? isFlipped : undefined
+                            }
                             onClick={() => {
-                              setChoice(a.id);
+                              if (canTarget) {
+                                setConfirmKind("");
+                                setChoice(a.id);
+                              } else if (showingCard) {
+                                toggleSeatFlip(a.id);
+                              }
                             }}
                           >
-                            <Feed p={a} self={a.id === s.id} />
+                            <Feed
+                              p={a}
+                              self={a.id === s.id}
+                              card={!lobby}
+                              flipped={isFlipped}
+                            />
                             <span>
                               {a.name}
                               {a.id === s.id ? " (คุณ)" : ""}
@@ -741,9 +1143,11 @@ function App() {
                                   : "ยังไม่พร้อม"
                                 : a.dead
                                   ? "เสียชีวิต"
-                                  : a.role
-                                    ? role[a.role]
-                                    : ""}
+                                  : isFlipped
+                                    ? "ซ่อนบทบาท"
+                                    : a.role
+                                      ? role[a.role]
+                                      : ""}
                             {a.choice ? " → " + playerName(a.choice) : ""}
                           </small>
                           {s.gm && !a.bot && (
@@ -797,38 +1201,42 @@ function App() {
                 </small>
               ) : null}
               <div className="controls">
-                {(["audio", "video"] as const).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    className={enabled(k) ? "active" : ""}
-                    disabled={!me?.allowed || !online || av !== "ready"}
-                    onClick={() => media.toggle(k)}
-                  >
-                    {k === "audio" ? (
-                      enabled(k) ? (
-                        <Mic aria-hidden="true" />
+                <div className="mediaControls">
+                  {(["audio", "video"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={enabled(k) ? "active" : ""}
+                      disabled={!me?.allowed || !online || av !== "ready"}
+                      onClick={() => media.toggle(k)}
+                    >
+                      {k === "audio" ? (
+                        enabled(k) ? (
+                          <Mic aria-hidden="true" />
+                        ) : (
+                          <MicOff aria-hidden="true" />
+                        )
+                      ) : enabled(k) ? (
+                        <Video aria-hidden="true" />
                       ) : (
-                        <MicOff aria-hidden="true" />
-                      )
-                    ) : enabled(k) ? (
-                      <Video aria-hidden="true" />
-                    ) : (
-                      <VideoOff aria-hidden="true" />
-                    )}
-                    {k === "audio" ? "ไมค์" : "กล้อง"}
-                  </button>
-                ))}
+                        <VideoOff aria-hidden="true" />
+                      )}
+                      {k === "audio" ? "ไมค์" : "กล้อง"}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
+                  className="leaveBtn"
                   title="ออกจากห้อง"
                   aria-label="ออกจากห้อง"
                   onClick={() => {
-                    if (confirm(s.gm ? "ปิดห้องสำหรับทุกคน?" : "ออกจากห้อง?"))
-                      act("leave");
+                    setChoice("");
+                    setConfirmKind("leave");
                   }}
                 >
                   <LogOut aria-hidden="true" />
+                  <span>ออกจากห้อง</span>
                 </button>
               </div>
             </div>
@@ -845,8 +1253,40 @@ function App() {
                   {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
                 </section>
               </div>
+              <div className="roleRoster">
+                <span className="roleRosterTitle">
+                  {lobby ? "บทในเกม" : "บทที่แจกตอนเริ่มเกม"}
+                </span>
+                <div className="roleRosterGrid">
+                  {Object.entries(roleCounts).map(([key, count]) => {
+                    const Icon = roleIcons[key as keyof typeof roleIcons];
+                    return (
+                      <span key={key} className="roleChip">
+                        <Icon aria-hidden="true" />
+                        <span>{role[key]}</span>
+                        <b>×{count}</b>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
               {!online && <p role="status">กำลังเชื่อมต่อใหม่…</p>}
               {s.news && <p aria-live="polite">{s.news}</p>}
+              {s.verdict && (
+                <button
+                  type="button"
+                  className="verdictReplay"
+                  onClick={() =>
+                    setVerdictModal({
+                      verdict: s.verdict!,
+                      initialFlipped: false,
+                    })
+                  }
+                >
+                  <ScrollText aria-hidden="true" />
+                  เปิดการ์ดผลรอบนี้
+                </button>
+              )}
               {end && (
                 <p className="winner" role="status">
                   {s.winner === "wolves" ? "หมาป่า" : "ชาวบ้าน"}ชนะ
@@ -903,8 +1343,8 @@ function App() {
                         className="gold"
                         disabled={s.paused}
                         onClick={() => {
-                          if (confirm("จบช่วงนี้และ" + next[s.phase] + "?"))
-                            act("next");
+                          setChoice("");
+                          setConfirmKind("next");
                         }}
                       >
                         {next[s.phase]}
@@ -940,22 +1380,15 @@ function App() {
                     </button>
                   )}
                   {s.info}
-                  {me?.dead ? (
-                    "คุณเสียชีวิตแล้ว"
-                  ) : s.targets.length > 0 ? (
-                    <p>
-                      {s.phase === "vote"
-                        ? "โหวตออก"
-                        : me?.role === "wolf"
-                          ? "เลือกเหยื่อ"
-                          : me?.role === "doctor"
-                            ? "เลือกคนช่วย"
-                            : "เลือกคนตรวจ"}{" "}
-                      · แตะที่นั่งเพื่อเลือก
-                    </p>
-                  ) : null}
+                  {me?.dead && "คุณเสียชีวิตแล้ว"}
                   {s.targets.includes("abstain") && (
-                    <button type="button" onClick={() => setChoice("abstain")}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmKind("");
+                        setChoice("abstain");
+                      }}
+                    >
                       งดออกเสียง
                     </button>
                   )}
@@ -974,25 +1407,55 @@ function App() {
                 aria-live="polite"
                 aria-relevant="additions"
               >
-                {s.chat.map((c, i) => (
-                  <div key={i}>
-                    <b>
-                      {c.secret ? "[ลับ] " : ""}
-                      {c.name}
-                    </b>{" "}
-                    {c.text}
-                  </div>
-                ))}
+                {s.chat.length === 0 ? (
+                  <div className="chatEmpty">ยังไม่มีข้อความ…</div>
+                ) : (
+                  s.chat.map((c, i) => {
+                    const mine = !!c.from && c.from === s.id;
+                    const prev = i > 0 ? s.chat[i - 1] : undefined;
+                    const grouped =
+                      !!prev &&
+                      prev.from === c.from &&
+                      prev.secret === c.secret &&
+                      (c.at ?? 0) - (prev.at ?? 0) < 90_000;
+                    const isGm = !!c.from && c.from === gm?.id;
+                    return (
+                      <div
+                        key={c.id ?? i}
+                        className={
+                          "chatRow " +
+                          (mine ? "mine" : "other") +
+                          (c.secret ? " secret" : "") +
+                          (grouped ? " grouped" : "")
+                        }
+                      >
+                        {!grouped && (
+                          <div className="chatMeta">
+                            {c.secret && <span className="chatTag">ลับ</span>}
+                            <b className="chatAuthor">{mine ? "คุณ" : c.name}</b>
+                            {!mine && isGm && <span className="chatGm">GM</span>}
+                          </div>
+                        )}
+                        <div className="chatBubble">{c.text}</div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  send({ type: "chat", text: draft });
+                  const trimmed = draft.trim();
+                  if (!trimmed || !s.canChat) return;
+                  unlockChatAudio();
+                  playChatSound("send", countdown.muted);
+                  send({ type: "chat", text: trimmed });
                   write("");
                 }}
               >
                 <input
                   disabled={!s.canChat}
+                  onFocus={() => unlockChatAudio()}
                   aria-label={
                     s.phase === "night" && (s.gm || me?.role === "wolf")
                       ? "ข้อความแชตทีมหมาป่า"
@@ -1015,6 +1478,20 @@ function App() {
             </aside>
           </div>
         </div>
+      )}
+      {s && verdictModal && s.phase !== "intro" && s.phase !== "deal" && (
+        <VerdictReveal
+          key={
+            verdictModal.verdict.seq +
+            "-" +
+            (verdictModal.initialFlipped ? 1 : 0)
+          }
+          verdict={verdictModal.verdict}
+          initialFlipped={verdictModal.initialFlipped}
+          autoClose={!!verdictModal.auto}
+          muted={countdown.muted}
+          onClose={() => setVerdictModal(null)}
+        />
       )}
       {s?.phase === "deal" && me && (
         <Deal
@@ -1056,6 +1533,89 @@ function App() {
           }}
         />
       )}
+      {s && confirmKind === "leave" && (
+        <ChoiceModal
+          title={s.gm ? "ต้องการปิดห้อง?" : "ต้องการออกจากห้อง?"}
+          name={
+            s.gm
+              ? "ปิดห้องสำหรับทุกคน"
+              : lobby
+                ? "ออกจากห้องนี้"
+                : "ออกชั่วคราว (กลับเข้าห้องเดิมได้)"
+          }
+          cancel={() => setConfirmKind("")}
+          confirmChoice={() => {
+            setConfirmKind("");
+            act("leave");
+          }}
+        />
+      )}
+      {s &&
+        confirmKind === "next" &&
+        !s.paused &&
+        online &&
+        next[s.phase] && (
+          <ChoiceModal
+            title="จบช่วงนี้ก่อนเวลา?"
+            name={next[s.phase]}
+            cancel={() => setConfirmKind("")}
+            confirmChoice={() => {
+              setConfirmKind("");
+              act("next");
+            }}
+          />
+        )}
+      {s && inviteLink && (
+        <ModalDialog
+          key="invite"
+          className="modal"
+          labelledBy="inviteTitle"
+          onClose={() => setInviteLink("")}
+        >
+          <button
+            type="button"
+            className="close"
+            title="ปิด"
+            aria-label="ปิด"
+            onClick={() => setInviteLink("")}
+          >
+            <X aria-hidden="true" />
+          </button>
+          <h1 id="inviteTitle">ลิงก์เชิญเข้าห้อง</h1>
+          <p>คัดลอกลิงก์ด้านล่างเพื่อส่งให้ผู้เล่นเข้าร่วมห้อง</p>
+          <label htmlFor={inviteInputId}>
+            ลิงก์เชิญ
+            <input
+              id={inviteInputId}
+              type="url"
+              readOnly
+              value={inviteLink}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          </label>
+          <button
+            type="button"
+            className="gold"
+            data-autofocus=""
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(inviteLink);
+                toast("คัดลอกลิงก์เชิญแล้ว");
+                setInviteLink("");
+              } catch {
+                const input = document.getElementById(
+                  inviteInputId,
+                ) as HTMLInputElement | null;
+                input?.focus();
+                input?.select();
+              }
+            }}
+          >
+            <Copy aria-hidden="true" />
+            คัดลอกลิงก์
+          </button>
+        </ModalDialog>
+      )}
       {modal === "role" && me?.role && (
         <ModalDialog
           key="role"
@@ -1067,7 +1627,7 @@ function App() {
             <RoleCard role={me.role} />
             <button
               type="button"
-              autoFocus
+              data-autofocus=""
               onClick={() => setModal("")}
             >
               ปิดการ์ด
@@ -1111,7 +1671,7 @@ function App() {
           <button
             type="button"
             className="gold"
-            autoFocus
+            data-autofocus=""
             onClick={() => setModal("")}
           >
             เข้าใจแล้ว
@@ -1144,13 +1704,33 @@ function App() {
             <h1 id="roomModalTitle">
               {modal === "create" ? "สร้างห้อง" : "เข้าร่วมห้อง"}
             </h1>
+            {modal === "join" && matchingSaved && (
+              <div className="modalResume">
+                <strong>พบเซสชันเดิมในห้องนี้</strong>
+                <small>
+                  {matchingSaved.name}
+                  {matchingSaved.gm ? " · GM" : ""} ·{" "}
+                  {phases[matchingSaved.phase] ?? matchingSaved.phase}
+                  {matchingSaved.round ? ` · รอบ ${matchingSaved.round}` : ""}
+                </small>
+                <button
+                  type="button"
+                  className="gold"
+                  disabled={!online}
+                  onClick={() => resumeRoom(matchingSaved.code)}
+                >
+                  <RotateCcw aria-hidden="true" />
+                  กลับเข้าห้องเดิม
+                </button>
+              </div>
+            )}
             <label htmlFor={nameId}>
               ชื่อ{modal === "create" ? "ผู้คุมเกม" : "ผู้เล่น"}
               <input
                 id={nameId}
                 name="name"
                 autoComplete="nickname"
-                autoFocus
+                data-autofocus=""
                 required
                 value={name}
                 maxLength={20}

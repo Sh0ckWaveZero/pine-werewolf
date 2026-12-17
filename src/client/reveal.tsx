@@ -6,6 +6,12 @@ import {
   type RefObject,
 } from "react";
 import "./reveal.css";
+import {
+  playDealCue,
+  playRoleReveal,
+  startRitualBed,
+  type DealCueKind,
+} from "./reveal-audio";
 type Seat = {
   id: string;
   name: string;
@@ -46,80 +52,6 @@ export function RoleCard({ role }: { role: string }) {
     </div>
   );
 }
-function fx(c: AudioContext, kind: string) {
-  const at = c.currentTime;
-  function note(
-    freq: number,
-    end: number,
-    delay: number,
-    len: number,
-    gain: number,
-  ) {
-    const o = c.createOscillator(),
-      g = c.createGain(),
-      t = at + delay;
-    o.frequency.setValueAtTime(freq, t);
-    o.frequency.exponentialRampToValueAtTime(end, t + len);
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(gain, t + Math.min(0.025, len / 4));
-    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    o.connect(g).connect(c.destination);
-    o.start(t);
-    o.stop(t + len);
-  }
-  function noise(delay: number, len: number, hz: number) {
-    const b = c.createBuffer(1, Math.ceil(c.sampleRate * len), c.sampleRate),
-      d = b.getChannelData(0);
-    for (let i = 0; i < d.length; i++)
-      d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
-    const n = c.createBufferSource(),
-      f = c.createBiquadFilter(),
-      g = c.createGain();
-    n.buffer = b;
-    f.type = "bandpass";
-    f.frequency.value = hz;
-    g.gain.value = 0.14;
-    n.connect(f).connect(g).connect(c.destination);
-    n.start(at + delay);
-  }
-  if (kind === "paper") noise(0, 0.14, 2450);
-  if (kind === "heart") {
-    note(125, 49, 0, 0.25, 0.14);
-    note(100, 50, 0.16, 0.18, 0.09);
-  }
-  if (kind === "wolf") {
-    noise(0, 0.4, 700);
-    for (const ratio of [1, 2, 3]) {
-      const o = c.createOscillator(),
-        g = c.createGain();
-      o.frequency.setValueAtTime(185 * ratio, at);
-      o.frequency.exponentialRampToValueAtTime(468 * ratio, at + 0.48);
-      o.frequency.linearRampToValueAtTime(420 * ratio, at + 1.08);
-      o.frequency.exponentialRampToValueAtTime(195 * ratio, at + 2.3);
-      g.gain.setValueAtTime(0, at);
-      g.gain.linearRampToValueAtTime(0.09 / ratio ** 2, at + 0.46);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + 2.35);
-      o.connect(g).connect(c.destination);
-      o.start();
-      o.stop(at + 2.4);
-    }
-  }
-  if (kind === "seer")
-    [740, 988, 1480, 1760].forEach((v, i) => note(v, v, i * 0.14, 1.5, 0.055));
-  if (kind === "doctor")
-    [330, 415, 494, 660].forEach((v, i) =>
-      note(v * 0.91, v, i * 0.16, 1.45, 0.07),
-    );
-  if (kind === "villager") {
-    noise(0, 2, 240);
-    for (let i = 0; i < 28; i++)
-      noise(
-        Math.random() * 1.9,
-        0.02 + Math.random() * 0.08,
-        900 + Math.random() * 3000,
-      );
-  }
-}
 export function Deal({
   remaining,
   players,
@@ -156,34 +88,56 @@ export function Deal({
           );
       });
     let last = performance.now() - start - 50;
-    const sounds = [
-      ...Array.from({ length: 8 }, (_, i) => i * 130),
-      ...Array.from({ length: 24 }, (_, i) => 2000 + i * 120),
-      ...Array.from({ length: 8 }, (_, i) => 5100 + i * 140),
-      7150,
-      7980,
-      8720,
+    const stopBed =
+      !ready && audio.current && performance.now() - start < 8200
+        ? startRitualBed(
+            audio.current,
+            Math.max(0.8, (9000 - (performance.now() - start)) / 1000),
+          )
+        : undefined;
+    const sounds: { at: number; kind: DealCueKind; index: number }[] = [
+      ...Array.from({ length: 8 }, (_, i) => ({
+        at: i * 130,
+        kind: "summon" as const,
+        index: i,
+      })),
+      ...Array.from({ length: 24 }, (_, i) => ({
+        at: 2000 + i * 120,
+        kind: "riffle" as const,
+        index: i,
+      })),
+      ...Array.from({ length: 8 }, (_, i) => ({
+        at: 5100 + i * 140,
+        kind: "deal" as const,
+        index: i,
+      })),
+      { at: 7150, kind: "heart", index: 0 },
+      { at: 7980, kind: "heart", index: 1 },
+      { at: 8720, kind: "heart", index: 2 },
+      { at: 8920, kind: "ready", index: 0 },
     ];
     const timer = setInterval(() => {
       const now = performance.now() - start;
-      if (
-        audio.current &&
-        now - last < 300 &&
-        sounds.some((t) => t > last && t <= now)
-      )
-        fx(audio.current, now > 7000 ? "heart" : "paper");
+      if (!ready && audio.current && now - last < 300) {
+        for (const cue of sounds) {
+          if (cue.at > last && cue.at <= now)
+            playDealCue(audio.current, cue.kind, cue.index);
+        }
+      }
       last = now;
       setTime(now);
     }, 80);
     return () => {
       alive = false;
       clearInterval(timer);
+      stopBed?.();
       release?.();
     };
   }, [start, me.id, audio, ready]);
   useEffect(() => {
-    if (me.role && !me.accepted && audio.current) fx(audio.current, me.role);
-  }, [me.role, audio]);
+    if (me.role && !me.accepted && audio.current)
+      return playRoleReveal(audio.current, me.role);
+  }, [me.role, me.accepted, audio]);
   const title = !ready
     ? time < 2000
       ? "สำรับแห่งลานสน"
@@ -225,10 +179,14 @@ export function Deal({
         <div className="dealView">
           {!me.role || me.accepted ? (
             <button
+              type="button"
               className="deckBack full"
               aria-label={me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
               disabled={me.accepted}
-              onClick={() => act("flip")}
+              onClick={() => {
+                if (audio.current) playDealCue(audio.current, "flip");
+                act("flip");
+              }}
             >
               {me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
             </button>
@@ -239,12 +197,16 @@ export function Deal({
       )}
       <div className="dealFoot">
         {ready && gm && (
-          <button className="gold" onClick={() => act("finishDeal")}>
+          <button
+            type="button"
+            className="gold"
+            onClick={() => act("finishDeal")}
+          >
             เริ่มคืนแรก
           </button>
         )}
         {ready && !gm && me.role && !me.accepted && (
-          <button className="gold" onClick={() => act("ack")}>
+          <button type="button" className="gold" onClick={() => act("ack")}>
             รับทราบ
           </button>
         )}

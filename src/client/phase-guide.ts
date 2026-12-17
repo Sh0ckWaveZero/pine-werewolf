@@ -1,0 +1,123 @@
+export type PhaseGuideInput = {
+  phase: string;
+  gm: boolean;
+  dead: boolean;
+  role?: string;
+  ready: boolean;
+  paused: boolean;
+  choiceName: string;
+  playerCount: number;
+};
+
+export type PhaseGuide = {
+  tone: "act" | "wait" | "talk" | "done" | "off";
+  title: string;
+  hint: string;
+};
+
+const nightAct: Record<string, { title: string; hint: string }> = {
+  wolf: {
+    title: "หมาป่า · เลือกเหยื่อ",
+    hint: "แตะที่นั่งเพื่อเลือก และตกลงกับพวกในแชตลับ ถ้าเลือกไม่ตรงกันจะไม่มีใครตาย",
+  },
+  seer: {
+    title: "ผู้หยั่งรู้ · เลือกคนที่จะตรวจ",
+    hint: "แตะที่นั่งเพื่อดูว่าคนนั้นเป็นหมาป่าหรือไม่ ผลจะแจ้งตอนรุ่งเช้า",
+  },
+  doctor: {
+    title: "หมอ · เลือกคนที่จะปกป้อง",
+    hint: "แตะที่นั่งเพื่อปกป้อง ป้องกันตัวเองได้ แต่ซ้ำคนเดิมสองคืนติดไม่ได้",
+  },
+};
+
+/** What this person should be doing right now, as one headline and one hint. */
+export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
+  if (i.paused) {
+    return { tone: "wait", title: "พักเกม", hint: "รอ GM กดเล่นต่อ" };
+  }
+  if (i.phase === "lobby") {
+    if (i.gm) {
+      return {
+        tone: i.playerCount === 8 ? "act" : "wait",
+        title: i.playerCount === 8 ? "ครบ 8 คนแล้ว" : "รอผู้เล่นเข้าห้อง",
+        hint:
+          i.playerCount === 8
+            ? "ตรวจว่าทุกคนพร้อม แล้วกดเริ่มเกม"
+            : `ตอนนี้ ${i.playerCount}/8 คน เติมบอตให้ครบได้`,
+      };
+    }
+    return i.ready
+      ? { tone: "wait", title: "พร้อมแล้ว", hint: "รอ GM เริ่มเกม" }
+      : { tone: "act", title: "กดพร้อมเล่น", hint: "เมื่อพร้อมแล้วกดปุ่มพร้อมเล่น" };
+  }
+  if (i.phase === "end") {
+    return { tone: "done", title: "จบเกม", hint: "ดูบทบาทของทุกคนบนที่นั่ง" };
+  }
+  if (i.dead && !i.gm) {
+    return {
+      tone: "off",
+      title: "คุณออกจากเกมแล้ว",
+      hint: "เฝ้าดูต่อได้ แต่โหวตและใช้ความสามารถไม่ได้",
+    };
+  }
+  switch (i.phase) {
+    case "night": {
+      if (i.gm) {
+        return {
+          tone: "wait",
+          title: "กลางคืน · ผู้เล่นกำลังใช้ความสามารถ",
+          hint: "เมื่อพร้อมกดประกาศผล",
+        };
+      }
+      const act = i.role ? nightAct[i.role] : undefined;
+      if (!act) {
+        return {
+          tone: "wait",
+          title: "กลางคืน · หลับตา",
+          hint: "ชาวบ้านไม่มีหน้าที่ในคืนนี้ รอฟ้าสาง",
+        };
+      }
+      return i.choiceName
+        ? {
+            tone: "done",
+            title: `เลือก ${i.choiceName} แล้ว`,
+            hint: "เปลี่ยนใจได้จนหมดเวลา แตะที่นั่งอื่นเพื่อเปลี่ยน",
+          }
+        : { tone: "act", ...act };
+    }
+    case "dawn":
+      return {
+        tone: "talk",
+        title: "รุ่งเช้า · ดูผลของคืนที่ผ่านมา",
+        hint: i.gm ? "เมื่อพร้อมกดเริ่มพูดคุย" : "รอ GM เริ่มช่วงพูดคุย",
+      };
+    case "day":
+      return {
+        tone: "talk",
+        title: "อภิปราย · หาตัวหมาป่า",
+        hint: i.gm
+          ? "ให้ผู้เล่นคุยกัน เมื่อพร้อมกดเปิดโหวต"
+          : "พูดคุยผ่านแชตหรือกล้อง แล้วเตรียมโหวตคัดออก",
+      };
+    case "vote":
+      if (i.gm) {
+        return {
+          tone: "wait",
+          title: "ลงคะแนน · ผู้เล่นกำลังโหวต",
+          hint: "เมื่อพร้อมกดสรุปคะแนน",
+        };
+      }
+      return i.choiceName
+        ? {
+            tone: "done",
+            title: `โหวต ${i.choiceName} แล้ว`,
+            hint: "เปลี่ยนใจได้จนหมดเวลา",
+          }
+        : {
+            tone: "act",
+            title: "ลงคะแนน · เลือกคนที่จะคัดออก",
+            hint: "แตะที่นั่งเพื่อโหวต หรือกดงดออกเสียง",
+          };
+  }
+  return { tone: "wait", title: "", hint: "" };
+}

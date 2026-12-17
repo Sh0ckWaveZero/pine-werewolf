@@ -73,14 +73,48 @@ class Room {
     clearTimeout(this.introTimer);
     this.dealUntil = 0;
     this.step();
-    this.paused = !this.gm.ws;
+    if (!this.gm.ws) this.setPaused(true);
     this.broadcast();
   }
   rev = 0;
   left = 0;
+  deadline = 0;
+  pausedMs = 0;
   paused = false;
-  empty = 0;
-  chat: { name: string; text: string; secret: boolean }[] = [];
+  emptySince = 0;
+  setPaused(paused: boolean) {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    if (paused) {
+      this.pausedMs = this.deadline
+        ? Math.max(0, this.deadline - Date.now())
+        : this.left * 1000;
+      this.deadline = 0;
+      this.left = Math.ceil(this.pausedMs / 1000);
+    } else {
+      const ms = this.pausedMs > 0 ? this.pausedMs : this.left * 1000;
+      this.pausedMs = 0;
+      this.deadline = ms ? Date.now() + ms : 0;
+      this.left = Math.ceil(ms / 1000);
+    }
+  }
+  remainingMs() {
+    if (!this.left && !this.pausedMs && !this.deadline) return 0;
+    return this.paused
+      ? this.pausedMs
+      : this.deadline
+        ? Math.max(0, this.deadline - Date.now())
+        : 0;
+  }
+  chatSeq = 0;
+  chat: {
+    id: number;
+    from: string;
+    name: string;
+    text: string;
+    secret: boolean;
+    at: number;
+  }[] = [];
   constructor(
     public code: string,
     public gm: Player,
@@ -142,12 +176,38 @@ class Room {
             : undefined,
           round: g?.round,
           left: this.left,
+          remainingMs: this.remainingMs(),
           introRemaining: this.introUntil
             ? Math.max(0, this.introUntil - Date.now())
             : undefined,
           paused: this.paused,
           news: this.describe(g?.news),
           winner: g?.winner,
+          verdict: g?.lastVerdict
+            ? {
+                seq: g.lastVerdict.seq,
+                kind: g.lastVerdict.kind,
+                round: g.lastVerdict.round,
+                targetName: g.lastVerdict.targetId
+                  ? this.describe(g.lastVerdict.targetId)
+                  : undefined,
+                targetRole:
+                  (g.lastVerdict.kind === "vote_exile" ||
+                    g.lastVerdict.kind === "dawn_kill") &&
+                  g.lastVerdict.targetId
+                    ? g.roles[g.lastVerdict.targetId]
+                    : undefined,
+                tiedNames: g.lastVerdict.tiedIds?.map((id) =>
+                  this.describe(id),
+                ),
+                tally: g.lastVerdict.tally?.map((entry) => ({
+                  name: this.describe(entry.id),
+                  votes: entry.votes,
+                })),
+                abstainCount: g.lastVerdict.abstainCount,
+                winner: g.lastVerdict.winner,
+              }
+            : undefined,
           info: g && !gm ? this.describe(g.info(p.id)) : "",
           targets,
           canChat:
@@ -167,6 +227,7 @@ class Room {
             mute: a.mute,
             allowed: this.allowed(a),
             dead: g?.dead.includes(a.id),
+            fate: g?.fate[a.id],
             opened:
               this.dealUntil && (gm || a === p)
                 ? this.opened.has(a.id)
@@ -204,6 +265,8 @@ class Room {
       end: 0,
     }[this.phase];
     this.paused = false;
+    this.pausedMs = 0;
+    this.deadline = this.left ? Date.now() + this.left * 1000 : 0;
     const g = this.game;
     if (g && ["night", "vote"].includes(g.phase))
       for (const a of this.players.filter(
@@ -251,9 +314,12 @@ class Room {
       )
         return;
       this.chat.push({
+        id: ++this.chatSeq,
+        from: p.id,
         name: p.name,
         text: m.text.trim().slice(0, 250),
         secret,
+        at: Date.now(),
       });
       this.chat = this.chat.slice(-80);
     }
@@ -292,8 +358,16 @@ class Room {
         for (const a of this.players) a.camera = false;
       }
       if (g && g.phase !== "end") {
-        if (m.type === "pause") this.paused = !this.paused;
-        if (m.type === "extend") this.left += 30;
+        if (m.type === "pause") this.setPaused(!this.paused);
+        if (m.type === "extend") {
+          if (this.paused) {
+            this.pausedMs = (this.pausedMs || this.left * 1000) + 30000;
+            this.left = Math.ceil(this.pausedMs / 1000);
+          } else if (this.deadline) {
+            this.deadline += 30000;
+            this.left = Math.ceil((this.deadline - Date.now()) / 1000);
+          }
+        }
         if (m.type === "next" && !this.paused) this.advance();
       }
       if (m.type === "mute")
@@ -313,23 +387,38 @@ class Room {
   }
 }
 setInterval(() => {
+  const now = Date.now();
   for (const r of rooms.values()) {
     if (!r.all.some((a) => a.ws)) {
-      if (++r.empty > 1800) {
+      if (!r.emptySince) r.emptySince = now;
+      else if (now - r.emptySince > 1_800_000) {
         r.conference.close();
         rooms.delete(r.code);
       }
       continue;
     }
-    r.empty = 0;
-    if (!r.paused && r.left && !--r.left) {
+    r.emptySince = 0;
+    if (r.paused || !r.deadline) continue;
+    const remaining = r.deadline - now;
+    if (remaining <= 0) {
       r.advance();
       r.broadcast();
-    } else if (r.left && !r.paused)
-      for (const a of r.all)
-        a.ws?.send(JSON.stringify({ type: "tick", left: r.left }));
+    } else {
+      const nextLeft = Math.ceil(remaining / 1000);
+      if (nextLeft !== r.left) {
+        r.left = nextLeft;
+        for (const a of r.all)
+          a.ws?.send(
+            JSON.stringify({
+              type: "tick",
+              left: r.left,
+              remainingMs: remaining,
+            }),
+          );
+      }
+    }
   }
-}, 1000);
+}, 100);
 const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
   port: Number(process.env.PORT || 3210),
   hostname: process.env.HOST || "127.0.0.1",
@@ -357,7 +446,18 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
       return;
     if (path === "/" || /^\/(assets\/[\w.-]+|forest\.webp)$/.test(path)) {
       const file = Bun.file("dist" + (path === "/" ? "/index.html" : path));
-      if (await file.exists()) return new Response(file);
+      if (await file.exists()) {
+        return new Response(file, {
+          headers: {
+            "Cache-Control":
+              path === "/"
+                ? "no-cache, no-store, must-revalidate"
+                : path.startsWith("/assets/")
+                  ? "public, max-age=31536000, immutable"
+                  : "public, max-age=3600",
+          },
+        });
+      }
     }
     return new Response("Not found", { status: 404 });
   },
@@ -382,13 +482,44 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
         const m = JSON.parse(String(raw));
         let { room: r, p } = ws.data;
         if (!r || !p) {
+          if (m.type === "probe" && Array.isArray(m.sessions)) {
+            const seen = new Set<string>();
+            const live = [];
+            for (const entry of m.sessions.slice(0, 6)) {
+              if (!entry || typeof entry !== "object") continue;
+              const code = String(entry.code || "")
+                .trim()
+                .toUpperCase();
+              const token = typeof entry.token === "string" ? entry.token : "";
+              if (!code || !token || seen.has(code)) continue;
+              const room = rooms.get(code);
+              const match = room?.all.find((a) => a.token === token);
+              if (!room || !match) continue;
+              seen.add(code);
+              live.push({
+                code: room.code,
+                name: match.name,
+                gm: match === room.gm,
+                phase: room.phase,
+                round: room.game?.round ?? 0,
+                players: room.players.length,
+                activeHere: !!match.ws,
+              });
+            }
+            ws.send(JSON.stringify({ type: "probeResult", rooms: live }));
+            return;
+          }
           const name = String(m.name || "")
             .trim()
             .slice(0, 20);
           if (m.type === "create" && name) {
             if (rooms.size >= 32) {
               for (const [code, old] of rooms) {
-                if (!old.all.some((player) => player.ws) && old.empty > 60) {
+                if (
+                  !old.all.some((player) => player.ws) &&
+                  old.emptySince &&
+                  now - old.emptySince > 60_000
+                ) {
                   old.conference.close();
                   rooms.delete(code);
                   break;
@@ -404,13 +535,13 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
             r = new Room(code, p);
             rooms.set(code, r);
           } else {
-            r = rooms.get(m.code);
+            r = rooms.get(String(m.code || "").trim().toUpperCase());
             if (!r) return fail("ไม่พบห้องนี้ กรุณาตรวจรหัสอีกครั้ง");
             if (m.type === "resume") {
               p = r.all.find((a) => a.token === m.token);
               if (!p) return fail("เซสชันหมดอายุ");
               if (p.ws) r.drop(p);
-              p.ws?.close(4001);
+              p.ws?.close(4003);
             } else if (m.type === "join" && name) {
               if (r.game || r.players.length >= 8)
                 return fail("ห้องเต็มหรือเกมเริ่มแล้ว");
@@ -464,9 +595,12 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
             rooms.delete(r.code);
             for (const a of r.all) a.ws?.close(4001);
           } else {
-            if (r.phase === "lobby")
+            if (r.phase === "lobby") {
               r.players = r.players.filter((a) => a !== p);
-            ws.close(4001);
+              ws.close(4001);
+            } else {
+              ws.close(4002);
+            }
           }
           return;
         }
@@ -501,7 +635,7 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
         r.drop(p);
         p.ws = undefined;
         p.camera = false;
-        if (p === r.gm && r.left) r.paused = true;
+        if (p === r.gm && r.left) r.setPaused(true);
         r.broadcast();
       }
     },

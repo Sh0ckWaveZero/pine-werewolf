@@ -28,8 +28,8 @@ try {
   await player.locator(".room.deal").waitFor();
   assert.ok(await gm.evaluate(() => window.isSecureContext));
   console.log("PASS HTTPS Chrome host, join by link, ready, start, deal");
-  gm.on("dialog", (d) => d.accept());
   await gm.getByTitle("ออกจากห้อง").click();
+  await gm.getByRole("button", { name: "ยืนยัน", exact: true }).click();
   await player.locator("main").waitFor();
 } finally {
   await browser.close();

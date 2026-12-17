@@ -181,4 +181,85 @@ describe('Game', () => {
     game.next();
     expect(game.phase).toBe('end');
   });
+
+  it('records structured round verdicts for dawn, runoff, exile, no-exile, and winner', () => {
+    const game = new Game(IDS);
+    const wolves = playersWithRole(game, 'wolf');
+    const doctor = playersWithRole(game, 'doctor')[0];
+    const victim = townTargets(game)[0];
+
+    // Dawn kill
+    wolves.forEach((w) => game.choose(w, victim));
+    game.next();
+    expect(game.lastVerdict).toEqual({
+      seq: 1,
+      kind: 'dawn_kill',
+      round: 1,
+      targetId: victim,
+    });
+    expect(game.fate[victim]).toBe('wolf');
+
+    // Advance to vote and trigger runoff tie
+    game.next(); // dawn -> day
+    game.next(); // day -> vote
+    const candidates = IDS.filter((id) => id !== victim);
+    const [p1, p2, p3, p4, p5, p6, p7] = candidates;
+    game.choose(p3, p1);
+    game.choose(p4, p1);
+    game.choose(p5, p2);
+    game.choose(p6, p2);
+    game.choose(p7, 'abstain');
+    game.choose(p1, 'abstain');
+    game.choose(p2, 'abstain');
+    game.next();
+    expect(game.lastVerdict?.seq).toBe(2);
+    expect(game.lastVerdict?.kind).toBe('vote_runoff');
+    expect(game.lastVerdict?.round).toBe(1);
+    expect(game.lastVerdict?.tiedIds).toEqual([p1, p2]);
+    expect(game.lastVerdict?.abstainCount).toBe(3);
+    expect(game.lastVerdict?.tally).toEqual([
+      { id: p1, votes: 2 },
+      { id: p2, votes: 2 },
+    ]);
+
+    // Tie again -> vote_none
+    game.choose(p3, p1);
+    game.choose(p4, p2);
+    game.choose(p5, 'abstain');
+    game.next();
+    expect(game.lastVerdict?.seq).toBe(3);
+    expect(game.lastVerdict?.kind).toBe('vote_none');
+    expect(game.lastVerdict?.round).toBe(1);
+    expect(game.lastVerdict?.abstainCount).toBe(1);
+
+    // Night 2 doctor save -> dawn_safe
+    const saveVictim = townTargets(game)[0];
+    wolves.forEach((w) => game.choose(w, saveVictim));
+    if (!game.dead.includes(doctor)) game.choose(doctor, saveVictim);
+    game.next();
+    if (!game.dead.includes(doctor)) {
+      expect(game.lastVerdict?.kind).toBe('dawn_safe');
+      expect(game.lastVerdict?.round).toBe(2);
+      expect(game.lastVerdict?.targetId).toBeUndefined();
+    }
+
+    // Exile both wolves to trigger winner on verdict
+    game.next(); // dawn -> day
+    game.next(); // day -> vote
+    everyoneVotesFor(game, wolves[0]);
+    game.next();
+    expect(game.lastVerdict?.kind).toBe('vote_exile');
+    expect(game.lastVerdict?.targetId).toBe(wolves[0]);
+    expect(game.fate[wolves[0]]).toBe('vote');
+    expect(game.lastVerdict?.tally?.[0]).toEqual({
+      id: wolves[0],
+      votes: IDS.filter((id) => !game.dead.includes(id)).length,
+    });
+
+    advanceToVote(game);
+    everyoneVotesFor(game, wolves[1]);
+    game.next();
+    expect(game.lastVerdict?.kind).toBe('vote_exile');
+    expect(game.lastVerdict?.winner).toBe('villagers');
+  });
 });

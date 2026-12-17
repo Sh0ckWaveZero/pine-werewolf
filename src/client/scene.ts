@@ -1,19 +1,62 @@
 import * as T from "three";
-export function mount(node: HTMLElement, fire: boolean) {
+import { createCampfire } from "./campfire";
+
+const SKY_VERT = /* glsl */ `
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = clamp(24.0 / max(-mv.z, 1.0), 1.5, 8.0);
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const SKY_FRAG = /* glsl */ `
+precision highp float;
+
+void main() {
+  vec2 d = gl_PointCoord - vec2(0.5);
+  float dist = length(d) * 2.0;
+  if (dist > 1.0) discard;
+  float glow = pow(1.0 - dist, 2.0);
+  gl_FragColor = vec4(1.0, 0.84, 0.61, glow * 0.72);
+}
+`;
+
+export function mount(node: HTMLElement, fire: boolean, lit = true) {
   const canvas = document.createElement("canvas");
   if (!canvas.getContext("webgl2")) return;
+
   const renderer = new T.WebGLRenderer({
     canvas,
     alpha: true,
-    antialias: true,
+    antialias: devicePixelRatio <= 1,
   });
   node.append(canvas);
-  const scene = new T.Scene(),
-    cam = new T.PerspectiveCamera(43, 1, 0.1, 70);
-  cam.position.z = 10;
+
+  const scene = new T.Scene();
+  const cam = new T.PerspectiveCamera(43, 1, 0.1, 70);
+  if (fire) {
+    cam.position.set(0, 1.25, 6.55);
+    cam.lookAt(0, 0.22, 0);
+  } else {
+    cam.position.set(0, 0, 10);
+  }
+
+  // Quality ladder for the flame: the loop below only steps down, never up,
+  // so a slow GPU settles once instead of flapping.
+  const tiers = [
+    { ratio: 1.5, steps: 36 },
+    { ratio: 1.25, steps: 30 },
+    { ratio: 1, steps: 24 },
+    { ratio: 0.75, steps: 18 },
+  ];
+  let tier = 0;
+  const campfire = fire ? createCampfire(scene, lit) : null;
   const resize = () => {
-    const { clientWidth: w, clientHeight: h } = node;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    const w = Math.max(node.clientWidth, 1);
+    const h = Math.max(node.clientHeight, 1);
+    const ratio = Math.min(devicePixelRatio, tiers[tier].ratio);
+    renderer.setPixelRatio(ratio);
+    campfire?.setPixelRatio(ratio);
     renderer.setSize(w, h);
     cam.aspect = w / h;
     cam.updateProjectionMatrix();
@@ -21,89 +64,136 @@ export function mount(node: HTMLElement, fire: boolean) {
   const observer = new ResizeObserver(resize);
   observer.observe(node);
   resize();
-  const count = fire ? 70 : 180,
-    coords = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    coords[i * 3] = (Math.random() - 0.5) * (fire ? 1.7 : 30);
-    coords[i * 3 + 1] = Math.random() * 12 - 6;
-    coords[i * 3 + 2] = Math.random() * 4 - 2;
-  }
-  const geo = new T.BufferGeometry();
-  geo.setAttribute("position", new T.BufferAttribute(coords, 3));
-  const stars = new T.Points(
-    geo,
-    new T.PointsMaterial({
-      color: 0xffd79b,
-      size: fire ? 0.055 : 0.024,
+
+  let skyGeo: T.BufferGeometry | null = null;
+  let skyCoords: Float32Array | null = null;
+  const skyCount = 180;
+  if (!fire) {
+    skyCoords = new Float32Array(skyCount * 3);
+    for (let i = 0; i < skyCount; i++) {
+      skyCoords[i * 3] = (Math.random() - 0.5) * 30;
+      skyCoords[i * 3 + 1] = Math.random() * 12 - 6;
+      skyCoords[i * 3 + 2] = Math.random() * 4 - 2;
+    }
+    skyGeo = new T.BufferGeometry();
+    skyGeo.setAttribute("position", new T.BufferAttribute(skyCoords, 3));
+    const skyMat = new T.ShaderMaterial({
+      vertexShader: SKY_VERT,
+      fragmentShader: SKY_FRAG,
       transparent: true,
-      opacity: 0.75,
-    }),
-  );
-  scene.add(stars);
-  const flames: T.Mesh[] = [];
-  if (fire) {
-    const group = new T.Group();
-    scene.add(group);
-    group.rotation.x = 0.33;
-    for (let i = 0; i < 6; i++) {
-      const log = new T.Mesh(
-        new T.CylinderGeometry(0.24, 0.28, 3.5, 8),
-        new T.MeshStandardMaterial({ color: 0x98503a }),
-      );
-      log.rotation.z = Math.PI / 2;
-      log.rotation.y = i * 1.05;
-      log.position.y = -1.35 + i * 0.1;
-      group.add(log);
-    }
-    for (let i = 0; i < 14; i++) {
-      const mesh = new T.Mesh(
-        new T.OctahedronGeometry(1),
-        new T.MeshBasicMaterial({
-          color: [0xff6527, 0xffac32, 0xffed96][i % 3],
-        }),
-      );
-      mesh.position.set(
-        Math.sin(i * 1.8) * 0.72,
-        -0.36,
-        Math.cos(i * 1.8) * 0.68,
-      );
-      group.add(mesh);
-      flames.push(mesh);
-    }
-    const light = new T.PointLight(0xffb56a, 13);
-    light.position.set(0, 1, 2);
-    scene.add(light, new T.AmbientLight(0xffe1aa, 0.5));
-  }
-  let last = 0;
-  function draw(t: number) {
-    if (t - last < 33) return;
-    last = t;
-    for (let i = 0; i < count; i++) {
-      const j = i * 3;
-      coords[j + 1] += fire ? 0.048 : 0.004;
-      if (coords[j + 1] > 5) coords[j + 1] = fire ? 0 : -5;
-      coords[j] += 0.002 * Math.sin(i + t * 0.001);
-    }
-    geo.attributes.position.needsUpdate = true;
-    flames.forEach((f, i) => {
-      f.scale.set(0.46, 1.05 + 0.38 * Math.sin(t * 0.006 + i * 72), 0.45);
-      f.rotation.z = 0.18 * Math.sin(i + t * 0.005);
+      depthWrite: false,
     });
+    scene.add(new T.Points(skyGeo, skyMat));
+  }
+
+  let last = 0;
+  const minInterval = fire ? 16 : 33;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Frame-time watchdog (fire scene only): average the gap between rendered
+  // frames and step the quality ladder down when it stays above ~38 fps.
+  let sampleCount = 0;
+  let sampleSum = 0;
+  let settle = 20;
+  function watch(gap: number) {
+    if (!fire || !campfire || tier >= tiers.length - 1) return;
+    if (gap > 250) return;
+    if (settle > 0) {
+      settle--;
+      return;
+    }
+    sampleSum += gap;
+    if (++sampleCount < 30) return;
+    const avg = sampleSum / sampleCount;
+    sampleCount = 0;
+    sampleSum = 0;
+    if (avg > 26) {
+      tier = Math.min(tier + (avg > 45 ? 2 : 1), tiers.length - 1);
+      settle = 20;
+      campfire.setSteps(tiers[tier].steps);
+      resize();
+    }
+  }
+
+  function draw(t: number) {
+    if (last > 0 && t - last < minInterval) return;
+    if (last > 0) watch(t - last);
+    last = t;
+
+    if (campfire) {
+      campfire.update(t * 0.001);
+    } else if (skyCoords && skyGeo) {
+      for (let i = 0; i < skyCount; i++) {
+        const j = i * 3;
+        skyCoords[j + 1] += 0.004;
+        if (skyCoords[j + 1] > 5) skyCoords[j + 1] = -5;
+        skyCoords[j] += 0.002 * Math.sin(i + t * 0.001);
+      }
+      skyGeo.attributes.position.needsUpdate = true;
+    }
+
     renderer.render(scene, cam);
   }
-  draw(50);
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-    renderer.setAnimationLoop(draw);
-  return () => {
+
+  // Stop rendering while the canvas cannot be seen: scrolled off screen, or
+  // under a full-screen dialog (intro, deal, verdict).
+  let onScreen = true;
+  let running = false;
+  const covered = () => {
+    for (const d of document.querySelectorAll("dialog[open]")) {
+      const r = d.getBoundingClientRect();
+      if (r.width >= innerWidth * 0.98 && r.height >= innerHeight * 0.98) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const sync = () => {
+    if (reduced) return;
+    const want = onScreen && !covered();
+    if (want === running) return;
+    running = want;
+    if (want) {
+      last = 0;
+      renderer.setAnimationLoop(draw);
+    } else {
+      renderer.setAnimationLoop(null);
+    }
+  };
+  const visibility = new IntersectionObserver((entries) => {
+    onScreen = entries[entries.length - 1].isIntersecting;
+    sync();
+  });
+  visibility.observe(node);
+  const coverTimer = window.setInterval(sync, 400);
+
+  draw(fire ? 1400 : 50);
+  sync();
+
+  const setLit = (on: boolean) => {
+    if (!campfire) return;
+    campfire.setLit(on, reduced);
+    if (reduced) draw(performance.now());
+  };
+
+  const stop = () => {
     observer.disconnect();
+    visibility.disconnect();
+    window.clearInterval(coverTimer);
     renderer.setAnimationLoop(null);
+    campfire?.dispose();
     scene.traverse((o) => {
       if (o instanceof T.Mesh || o instanceof T.Points) {
         o.geometry.dispose();
-        o.material.dispose();
+        if (Array.isArray(o.material)) {
+          o.material.forEach((m) => m.dispose());
+        } else {
+          o.material.dispose();
+        }
       }
     });
     renderer.dispose();
     canvas.remove();
   };
+  return { stop, setLit };
 }
