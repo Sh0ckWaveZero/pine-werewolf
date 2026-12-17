@@ -1254,6 +1254,10 @@ aside input {
 }
 .gmInfo { display: contents; }
 .roleCardToggle { position: relative; min-width: 44px; min-height: 44px; padding: 8px; }
+/* Players have no GM block under the board on phones, so the seat grid can use that room. */
+@media (max-width: 680px) {
+  .layout:has(.mobileInfoToggle) .circle { height: clamp(360px, calc(100dvh - 340px), 560px); }
+}
 @media (max-width: 900px) {
   .phaseTools { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
   .mobileChatToggle, .mobileInfoToggle { position: relative; min-width: 44px; min-height: 44px; padding: 8px; }
