@@ -79,6 +79,9 @@ class Room {
   rev = 0;
   left = 0;
   deadline = 0;
+  /** Players who locked in their night action or vote; clears on every phase change. */
+  locked = new Set<string>();
+  allLockedSince = 0;
   pausedMs = 0;
   paused = false;
   emptySince = 0;
@@ -248,6 +251,12 @@ class Room {
                 ? g?.roles[a.id]
                 : undefined,
             choice: gm || p === a ? g?.choices[a.id] : undefined,
+            locked:
+              gm ||
+              p === a ||
+              (g?.phase === "night" && wolf && g.roles[a.id] === "wolf")
+                ? this.locked.has(a.id)
+                : undefined,
           })),
         }),
       );
@@ -255,6 +264,8 @@ class Room {
   }
   step() {
     this.rev++;
+    this.locked.clear();
+    this.allLockedSince = 0;
     this.left = {
       deal: 0,
       intro: 0,
@@ -277,6 +288,19 @@ class Room {
         if (options.length)
           g.choose(a.id, options[Math.floor(Math.random() * options.length)]);
       }
+  }
+  /** True when every live player with an action has chosen and locked in (bots count as locked, at least one human must act). */
+  allLocked() {
+    const g = this.game;
+    if (this.paused || !g || !["night", "vote"].includes(g.phase)) return false;
+    const actors = this.players.filter((a) => g.targets(a.id).length > 0);
+    return (
+      actors.some((a) => !a.bot) &&
+      actors.every(
+        (a) =>
+          a.bot || (g.choices[a.id] !== undefined && this.locked.has(a.id)),
+      )
+    );
   }
   advance() {
     this.game!.next();
@@ -333,8 +357,23 @@ class Room {
       !g.dead.includes(p.id) &&
       ["night", "vote"].includes(g.phase) &&
       g.targets(p.id).includes(m.target)
-    )
+    ) {
       g.choose(p.id, m.target);
+      this.locked.delete(p.id);
+    }
+    if (
+      m.type === "lock" &&
+      g &&
+      m.rev === this.rev &&
+      !this.paused &&
+      p !== this.gm &&
+      !g.dead.includes(p.id) &&
+      ["night", "vote"].includes(g.phase) &&
+      g.choices[p.id] !== undefined
+    ) {
+      if (m.value === false) this.locked.delete(p.id);
+      else this.locked.add(p.id);
+    }
     if (p === this.gm && this.rev === m.rev) {
       if (!g && m.type === "bots")
         while (this.players.length < 8)
@@ -399,6 +438,14 @@ setInterval(() => {
       continue;
     }
     r.emptySince = 0;
+    if (r.allLocked()) {
+      if (!r.allLockedSince) r.allLockedSince = now;
+      else if (now - r.allLockedSince >= 1500) {
+        r.advance();
+        r.broadcast();
+        continue;
+      }
+    } else r.allLockedSince = 0;
     if (r.paused || !r.deadline) continue;
     const remaining = r.deadline - now;
     if (remaining <= 0) {
@@ -611,6 +658,7 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
             "ready",
             "chat",
             "choose",
+            "lock",
             "bots",
             "remove",
             "start",

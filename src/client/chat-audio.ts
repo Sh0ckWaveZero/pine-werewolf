@@ -1,16 +1,10 @@
+import { sharedAudio } from "./audio-core";
+
 export type ChatSoundKind = "send" | "receive" | "secret";
 
-let chatAudioCtx: AudioContext | null = null;
 let noiseTapBuffer: AudioBuffer | null = null;
 
-function getChatAudioContext(): AudioContext | null {
-  if (typeof AudioContext === "undefined") return null;
-  if (!chatAudioCtx || chatAudioCtx.state === "closed") {
-    chatAudioCtx = new AudioContext();
-    noiseTapBuffer = null;
-  }
-  return chatAudioCtx;
-}
+const getChatAudioContext = sharedAudio;
 
 export function unlockChatAudio(): void {
   const ctx = getChatAudioContext();

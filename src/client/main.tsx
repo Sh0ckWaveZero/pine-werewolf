@@ -30,6 +30,7 @@ import {
   Radio,
   RotateCcw,
   ScrollText,
+  Lock,
 } from "lucide-react";
 import "@fontsource/cinzel/latin-700.css";
 import "@fontsource/noto-sans-thai/thai-400.css";
@@ -50,6 +51,7 @@ import {
   useSeason,
 } from "./season-picker";
 import { phaseGuide } from "./phase-guide";
+import { installAudioUnlock } from "./audio-core";
 import {
   clearTabSession,
   findSavedRoom,
@@ -95,6 +97,7 @@ type Person = {
   accepted?: boolean;
   role?: string;
   choice?: string;
+  locked?: boolean;
   dead: boolean;
   fate?: "wolf" | "vote";
   mute: boolean;
@@ -188,6 +191,7 @@ function createLazyMedia(
     },
   };
 }
+installAudioUnlock();
 let ws: WebSocket, media: MediaLike, ctx: AudioContext | undefined;
 function send(m: object) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m));
@@ -257,26 +261,51 @@ function hasLiveAudio(p: Person): boolean {
     ?.getAudioTracks()
     .some((t) => t.enabled && t.readyState === "live");
 }
-/** Mic and camera state on a seat: on, off, or blocked by the rules or the GM. */
-function SeatMedia({ p, self, inline = false }: { p: Person; self: boolean; inline?: boolean }) {
+/** Why the rules keep this seat's mic and camera shut right now. */
+function lockReason(p: Person, phase: string): string {
+  if (p.dead) return "เสียชีวิต ใช้ไมค์และกล้องไม่ได้";
+  if (phase === "night" || phase === "dawn") return "ช่วงกลางคืน ห้ามพูด";
+  if (phase === "intro" || phase === "deal") return "กำลังแจกบท ปิดไมค์และกล้อง";
+  return "ปิดตามกติกาช่วงนี้";
+}
+/** Mic and camera on a seat: on, off by choice, shut by the rules, or muted by the GM. */
+function SeatMedia({
+  p,
+  self,
+  phase,
+  inline = false,
+}: {
+  p: Person;
+  self: boolean;
+  phase: string;
+  inline?: boolean;
+}) {
   const state = (on: boolean) =>
     p.mute ? "muted" : !p.allowed ? "blocked" : on ? "on" : "off";
   const kinds = [
     { key: "mic", st: state(hasLiveAudio(p)), name: "ไมค์", On: Mic, Off: MicOff },
     { key: "cam", st: state(hasLiveVideo(p, self)), name: "กล้อง", On: Video, Off: VideoOff },
   ] as const;
-  const why = { on: "เปิดอยู่", off: "ปิดอยู่", blocked: "ปิดตามกติกาช่วงนี้", muted: "GM ระงับ" };
+  const why = {
+    on: "เปิดอยู่",
+    off: "ปิดอยู่",
+    blocked: lockReason(p, phase),
+    muted: "GM ระงับ",
+  };
   return (
     <div className={inline ? "seatMedia inline" : "seatMedia"}>
       {kinds.map(({ key, st, name, On, Off }) => (
         <i
           key={key}
           className={st}
-          title={`${name} ${why[st]}`}
+          title={`${name}: ${why[st]}`}
           role="img"
-          aria-label={`${p.name} ${name} ${why[st]}`}
+          aria-label={`${p.name} ${name}: ${why[st]}`}
         >
           {st === "on" ? <On aria-hidden="true" /> : <Off aria-hidden="true" />}
+          {(st === "blocked" || st === "muted") && (
+            <Lock className="lock" aria-hidden="true" />
+          )}
         </i>
       ))}
     </div>
@@ -926,14 +955,13 @@ function App() {
   );
   return (
     <>
+      {season.active && <SeasonCanvas kind={season.active} calm={!!s} />}
       <div className="tools">
-        {!s && (
-          <SeasonPicker
-            pref={season.pref}
-            active={season.active}
-            choose={season.choose}
-          />
-        )}
+        <SeasonPicker
+          pref={season.pref}
+          active={season.active}
+          choose={season.choose}
+        />
         <button
           type="button"
           title={sound ? "ปิดเสียงบรรยากาศ" : "เปิดเสียงบรรยากาศ"}
@@ -960,7 +988,6 @@ function App() {
       {!s ? (
         <main>
           <Scene />
-          {season.active && <SeasonCanvas kind={season.active} />}
           <div className="menu">
             <div className="ornament">
               <i />
@@ -1114,6 +1141,25 @@ function App() {
                 >
                   <strong>{guide.title}</strong>
                   <span>{guide.hint}</span>
+                  {!s.gm &&
+                    me?.choice &&
+                    s.targets.length > 0 &&
+                    !s.paused &&
+                    online && (
+                      <button
+                        type="button"
+                        className={"lockBtn" + (me.locked ? " locked" : "")}
+                        aria-pressed={!!me.locked}
+                        onClick={() => act("lock", undefined, !me.locked)}
+                      >
+                        <Check aria-hidden="true" />
+                        {me.locked
+                          ? "ยืนยันแล้ว · แตะเพื่อแก้"
+                          : s.phase === "vote"
+                            ? "ยืนยันโหวต"
+                            : "ยืนยัน · พร้อมแล้ว"}
+                      </button>
+                    )}
                 </div>
               )}
               <div className="circle">
@@ -1179,7 +1225,7 @@ function App() {
                               {a.id === s.id ? " (คุณ)" : ""}
                             </span>
                           </button>
-                          <SeatMedia p={a} self={a.id === s.id} />
+                          <SeatMedia p={a} self={a.id === s.id} phase={s.phase} />
                           <small>
                             {!a.online
                               ? "ออฟไลน์"
@@ -1297,7 +1343,7 @@ function App() {
                   </small>
                   {gm?.name}
                   {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
-                  {gm && <SeatMedia p={gm} self={s.gm} inline />}
+                  {gm && <SeatMedia p={gm} self={s.gm} phase={s.phase} inline />}
                 </section>
               </div>
               <div className="roleRoster">
