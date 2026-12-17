@@ -1,4 +1,4 @@
-/* Holographic foil cards: tilt, rainbow shine and glare follow the pointer (see holo.tsx). */
+/* Holographic foil cards: clean-room per-role finishes driven by pointer/gyro CSS vars (see holo.tsx). */
 .holoCard {
   --pointer-x: 50%;
   --pointer-y: 50%;
@@ -9,6 +9,7 @@
   --from-center: 0;
   --holo-opacity: 0.6;
   --foil-hue: 0deg;
+  --calm: radial-gradient(ellipse 68% 48% at 50% 37%, #0004 0%, #000d 72%, #000 100%);
   transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry));
   transition: transform 0.35s ease-out;
   will-change: transform;
@@ -18,91 +19,7 @@
   transition: transform 0.08s linear;
 }
 .holoShine,
-.holoGlare {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-}
-/* The foil is a grainy glitter, not a flat colour wash: a procedural noise mask lets the
-   artwork show through between the flecks, and a radial mask keeps the portrait centre calm. */
-.holoShine {
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 11 -5.9'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.85' intercept='.15'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  --etch: repeating-linear-gradient(115deg, #000 0 1px, #0003 1px 4px);
-  --calm: radial-gradient(ellipse 75% 55% at 50% 38%, #0007 0%, #000 100%);
-  z-index: 1;
-  mix-blend-mode: color-dodge;
-  opacity: calc(var(--holo-opacity) * 1.1);
-  background-image:
-    repeating-linear-gradient(
-      115deg,
-      #ff7a7a 0%,
-      #ffd77a 10%,
-      #86ffa4 20%,
-      #78dcff 30%,
-      #b07aff 40%,
-      #ff7ad9 50%,
-      #ff7a7a 60%
-    ),
-    radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y), #fffc 0%, #fff0 50%);
-  background-size: 260% 260%, 100% 100%;
-  background-position: var(--bgx) var(--bgy), center;
-  filter: hue-rotate(var(--foil-hue)) brightness(0.9) contrast(1.3) saturate(1.5);
-  -webkit-mask-image: var(--grain), var(--etch), var(--calm);
-  mask-image: var(--grain), var(--etch), var(--calm);
-  -webkit-mask-composite: source-in, source-in;
-  mask-composite: intersect, intersect;
-  mask-size: 90px 90px, auto, auto;
-}
-.holoGlare {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-}
-/* The foil is a grainy glitter, not a flat colour wash: a procedural noise mask lets the
-   artwork show through between the flecks, and a radial mask keeps the portrait centre calm. */
-.holoShine {
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 11 -5.9'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.85' intercept='.15'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  --etch: repeating-linear-gradient(115deg, #000 0 1px, #0003 1px 4px);
-  --calm: radial-gradient(ellipse 75% 55% at 50% 38%, #0007 0%, #000 100%);
-  z-index: 1;
-  mix-blend-mode: color-dodge;
-  opacity: calc(var(--holo-opacity) * 0.9);
-  background-image:
-    repeating-linear-gradient(
-      115deg,
-      #ff7a7a 0%,
-      #ffd77a 10%,
-      #86ffa4 20%,
-      #78dcff 30%,
-      #b07aff 40%,
-      #ff7ad9 50%,
-      #ff7a7a 60%
-    ),
-    radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y), #fffc 0%, #fff0 50%);
-  background-size: 260% 260%, 100% 100%;
-  background-position: var(--bgx) var(--bgy), center;
-  filter: hue-rotate(var(--foil-hue)) brightness(0.9) contrast(1.3) saturate(1.5);
-  -webkit-mask-image: var(--grain), var(--etch), var(--calm);
-  mask-image: var(--grain), var(--etch), var(--calm);
-  -webkit-mask-composite: source-in, source-in;
-  mask-composite: intersect, intersect;
-  mask-size: 90px 90px, auto, auto;
-}
-/* A faint smooth sweep underneath so the colour travel stays visible between the flecks. */
-.holoShine:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  opacity: 0.16;
-  background: inherit;
-  background-size: 260% 260%, 100% 100%;
-  background-position: var(--bgx) var(--bgy), center;
-  -webkit-mask-image: var(--calm);
-  mask-image: var(--calm);
-}
+.holoGlitter,
 .holoGlare {
   position: absolute;
   inset: 0;
@@ -117,60 +34,48 @@
     repeating-linear-gradient(
       115deg,
       #ff7a7a 0%,
-      #ffd77a 10%,
-      #86ffa4 20%,
-      #78dcff 30%,
-      #b07aff 40%,
-      #ff7ad9 50%,
-      #ff7a7a 60%
+      #ffd77a 12%,
+      #86ffa4 24%,
+      #78dcff 36%,
+      #b07aff 48%,
+      #ff7ad9 60%
     ),
-    repeating-linear-gradient(0deg, #0000 0 2px, #0006 2px 3px),
     radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y), #fff8 0%, #fff0 55%);
-  background-size: 260% 260%, 100% 100%, 100% 100%;
-  background-position: var(--bgx) var(--bgy), center, center;
-  filter: hue-rotate(var(--foil-hue)) brightness(0.72) contrast(1.35) saturate(1.25);
+  background-size: 260% 260%, 100% 100%;
+  background-position: var(--bgx) var(--bgy), center;
+  filter: hue-rotate(var(--foil-hue)) brightness(0.76) contrast(1.3) saturate(1.25);
+  -webkit-mask-image: var(--calm);
+  mask-image: var(--calm);
 }
-/* Rainbow-rare glitter over the whole card, artwork included: sparse bright flecks in two
-   sizes, coloured by a rainbow that travels with the tilt, drifting as the pointer moves. */
 .holoGlitter {
   --flecks-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='1' seed='21'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 16 -11.4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   --flecks-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='97' height='97'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='1' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 18 -13.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
   z-index: 2;
   mix-blend-mode: color-dodge;
-  opacity: calc(var(--holo-opacity) * 1.5);
+  opacity: calc(var(--holo-opacity) * 1.15);
   background-image: repeating-linear-gradient(
     115deg,
     #ff5e5e 0%,
-    #ffd24d 10%,
-    #5dff8c 20%,
-    #4fd0ff 30%,
-    #a45dff 40%,
-    #ff5ad0 50%,
-    #ff5e5e 60%
+    #ffd24d 12%,
+    #5dff8c 24%,
+    #4fd0ff 36%,
+    #a45dff 48%,
+    #ff5ad0 60%
   );
   background-size: 220% 220%;
   background-position: var(--bgx) var(--bgy);
-  filter: hue-rotate(var(--foil-hue)) saturate(1.6) brightness(1.15);
-  -webkit-mask-image: var(--flecks-a), var(--flecks-b);
-  mask-image: var(--flecks-a), var(--flecks-b);
-  mask-size: 140px 140px, 97px 97px;
-  mask-position: var(--pointer-x) var(--pointer-y), calc(100% - var(--pointer-x)) var(--pointer-y);
-}
-.deckBack .holoGlitter {
-  opacity: calc(var(--holo-opacity) * 0.5);
-}
-/* Lift the artwork a touch so the foil adds to it instead of greying it out. */
-.holoCard .portrait {
-  filter: saturate(1.12) contrast(1.04);
+  filter: hue-rotate(var(--foil-hue)) saturate(1.5) brightness(1.1);
+  -webkit-mask-image: var(--flecks-a), var(--flecks-b), var(--calm);
+  mask-image: var(--flecks-a), var(--flecks-b), var(--calm);
+  -webkit-mask-composite: source-in, source-in;
+  mask-composite: intersect, intersect;
+  mask-size: 140px 140px, 97px 97px, auto;
+  mask-position: var(--pointer-x) var(--pointer-y), calc(100% - var(--pointer-x)) var(--pointer-y), center;
 }
 .holoGlare {
   z-index: 3;
   mix-blend-mode: overlay;
-  opacity: calc(var(--holo-opacity) * (0.55 + var(--from-center) * 0.35));
+  opacity: calc(var(--holo-opacity) * (0.5 + var(--from-center) * 0.35));
   background: radial-gradient(
     farthest-corner circle at var(--pointer-x) var(--pointer-y),
     #fffe 0%,
@@ -178,37 +83,262 @@
     #fff0 62%
   );
 }
-/* Each role gets its own foil colour; the seer and the dawn card also get sparkles. */
-.tarot.wolf { --foil-hue: -35deg; }
-.tarot.seer { --foil-hue: 55deg; }
-.tarot.doctor { --foil-hue: 150deg; }
-.tarot.villager { --foil-hue: -90deg; }
+.holoCard .portrait {
+  filter: saturate(1.1) contrast(1.04);
+}
+
+/* Card backs: metallic gold specular glare only on the deep navy ground, no rainbow glitter. */
+.deckBack .holoShine,
+.deckBack .holoGlitter {
+  display: none;
+}
+.deckBack .holoGlare {
+  opacity: calc(var(--holo-opacity) * (0.52 + var(--from-center) * 0.35));
+  background: radial-gradient(
+    farthest-corner circle at var(--pointer-x) var(--pointer-y),
+    #ffebb8cc 0%,
+    #e5b85855 24%,
+    #e5b85800 60%
+  );
+}
+
+/* Seer — Cosmos / Galaxy Holo: violet-indigo aurora rings + starfield over sky, crystal ball kept clear. */
+.tarot.seer {
+  --foil-hue: 55deg;
+  --calm: radial-gradient(ellipse 60% 42% at 50% 41%, #0003 0%, #000b 68%, #000 100%);
+}
+.tarot.seer .holoShine {
+  opacity: calc(var(--holo-opacity) * 0.72);
+  background-image:
+    radial-gradient(circle at 22% 28%, #fffc 0 1px, #0000 2.2px),
+    radial-gradient(circle at 74% 58%, #e2d4ffbb 0 1px, #0000 2.2px),
+    radial-gradient(circle at 46% 18%, #9be7ffaa 0 0.8px, #0000 1.8px),
+    radial-gradient(ellipse 64% 48% at var(--pointer-x) var(--pointer-y), #cbb2ff88 0%, #6d4aff33 38%, #0000 72%),
+    repeating-linear-gradient(
+      118deg,
+      #4a359e 0%,
+      #8b5cf6 16%,
+      #54c6eb 32%,
+      #c084fc 48%,
+      #4a359e 64%
+    );
+  background-size: 28px 32px, 37px 27px, 44px 41px, 100% 100%, 240% 240%;
+  background-position: var(--bgx) var(--bgy), calc(100% - var(--bgx)) var(--bgy), 0 0, center, var(--bgx) var(--bgy);
+  filter: brightness(0.86) contrast(1.25) saturate(1.3);
+}
+.tarot.seer .holoGlitter {
+  opacity: calc(var(--holo-opacity) * 0.95);
+  background-image: repeating-linear-gradient(
+    118deg,
+    #a78bfa 0%,
+    #67e8f9 25%,
+    #e879f9 50%,
+    #a78bfa 75%
+  );
+  filter: saturate(1.35) brightness(1.1);
+}
+
+/* Wolf — V / Full-Art Diagonal Etch: sharp 115deg crimson-silver metallic slashes, no pastel glitter. */
+.tarot.wolf {
+  --calm: radial-gradient(ellipse 56% 42% at 50% 36%, #0003 0%, #000c 70%, #000 100%);
+}
+.tarot.wolf .holoShine {
+  opacity: calc(var(--holo-opacity) * 0.66);
+  background-image:
+    repeating-linear-gradient(115deg, #fff5 0 1px, #0000 1px 4px),
+    repeating-linear-gradient(
+      115deg,
+      #220408 0%,
+      #a81d31 8%,
+      #e6c6ca 13%,
+      #c7d0df 16%,
+      #7c1222 22%,
+      #220408 30%
+    ),
+    radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y), #ffd8dc88 0%, #c8233733 34%, #0000 62%);
+  background-size: 100% 100%, 240% 240%, 100% 100%;
+  background-position: center, var(--bgx) var(--bgy), center;
+  filter: contrast(1.35) brightness(0.9);
+}
+.tarot.wolf .holoGlitter {
+  display: none;
+}
+.tarot.wolf .holoGlare {
+  background: radial-gradient(
+    farthest-corner circle at var(--pointer-x) var(--pointer-y),
+    #ffe6e8c8 0%,
+    #f0808c38 24%,
+    #0000 60%
+  );
+}
+
+/* Doctor — Radiant Fine Hatch: emerald & pale-gold crosshatch glow around lower flask, upper face calm. */
+.tarot.doctor {
+  --foil-hue: 150deg;
+  --calm: radial-gradient(ellipse 52% 32% at 50% 30%, #0003 0%, #000b 68%, #000 100%);
+}
+.tarot.doctor .holoShine {
+  opacity: calc(var(--holo-opacity) * 0.74);
+  background-image:
+    repeating-linear-gradient(45deg, #fff4 0 1px, #0000 1px 6px),
+    repeating-linear-gradient(-45deg, #fff3 0 1px, #0000 1px 6px),
+    radial-gradient(circle at 50% 58%, #86efac77 0%, #fde68a44 36%, #0000 70%),
+    repeating-linear-gradient(
+      125deg,
+      #14533e 0%,
+      #34d399 18%,
+      #f3df9b 34%,
+      #2dd4bf 50%,
+      #14533e 68%
+    );
+  background-size: 100% 100%, 100% 100%, 100% 100%, 240% 240%;
+  background-position: center, center, center, var(--bgx) var(--bgy);
+  filter: brightness(0.86) contrast(1.25) saturate(1.2);
+}
+.tarot.doctor .holoGlitter {
+  opacity: calc(var(--holo-opacity) * 0.72);
+  background-image: repeating-linear-gradient(
+    125deg,
+    #4ade80 0%,
+    #fde68a 33%,
+    #2dd4bf 66%,
+    #4ade80 100%
+  );
+  filter: saturate(1.2) brightness(1.05);
+}
+
+/* Villager — Trainer Gallery Subtle Gold: soft warm amber-gold lantern sheen, half intensity, no glitter. */
+.tarot.villager {
+  --calm: radial-gradient(ellipse 68% 50% at 50% 38%, #0004 0%, #000c 72%, #000 100%);
+}
+.tarot.villager .holoShine {
+  opacity: calc(var(--holo-opacity) * 0.34);
+  background-image:
+    repeating-linear-gradient(90deg, #fff1 0 1px, #0000 1px 5px),
+    repeating-linear-gradient(
+      115deg,
+      #634314 0%,
+      #cfa04b 20%,
+      #ffe5a3 36%,
+      #b57e2d 52%,
+      #634314 70%
+    );
+  background-size: 100% 100%, 240% 240%;
+  background-position: center, var(--bgx) var(--bgy);
+  filter: brightness(0.9) contrast(1.15) saturate(1.1);
+}
+.tarot.villager .holoGlitter {
+  display: none;
+}
+.tarot.villager .holoGlare {
+  opacity: calc(var(--holo-opacity) * (0.42 + var(--from-center) * 0.25));
+  background: radial-gradient(
+    farthest-corner circle at var(--pointer-x) var(--pointer-y),
+    #fff2c6bb 0%,
+    #e5b85838 26%,
+    #0000 60%
+  );
+}
+
+/* Verdict cards — V-Star soft etch on regular outcomes; keep tally & names crisp underneath. */
+.verdictCard {
+  --calm: linear-gradient(180deg, #000b 0%, #0007 26%, #0002 44%, #0002 84%, #000a 100%);
+}
 .verdictCard.exile { --foil-hue: -35deg; }
 .verdictCard.tie { --foil-hue: -80deg; }
 .verdictCard.safe { --foil-hue: 120deg; }
-.tarot.seer .holoShine,
-.verdictCard.safe .holoShine {
+.verdictCard .holoShine {
+  opacity: calc(var(--holo-opacity) * 0.4);
   background-image:
-    radial-gradient(circle at 20% 30%, #fff 0 1px, #0000 2px),
-    radial-gradient(circle at 70% 60%, #fff 0 1px, #0000 2px),
-    repeating-linear-gradient(115deg, #ff7a7a 0%, #ffd77a 10%, #86ffa4 20%, #78dcff 30%, #b07aff 40%, #ff7ad9 50%, #ff7a7a 60%),
-    radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y), #fff8 0%, #fff0 55%);
-  background-size: 18px 22px, 27px 19px, 260% 260%, 100% 100%;
-  background-position: 0 0, 0 0, var(--bgx) var(--bgy), center;
-  -webkit-mask-image: var(--calm);
-  mask-image: var(--calm);
-  mask-size: auto;
+    repeating-linear-gradient(125deg, #fff3 0 1px, #0000 1px 5px),
+    repeating-linear-gradient(
+      115deg,
+      #ff7a7a 0%,
+      #ffd77a 14%,
+      #86ffa4 28%,
+      #78dcff 42%,
+      #b07aff 56%,
+      #ff7a7a 72%
+    );
+  background-size: 100% 100%, 240% 240%;
+  background-position: center, var(--bgx) var(--bgy);
+  filter: hue-rotate(var(--foil-hue)) brightness(0.76) contrast(1.22) saturate(1.15);
 }
-.deckBack .holoShine {
-  opacity: calc(var(--holo-opacity) * 0.24);
+.verdictCard .holoGlitter {
+  opacity: calc(var(--holo-opacity) * 0.42);
 }
-.tarotText {
-  position: relative;
-  z-index: 2;
+
+/* Victory verdicts — Secret Rare Gold (villagers) & VMax Crimson (wolves). */
+.verdictCard.victory.villagers {
+  --foil-hue: 0deg;
+  --calm: linear-gradient(180deg, #000e 0%, #0009 28%, #0003 46%, #0003 84%, #000d 100%);
 }
-.verdictBody {
-  z-index: 2;
+.verdictCard.victory.villagers .holoShine {
+  opacity: calc(var(--holo-opacity) * 0.68);
+  background-image:
+    repeating-linear-gradient(45deg, #fff4 0 1px, #0000 1px 5px),
+    repeating-linear-gradient(-45deg, #fff3 0 1px, #0000 1px 5px),
+    repeating-linear-gradient(
+      115deg,
+      #7c5412 0%,
+      #e5b858 18%,
+      #fff3bf 32%,
+      #f2c55c 48%,
+      #7c5412 66%
+    );
+  background-size: 100% 100%, 100% 100%, 240% 240%;
+  background-position: center, center, var(--bgx) var(--bgy);
+  filter: brightness(0.95) contrast(1.28) saturate(1.2);
 }
+.verdictCard.victory.villagers .holoGlitter {
+  opacity: calc(var(--holo-opacity) * 0.95);
+  background-image: repeating-linear-gradient(
+    115deg,
+    #fde047 0%,
+    #fff3bf 35%,
+    #f59e0b 70%,
+    #fde047 100%
+  );
+  filter: saturate(1.35) brightness(1.15);
+}
+
+.verdictCard.victory.wolves {
+  --foil-hue: 0deg;
+  --calm: linear-gradient(180deg, #000e 0%, #0009 28%, #0003 46%, #0003 84%, #000d 100%);
+}
+.verdictCard.victory.wolves .holoShine {
+  opacity: calc(var(--holo-opacity) * 0.72);
+  background-image:
+    repeating-linear-gradient(115deg, #fff4 0 1px, #0000 1px 4px),
+    repeating-linear-gradient(65deg, #fff2 0 1px, #0000 1px 7px),
+    repeating-linear-gradient(
+      115deg,
+      #2d050a 0%,
+      #c81e36 16%,
+      #ff9aa8 28%,
+      #dce3f0 34%,
+      #991427 48%,
+      #2d050a 64%
+    );
+  background-size: 100% 100%, 100% 100%, 240% 240%;
+  background-position: center, center, var(--bgx) var(--bgy);
+  filter: brightness(0.92) contrast(1.34) saturate(1.2);
+}
+.verdictCard.victory.wolves .holoGlitter {
+  opacity: calc(var(--holo-opacity) * 0.85);
+  background-image: repeating-linear-gradient(
+    115deg,
+    #ef4444 0%,
+    #fca5a5 33%,
+    #cbd5e1 66%,
+    #ef4444 100%
+  );
+  filter: saturate(1.3) brightness(1.08);
+}
+
+.tarotText { position: relative; z-index: 2; }
+.verdictBody { z-index: 2; }
+
 @media (prefers-reduced-motion: reduce) {
   .holoCard,
   .holoCard.holoLive {

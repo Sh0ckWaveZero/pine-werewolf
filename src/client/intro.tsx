@@ -218,7 +218,7 @@ export function Intro({
       <canvas ref={canvas} aria-hidden />
       <div className="story">
         <div className="chapter">✦　WEREWOLF　✦</div>
-        <h2>คืนหมอก ณ ลานสน</h2>
+        <h2>คืนหอนหลอนหมาป่า</h2>
         <div
           className="prophecy"
           aria-live="polite"

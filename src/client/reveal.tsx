@@ -142,7 +142,7 @@ export function Deal({
   }, [me.role, me.accepted, audio]);
   const title = !ready
     ? time < 2000
-      ? "สำรับแห่งลานสน"
+      ? "สำรับคืนหอน"
       : time < 5000
         ? "กำลังสับไพ่"
         : time < 7000

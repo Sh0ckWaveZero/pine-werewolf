@@ -249,7 +249,7 @@ export function VerdictReveal({
 
       <div className="verdictHead dealTitle">
         <small>✦　VERDICT · ROUND {verdict.round}　✦</small>
-        <h2 id={titleId}>{isDawn ? "ผลยามรุ่งเช้า" : "คำตัดสินแห่งลานสน"}</h2>
+        <h2 id={titleId}>{isDawn ? "ผลยามรุ่งเช้า" : "คำตัดสินของหมู่บ้าน"}</h2>
       </div>
 
       {flipped && winSide && <VictoryFx side={winSide} intense />}
@@ -269,7 +269,7 @@ export function VerdictReveal({
             {isDawn ? "แตะเพื่อพลิกดูผล" : "แตะเพื่อพลิกดูผลโหวต"}
           </button>
         ) : (
-          <div className={"tarot holoCard verdictCard " + meta.tone}>
+          <div className={"tarot holoCard verdictCard " + meta.tone + (winSide ? " victory " + winSide : "")}>
             <HoloLayers />
             <div className="aura" aria-hidden>
               {Array.from({ length: 14 }, (_, i) => (

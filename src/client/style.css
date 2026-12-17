@@ -168,8 +168,8 @@ main h1 {
 .subtitle {
   font-size: clamp(19px, 1.6vw, 30px);
   color: #e6ceaa;
-  letter-spacing: 0.19em;
-  padding-left: 0.19em;
+  letter-spacing: 0.04em;
+  padding-left: 0.04em;
 }
 .actions {
   width: clamp(290px, 24vw, 395px);
