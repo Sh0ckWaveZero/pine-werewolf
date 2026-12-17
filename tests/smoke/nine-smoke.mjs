@@ -414,8 +414,9 @@ try {
   const otherPages = [];
   for (const page of players) {
     await page.locator(".phaseGuide strong").waitFor({ timeout: 20_000 });
-    const title = await page.locator(".phaseGuide strong").innerText();
-    (title.startsWith("หมาป่า") ? wolfPages : otherPages).push(page);
+    // Night 1 is the introduction night, so every guide reads the same: tell wolves apart by their own seat.
+    const isWolf = (await page.locator(".self .seatRole.wolf").count()) > 0;
+    (isWolf ? wolfPages : otherPages).push(page);
   }
   assert.equal(wolfPages.length, 2, "two wolves expected");
   await Promise.all(

@@ -131,7 +131,7 @@ try {
     p.send("ack");
   }
   await openingDay();
-  assert.equal(gm.s.left, 60);
+  assert.equal(gm.s.left, 30);
   assert.equal(gm.s.round, 1);
   const wolves = players.filter((p) =>
     p.s.people.some((a) => a.id === p.s.id && a.role === "wolf"),
@@ -163,6 +163,18 @@ try {
     gm.send("next");
     await wait(() => [gm, ...players].every((p) => p.s.phase === phase));
   }
+  // Night 1 is an introduction night: nobody acts and nobody dies.
+  assert.equal(gm.s.quietNight, true);
+  for (const p of [gm, ...players]) assert.equal(p.s.targets.length, 0);
+  await advance("dawn");
+  assert.equal(gm.s.verdict.kind, "dawn_safe");
+  assert.equal(gm.s.people.filter((a) => a.dead).length, 0);
+  await advance("day");
+  await advance("vote");
+  await advance("night");
+  assert.equal(gm.s.quietNight, false);
+  assert.equal(gm.s.left, 60);
+  assert.ok(players.some((p) => p.s.targets.length), "night 2 has actions");
   let victim;
   for (let i = 0; i < 2; i++) {
     if (i === 0) {
@@ -233,7 +245,7 @@ try {
   await wait(() => gm.s.people.filter((a) => a.opened).length === 8);
   for (const p of players) p.send("ack");
   await openingDay();
-  assert.equal(gm.s.left, 60);
+  assert.equal(gm.s.left, 30);
   assert.equal(gm.s.round, 1);
   console.log(
     "PASS: GM + 8, room capacity, opening day then night 1, chat/media/actions/timeout, private night chat, pause, votes, end and reset",

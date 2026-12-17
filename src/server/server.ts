@@ -63,7 +63,7 @@ class Room {
   deal() {
     clearTimeout(this.introTimer);
     this.introUntil = 0;
-    this.game = new Game(this.players.map((a) => a.id), { openingDay: true });
+    this.game = new Game(this.players.map((a) => a.id), { openingDay: true, quietFirstNight: true });
     this.rev++;
     this.opened.clear();
     this.accepted.clear();
@@ -198,6 +198,7 @@ class Room {
             ? Math.max(0, this.dealUntil - Date.now())
             : undefined,
           round: g?.round,
+          quietNight: !!g?.quietNight,
           left: this.left,
           remainingMs: this.remainingMs(),
           introRemaining: this.introUntil
@@ -224,6 +225,7 @@ class Room {
                   g.lastVerdict.targetId
                     ? g.roles[g.lastVerdict.targetId]
                     : undefined,
+                noMajority: g.lastVerdict.noMajority,
                 tiedNames: g.lastVerdict.tiedIds?.map((id) =>
                   this.describe(id),
                 ),
@@ -294,7 +296,7 @@ class Room {
     this.left = {
       deal: 0,
       intro: 0,
-      night: 60,
+      night: this.game?.quietNight ? 30 : 60,
       dawn: 10,
       day: 180,
       vote: 30,
