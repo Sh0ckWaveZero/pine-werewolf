@@ -24,6 +24,91 @@
   border-radius: inherit;
   pointer-events: none;
 }
+/* The foil is a grainy glitter, not a flat colour wash: a procedural noise mask lets the
+   artwork show through between the flecks, and a radial mask keeps the portrait centre calm. */
+.holoShine {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 11 -5.9'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.85' intercept='.15'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --etch: repeating-linear-gradient(115deg, #000 0 1px, #0003 1px 4px);
+  --calm: radial-gradient(ellipse 75% 55% at 50% 38%, #0007 0%, #000 100%);
+  z-index: 1;
+  mix-blend-mode: color-dodge;
+  opacity: calc(var(--holo-opacity) * 1.1);
+  background-image:
+    repeating-linear-gradient(
+      115deg,
+      #ff7a7a 0%,
+      #ffd77a 10%,
+      #86ffa4 20%,
+      #78dcff 30%,
+      #b07aff 40%,
+      #ff7ad9 50%,
+      #ff7a7a 60%
+    ),
+    radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y), #fffc 0%, #fff0 50%);
+  background-size: 260% 260%, 100% 100%;
+  background-position: var(--bgx) var(--bgy), center;
+  filter: hue-rotate(var(--foil-hue)) brightness(0.9) contrast(1.3) saturate(1.5);
+  -webkit-mask-image: var(--grain), var(--etch), var(--calm);
+  mask-image: var(--grain), var(--etch), var(--calm);
+  -webkit-mask-composite: source-in, source-in;
+  mask-composite: intersect, intersect;
+  mask-size: 90px 90px, auto, auto;
+}
+.holoGlare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+/* The foil is a grainy glitter, not a flat colour wash: a procedural noise mask lets the
+   artwork show through between the flecks, and a radial mask keeps the portrait centre calm. */
+.holoShine {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 11 -5.9'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.85' intercept='.15'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --etch: repeating-linear-gradient(115deg, #000 0 1px, #0003 1px 4px);
+  --calm: radial-gradient(ellipse 75% 55% at 50% 38%, #0007 0%, #000 100%);
+  z-index: 1;
+  mix-blend-mode: color-dodge;
+  opacity: calc(var(--holo-opacity) * 0.9);
+  background-image:
+    repeating-linear-gradient(
+      115deg,
+      #ff7a7a 0%,
+      #ffd77a 10%,
+      #86ffa4 20%,
+      #78dcff 30%,
+      #b07aff 40%,
+      #ff7ad9 50%,
+      #ff7a7a 60%
+    ),
+    radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y), #fffc 0%, #fff0 50%);
+  background-size: 260% 260%, 100% 100%;
+  background-position: var(--bgx) var(--bgy), center;
+  filter: hue-rotate(var(--foil-hue)) brightness(0.9) contrast(1.3) saturate(1.5);
+  -webkit-mask-image: var(--grain), var(--etch), var(--calm);
+  mask-image: var(--grain), var(--etch), var(--calm);
+  -webkit-mask-composite: source-in, source-in;
+  mask-composite: intersect, intersect;
+  mask-size: 90px 90px, auto, auto;
+}
+/* A faint smooth sweep underneath so the colour travel stays visible between the flecks. */
+.holoShine:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0.16;
+  background: inherit;
+  background-size: 260% 260%, 100% 100%;
+  background-position: var(--bgx) var(--bgy), center;
+  -webkit-mask-image: var(--calm);
+  mask-image: var(--calm);
+}
+.holoGlare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
 .holoShine {
   z-index: 1;
   mix-blend-mode: color-dodge;
@@ -44,6 +129,43 @@
   background-size: 260% 260%, 100% 100%, 100% 100%;
   background-position: var(--bgx) var(--bgy), center, center;
   filter: hue-rotate(var(--foil-hue)) brightness(0.72) contrast(1.35) saturate(1.25);
+}
+/* Rainbow-rare glitter over the whole card, artwork included: sparse bright flecks in two
+   sizes, coloured by a rainbow that travels with the tilt, drifting as the pointer moves. */
+.holoGlitter {
+  --flecks-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='1' seed='21'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 16 -11.4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --flecks-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='97' height='97'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='1' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 18 -13.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  mix-blend-mode: color-dodge;
+  opacity: calc(var(--holo-opacity) * 1.5);
+  background-image: repeating-linear-gradient(
+    115deg,
+    #ff5e5e 0%,
+    #ffd24d 10%,
+    #5dff8c 20%,
+    #4fd0ff 30%,
+    #a45dff 40%,
+    #ff5ad0 50%,
+    #ff5e5e 60%
+  );
+  background-size: 220% 220%;
+  background-position: var(--bgx) var(--bgy);
+  filter: hue-rotate(var(--foil-hue)) saturate(1.6) brightness(1.15);
+  -webkit-mask-image: var(--flecks-a), var(--flecks-b);
+  mask-image: var(--flecks-a), var(--flecks-b);
+  mask-size: 140px 140px, 97px 97px;
+  mask-position: var(--pointer-x) var(--pointer-y), calc(100% - var(--pointer-x)) var(--pointer-y);
+}
+.deckBack .holoGlitter {
+  opacity: calc(var(--holo-opacity) * 0.5);
+}
+/* Lift the artwork a touch so the foil adds to it instead of greying it out. */
+.holoCard .portrait {
+  filter: saturate(1.12) contrast(1.04);
 }
 .holoGlare {
   z-index: 3;
@@ -73,6 +195,9 @@
     radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y), #fff8 0%, #fff0 55%);
   background-size: 18px 22px, 27px 19px, 260% 260%, 100% 100%;
   background-position: 0 0, 0 0, var(--bgx) var(--bgy), center;
+  -webkit-mask-image: var(--calm);
+  mask-image: var(--calm);
+  mask-size: auto;
 }
 .deckBack .holoShine {
   opacity: calc(var(--holo-opacity) * 0.24);

@@ -206,6 +206,18 @@ section.deal {
 .dealFoot button {
   min-width: 180px;
 }
+/* A tilted card swells toward the viewer; keep the buttons clear of it and on top. */
+.cardReview {
+  gap: 26px;
+}
+.dealFoot {
+  margin-top: 14px;
+}
+.dealFoot,
+.cardReview > button {
+  position: relative;
+  z-index: 5;
+}
 .dealFoot small {
   color: #d7c9af;
 }
