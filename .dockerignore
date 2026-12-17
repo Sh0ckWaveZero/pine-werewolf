@@ -1,0 +1,9 @@
+node_modules
+dist
+.git
+.zcode
+.env*
+docs
+tests
+*.md
+.DS_Store

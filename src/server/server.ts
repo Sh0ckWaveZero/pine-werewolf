@@ -18,7 +18,7 @@ type Player = {
 };
 const rooms = new Map<string, Room>();
 const rates = new WeakMap<Socket, { start: number; count: number }>();
-const publicOrigin = process.env.PUBLIC_ORIGIN;
+const publicOrigin = process.env.PUBLIC_ORIGIN || undefined;
 if (
   publicOrigin &&
   (!publicOrigin.startsWith("https://") ||

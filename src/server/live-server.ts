@@ -17,7 +17,9 @@ if (
   throw Error(
     "Configure LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET first",
   );
-const service = new RoomServiceClient(url.replace(/^ws/, "http"), key, secret, {
+// Browsers get LIVEKIT_URL; the server may reach the SFU through another address (Docker network).
+const apiUrl = process.env.LIVEKIT_INTERNAL_URL ?? url;
+const service = new RoomServiceClient(apiUrl.replace(/^ws/, "http"), key, secret, {
   requestTimeout: 6,
 });
 const sources = [TrackSource.CAMERA, TrackSource.MICROPHONE];
