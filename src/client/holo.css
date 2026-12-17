@@ -1,0 +1,93 @@
+/* Holographic foil cards: tilt, rainbow shine and glare follow the pointer (see holo.tsx). */
+.holoCard {
+  --pointer-x: 50%;
+  --pointer-y: 50%;
+  --bgx: 50%;
+  --bgy: 50%;
+  --rx: 0deg;
+  --ry: 0deg;
+  --from-center: 0;
+  --holo-opacity: 0.6;
+  --foil-hue: 0deg;
+  transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform 0.35s ease-out;
+  will-change: transform;
+  touch-action: none;
+}
+.holoCard.holoLive {
+  transition: transform 0.08s linear;
+}
+.holoShine,
+.holoGlare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.holoShine {
+  z-index: 1;
+  mix-blend-mode: color-dodge;
+  opacity: calc(var(--holo-opacity) * 0.62);
+  background-image:
+    repeating-linear-gradient(
+      115deg,
+      #ff7a7a 0%,
+      #ffd77a 10%,
+      #86ffa4 20%,
+      #78dcff 30%,
+      #b07aff 40%,
+      #ff7ad9 50%,
+      #ff7a7a 60%
+    ),
+    repeating-linear-gradient(0deg, #0000 0 2px, #0006 2px 3px),
+    radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y), #fff8 0%, #fff0 55%);
+  background-size: 260% 260%, 100% 100%, 100% 100%;
+  background-position: var(--bgx) var(--bgy), center, center;
+  filter: hue-rotate(var(--foil-hue)) brightness(0.72) contrast(1.35) saturate(1.25);
+}
+.holoGlare {
+  z-index: 3;
+  mix-blend-mode: overlay;
+  opacity: calc(var(--holo-opacity) * (0.55 + var(--from-center) * 0.35));
+  background: radial-gradient(
+    farthest-corner circle at var(--pointer-x) var(--pointer-y),
+    #fffe 0%,
+    #fff4 24%,
+    #fff0 62%
+  );
+}
+/* Each role gets its own foil colour; the seer and the dawn card also get sparkles. */
+.tarot.wolf { --foil-hue: -35deg; }
+.tarot.seer { --foil-hue: 55deg; }
+.tarot.doctor { --foil-hue: 150deg; }
+.tarot.villager { --foil-hue: -90deg; }
+.verdictCard.exile { --foil-hue: -35deg; }
+.verdictCard.tie { --foil-hue: -80deg; }
+.verdictCard.safe { --foil-hue: 120deg; }
+.tarot.seer .holoShine,
+.verdictCard.safe .holoShine {
+  background-image:
+    radial-gradient(circle at 20% 30%, #fff 0 1px, #0000 2px),
+    radial-gradient(circle at 70% 60%, #fff 0 1px, #0000 2px),
+    repeating-linear-gradient(115deg, #ff7a7a 0%, #ffd77a 10%, #86ffa4 20%, #78dcff 30%, #b07aff 40%, #ff7ad9 50%, #ff7a7a 60%),
+    radial-gradient(farthest-corner circle at var(--pointer-x) var(--pointer-y), #fff8 0%, #fff0 55%);
+  background-size: 18px 22px, 27px 19px, 260% 260%, 100% 100%;
+  background-position: 0 0, 0 0, var(--bgx) var(--bgy), center;
+}
+.deckBack .holoShine {
+  opacity: calc(var(--holo-opacity) * 0.24);
+}
+.tarotText {
+  position: relative;
+  z-index: 2;
+}
+.verdictBody {
+  z-index: 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .holoCard,
+  .holoCard.holoLive {
+    transform: none;
+    transition: none;
+  }
+}

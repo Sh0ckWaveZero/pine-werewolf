@@ -52,9 +52,9 @@ try {
       await p.evaluate(() => (window.sounds = []));
       await click(p, "แตะเพื่อพลิกการ์ด");
       await p.locator(".tarot").waitFor();
-      const role = (await p.locator(".tarot").getAttribute("class")).split(
-        " ",
-      )[1];
+      const role = (await p.locator(".tarot").getAttribute("class"))
+        .split(" ")
+        .find((c) => !["tarot", "holoCard", "holoLive"].includes(c));
       await p.waitForTimeout(850);
       assert.ok(await p.evaluate(() => window.sounds.length >= 3));
       await p

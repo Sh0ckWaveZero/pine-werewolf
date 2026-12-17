@@ -9,6 +9,7 @@ import {
 import type { VictorySide } from "./victory";
 import { ClawMarks } from "./claw-marks";
 import "./verdict.css";
+import { HoloLayers } from "./holo";
 
 export type ClientVerdict = {
   seq: number;
@@ -247,7 +248,7 @@ export function VerdictReveal({
         {!flipped ? (
           <button
             type="button"
-            className="deckBack full verdictBack"
+            className="deckBack full verdictBack holoCard"
             data-autofocus=""
             aria-label={isDawn ? "แตะเพื่อพลิกดูผล" : "แตะเพื่อพลิกดูผลโหวต"}
             onClick={() => {
@@ -255,17 +256,12 @@ export function VerdictReveal({
               setFlipped(true);
             }}
           >
+            <HoloLayers />
             {isDawn ? "แตะเพื่อพลิกดูผล" : "แตะเพื่อพลิกดูผลโหวต"}
           </button>
         ) : (
-          <div
-            className={
-              "tarot verdictCard " +
-              meta.tone +
-              " frame-" +
-              (isDawnKill ? "wolf" : verdict.kind === "vote_exile" ? "exile" : meta.tone)
-            }
-          >
+          <div className={"tarot holoCard verdictCard " + meta.tone}>
+            <HoloLayers />
             <div className="aura" aria-hidden>
               {Array.from({ length: 14 }, (_, i) => (
                 <i

@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from "react";
 import "./reveal.css";
+import { HoloLayers } from "./holo";
 import {
   playDealCue,
   playRoleReveal,
@@ -29,7 +30,8 @@ const details: Record<string, string[]> = {
 export function RoleCard({ role }: { role: string }) {
   const [en, th, text] = details[role];
   return (
-    <div className={"tarot " + role}>
+    <div className={"tarot holoCard " + role}>
+      <HoloLayers />
       <div className="portrait" />
       <div className="aura" aria-hidden>
         {Array.from({ length: 16 }, (_, i) => (
@@ -186,7 +188,7 @@ export function Deal({
           {!me.role || me.accepted ? (
             <button
               type="button"
-              className="deckBack full"
+              className="deckBack full holoCard"
               aria-label={me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
               disabled={me.accepted}
               onClick={() => {
@@ -194,6 +196,7 @@ export function Deal({
                 act("flip");
               }}
             >
+              <HoloLayers />
               {me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
             </button>
           ) : (
