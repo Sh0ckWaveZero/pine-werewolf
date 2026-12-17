@@ -355,4 +355,253 @@ describe('Game', () => {
     expect(game.winner).toBe('villagers');
     expect(game.forfeit(villager)).toBe(false);
   });
+
+  it('keeps a per-round history for the GM', () => {
+    const game = new Game(IDS);
+    const wolves = playersWithRole(game, 'wolf');
+    const doctor = playersWithRole(game, 'doctor')[0];
+    const seer = playersWithRole(game, 'seer')[0];
+    const victim = playersWithRole(game, 'villager')[0];
+
+    expect(game.history).toEqual([{ round: 1 }]);
+
+    const inspected = IDS.find((id) => id !== seer && id !== victim)!;
+    const protectee = IDS.find((id) => id !== doctor && id !== victim)!;
+    for (const wolf of wolves) game.choose(wolf, victim);
+    game.choose(doctor, protectee);
+    game.choose(seer, inspected);
+    game.next();
+    expect(game.history[0].night).toStrictEqual({
+      wolves: wolves.map((id) => ({ id, target: victim })),
+      doctor: { id: doctor, target: protectee },
+      seer: { id: seer, target: inspected, wolf: game.roles[inspected] === 'wolf' },
+      killed: victim,
+    });
+
+    game.next(); // dawn -> day
+    game.next(); // day -> vote
+    const voters = IDS.filter((id) => !game.dead.includes(id) && id !== wolves[0] && id !== doctor && id !== seer);
+    voters.forEach((id) => game.choose(id, wolves[0]));
+    game.choose(doctor, 'abstain');
+    game.next();
+    expect(game.history[0].vote).toStrictEqual({
+      votes: voters.map((id) => ({ id, target: wolves[0] })),
+      abstained: [doctor],
+      skipped: IDS.filter((id) => id === seer || id === wolves[0]),
+      exiled: wolves[0],
+    });
+    expect(game.phase).toBe('night');
+    expect(game.round).toBe(2);
+    expect(game.history).toHaveLength(1);
+
+    const villager2 = playersWithRole(game, 'villager').find((id) => id !== victim)!;
+    game.forfeit(villager2);
+    expect(game.history[1]).toStrictEqual({ round: 2, left: [villager2] });
+
+    const wolf = wolves[1];
+    const target = IDS.find((id) => !game.dead.includes(id) && id !== doctor && id !== seer && game.roles[id] !== 'wolf')!;
+    game.choose(wolf, target);
+    game.choose(seer, doctor);
+    game.next();
+    expect(game.history[1].night).toStrictEqual({
+      wolves: [{ id: wolf, target }],
+      doctor: { id: doctor },
+      seer: { id: seer, target: doctor, wolf: false },
+      killed: target,
+    });
+  });
+
+  it('records tied wolf votes and a tied vote in the history', () => {
+    const game = new Game(IDS);
+    const wolves = playersWithRole(game, 'wolf');
+    const doctor = playersWithRole(game, 'doctor')[0];
+    const seer = playersWithRole(game, 'seer')[0];
+
+    const targets = game.targets(wolves[0]);
+    game.choose(wolves[0], targets[0]);
+    game.choose(wolves[1], targets[1]);
+    game.next();
+    expect(game.history[0].night).toStrictEqual({
+      wolves: [
+        { id: wolves[0], target: targets[0] },
+        { id: wolves[1], target: targets[1] },
+      ],
+      doctor: { id: doctor },
+      seer: { id: seer },
+      tie: [targets[0], targets[1]],
+    });
+
+    advanceToVote(game);
+    const [first, second] = IDS;
+    const voters = IDS.filter((id) => id !== first && id !== second);
+    voters.forEach((id, index) => game.choose(id, index < 3 ? first : second));
+    game.next();
+    expect(game.history[0].vote).toStrictEqual({
+      votes: voters.map((id, index) => ({ id, target: index < 3 ? first : second })),
+      abstained: [],
+      skipped: IDS.filter((id) => id === first || id === second),
+      tied: [first, second],
+    });
+  });
+
+  it('keeps the opening vote in its own history record', () => {
+    const game = new Game(IDS, { openingDay: true });
+    const wolves = playersWithRole(game, 'wolf');
+    const doctor = playersWithRole(game, 'doctor')[0];
+    const seer = playersWithRole(game, 'seer')[0];
+
+    expect(game.history).toStrictEqual([{ round: 1, opening: true }]);
+
+    game.next(); // day -> vote
+    everyoneVotesFor(game, wolves[0]);
+    game.next();
+    expect(game.phase).toBe('night');
+    expect(game.round).toBe(1);
+    expect(game.history).toStrictEqual([
+      {
+        round: 1,
+        opening: true,
+        vote: {
+          votes: IDS.filter((id) => id !== wolves[0]).map((id) => ({ id, target: wolves[0] })),
+          abstained: [],
+          skipped: [wolves[0]],
+          exiled: wolves[0],
+        },
+      },
+    ]);
+
+    const victim = playersWithRole(game, 'villager')[0];
+    game.choose(wolves[1], victim);
+    game.next();
+    expect(game.history).toStrictEqual([
+      {
+        round: 1,
+        opening: true,
+        vote: {
+          votes: IDS.filter((id) => id !== wolves[0]).map((id) => ({ id, target: wolves[0] })),
+          abstained: [],
+          skipped: [wolves[0]],
+          exiled: wolves[0],
+        },
+      },
+      {
+        round: 1,
+        night: {
+          wolves: [{ id: wolves[1], target: victim }],
+          doctor: { id: doctor },
+          seer: { id: seer },
+          killed: victim,
+        },
+      },
+    ]);
+  });
+
+  it('records the introduction night and a vote without a majority', () => {
+    const game = new Game(IDS, { openingDay: true, quietFirstNight: true });
+    expect(game.quietNight).toBe(false);
+
+    game.next(); // day -> vote
+    for (const id of IDS) game.choose(id, 'abstain');
+    game.next();
+    expect(game.phase).toBe('night');
+    expect(game.quietNight).toBe(true);
+    expect(game.targets(IDS[0])).toEqual([]);
+    game.next();
+    expect(game.history[1]).toStrictEqual({ round: 1, night: { wolves: [], quiet: true } });
+    expect(game.dead).toEqual([]);
+
+    game.next(); // dawn -> day
+    game.next(); // day -> vote
+    // Four ballots and only two for the leader: not more than half, so nobody is exiled.
+    const [a, b, c, d, e, f, g, h] = IDS;
+    game.choose(d, a);
+    game.choose(e, a);
+    game.choose(f, b);
+    game.choose(g, c);
+    [a, b, c, h].forEach((id) => game.choose(id, 'abstain'));
+    game.next();
+    expect(game.history[1].vote).toStrictEqual({
+      votes: [
+        { id: d, target: a },
+        { id: e, target: a },
+        { id: f, target: b },
+        { id: g, target: c },
+      ],
+      abstained: [a, b, c, h],
+      skipped: [],
+      noMajority: true,
+    });
+    expect(game.phase).toBe('night');
+    expect(game.round).toBe(2);
+    expect(game.quietNight).toBe(false);
+  });
+
+  it('keeps a choice whose target left mid-phase and skips a dead role', () => {
+    const game = new Game(IDS);
+    const wolves = playersWithRole(game, 'wolf');
+    const doctor = playersWithRole(game, 'doctor')[0];
+    const seer = playersWithRole(game, 'seer')[0];
+    const villagers = playersWithRole(game, 'villager');
+    const [victim, leaver, gone, last] = villagers;
+    expect(game.targets(victim)).toEqual([]);
+
+    // The doctor saves the wolves' target, one wolf sits out, and the seer's target leaves.
+    game.choose(wolves[0], victim);
+    game.choose(doctor, victim);
+    game.choose(seer, leaver);
+    game.forfeit(leaver);
+    game.next();
+    expect(game.history[0]).toStrictEqual({
+      round: 1,
+      night: {
+        wolves: [{ id: wolves[0], target: victim }, { id: wolves[1] }],
+        doctor: { id: doctor, target: victim },
+        seer: { id: seer, target: leaver },
+        saved: true,
+      },
+      left: [leaver],
+    });
+    expect(game.info(seer)).toBe('');
+
+    // A ballot for a player who leaves before the count is still shown.
+    game.next(); // dawn -> day
+    game.next(); // day -> vote
+    game.choose(victim, gone);
+    game.choose(doctor, 'abstain');
+    game.forfeit(gone);
+    game.next();
+    expect(game.history[0].vote).toStrictEqual({
+      votes: [{ id: victim, target: gone }],
+      abstained: [doctor],
+      skipped: IDS.filter((id) => !game.dead.includes(id) && id !== doctor && id !== victim),
+    });
+
+    // A dead seer leaves no entry the following night.
+    game.forfeit(seer);
+    expect(game.history[1].left).toEqual([seer]);
+    wolves.forEach((id) => game.choose(id, victim));
+    game.choose(doctor, last);
+    game.next();
+    expect(game.history[1].night).toStrictEqual({
+      wolves: wolves.map((id) => ({ id, target: victim })),
+      doctor: { id: doctor, target: last },
+      killed: victim,
+    });
+  });
+
+  it('files a forfeit under the opening vote or under the round that follows', () => {
+    const early = new Game(IDS, { openingDay: true });
+    early.forfeit(IDS[0]);
+    expect(early.history).toStrictEqual([{ round: 1, opening: true, left: [IDS[0]] }]);
+
+    const late = new Game(IDS, { openingDay: true, quietFirstNight: true });
+    late.next(); // day -> vote
+    for (const id of IDS) late.choose(id, 'abstain');
+    late.next(); // -> night 1
+    late.forfeit(IDS[0]);
+    expect(late.history).toStrictEqual([
+      { round: 1, opening: true, vote: { votes: [], abstained: IDS, skipped: [] } },
+      { round: 1, left: [IDS[0]] },
+    ]);
+  });
 });

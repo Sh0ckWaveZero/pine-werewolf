@@ -21,6 +21,63 @@ export type Verdict = {
   winner?: string;
 };
 
+export type NightRecord = {
+  /** Every wolf alive that night; a missing target means they did not choose. */
+  wolves: { id: string; target?: string }[];
+  doctor?: { id: string; target?: string };
+  seer?: { id: string; target?: string; wolf?: boolean };
+  killed?: string;
+  /** The doctor protected the wolves' target. */
+  saved?: boolean;
+  /** The wolves split their votes, so nobody was bitten. */
+  tie?: string[];
+  /** Night 1 under the introduction rule: wolves meet, nobody acts. */
+  quiet?: boolean;
+};
+export type VoteRecord = {
+  votes: { id: string; target: string }[];
+  abstained: string[];
+  /** Alive players who cast nothing before the deadline. */
+  skipped: string[];
+  exiled?: string;
+  tied?: string[];
+  /** The top choice got half the ballots or fewer, so nobody was exiled. */
+  noMajority?: boolean;
+};
+export type RoundRecord = {
+  round: number;
+  /** The vote played on day one, before night 1. */
+  opening?: boolean;
+  night?: NightRecord;
+  vote?: VoteRecord;
+  /** Players who quit during this round. */
+  left?: string[];
+};
+
+/** One round of `Game.history` as the GM receives it: player ids resolved to names. */
+export type GmRound = {
+  round: number;
+  opening?: boolean;
+  night?: {
+    wolves: { name: string; target?: string }[];
+    doctor?: { name: string; target?: string };
+    seer?: { name: string; target?: string; wolf?: boolean };
+    killed?: { name: string; role: string };
+    saved?: boolean;
+    tie?: string[];
+    quiet?: boolean;
+  };
+  vote?: {
+    votes: { name: string; target: string }[];
+    abstained: string[];
+    skipped: string[];
+    exiled?: { name: string; role: string };
+    tied?: string[];
+    noMajority?: boolean;
+  };
+  left?: string[];
+};
+
 const ABSTAIN = 'abstain';
 
 /** Server-authoritative rules for the fixed eight-player prototype. */
@@ -35,6 +92,7 @@ export class Game {
   news = 'เกมเริ่มแล้ว กลางคืนมาเยือน';
   winner = '';
   lastVerdict?: Verdict;
+  history: RoundRecord[] = [];
 
   private readonly playerIds: string[];
   private readonly seerInfo: Record<string, string> = {};
@@ -68,6 +126,7 @@ export class Game {
       this.phase = 'day';
       this.news = 'เกมเริ่มแล้ว ช่วงกลางวันแรกเริ่มขึ้น';
     }
+    this.history = this.openingDay ? [{ round: 1, opening: true }] : [{ round: 1 }];
   }
 
   /** True during the first night when the introduction rule is on. */
@@ -145,6 +204,9 @@ export class Game {
     this.dead.push(id);
     this.fate[id] = 'left';
     delete this.choices[id];
+    const record = this.currentRound();
+    if (!record.left) record.left = [];
+    record.left.push(id);
     this.news = `${id} ออกจากเกม`;
     this.checkWinner();
     return true;
@@ -154,6 +216,17 @@ export class Game {
   info(id: string): string {
     if (this.roles[id] !== 'seer') return '';
     return this.seerInfo[id] ?? '';
+  }
+
+  /** The history record for the current moment, created on demand. */
+  private currentRound(): RoundRecord {
+    // The opening record exists from the constructor until the opening vote ends.
+    if (this.openingDay) return this.history[0];
+    const last = this.history[this.history.length - 1];
+    if (!last.opening && last.round === this.round) return last;
+    const record: RoundRecord = { round: this.round };
+    this.history.push(record);
+    return record;
   }
 
   private resolveNight(): void {
@@ -188,6 +261,51 @@ export class Game {
       round: this.round,
       targetId: killed ? killTarget : undefined,
     };
+
+    let nightRecord: NightRecord;
+    if (this.quietNight) {
+      nightRecord = { wolves: [], quiet: true };
+    } else {
+      nightRecord = {
+        wolves: alive
+          .filter((id) => this.roles[id] === 'wolf')
+          .map((id) => {
+            const target = this.choices[id];
+            return target === undefined ? { id } : { id, target };
+          }),
+      };
+      if (doctorId) {
+        const target = this.choices[doctorId];
+        nightRecord.doctor = target === undefined ? { id: doctorId } : { id: doctorId, target };
+      }
+      if (seerId) {
+        // A target who left mid-night gives the seer no answer, so none is recorded.
+        nightRecord.seer = inspectedTarget === undefined
+          ? { id: seerId }
+          : alive.includes(inspectedTarget)
+            ? { id: seerId, target: inspectedTarget, wolf: this.roles[inspectedTarget] === 'wolf' }
+            : { id: seerId, target: inspectedTarget };
+      }
+      if (killed && killTarget) nightRecord.killed = killTarget;
+      if (killTarget && killTarget === protectedTarget) nightRecord.saved = true;
+      const tieTargets: string[] = [];
+      if (!killTarget && wolfVotes.length > 0) {
+        const tally = new Map<string, number>();
+        for (const target of wolfVotes) tally.set(target, (tally.get(target) ?? 0) + 1);
+        let highScore = 0;
+        for (const [target, score] of tally) {
+          if (score > highScore) {
+            highScore = score;
+            tieTargets.length = 0;
+            tieTargets.push(target);
+          } else if (score === highScore) {
+            tieTargets.push(target);
+          }
+        }
+      }
+      if (tieTargets.length >= 2) nightRecord.tie = tieTargets;
+    }
+    this.currentRound().night = nightRecord;
     this.choices = {};
   }
 
@@ -248,6 +366,20 @@ export class Game {
         abstainCount,
       };
     }
+
+    const voteRecord: VoteRecord = {
+      // Keep a ballot even when its target left mid-vote; the tally above ignores it.
+      votes: alive.flatMap((id) => {
+        const target = this.choices[id];
+        return target !== undefined && target !== ABSTAIN ? [{ id, target }] : [];
+      }),
+      abstained: alive.filter((id) => this.choices[id] === ABSTAIN),
+      skipped: alive.filter((id) => this.choices[id] === undefined),
+    };
+    if (majority) voteRecord.exiled = leaders[0];
+    else if (leaders.length > 1) voteRecord.tied = [...leaders];
+    else if (leaders.length === 1) voteRecord.noMajority = true;
+    this.currentRound().vote = voteRecord;
     this.choices = {};
 
     if (this.checkWinner()) {

@@ -1,5 +1,5 @@
 import { Conference } from "./live-server";
-import { Game } from "../shared/game";
+import { Game, type GmRound } from "../shared/game";
 import type { ServerWebSocket } from "bun";
 type Socket = ServerWebSocket<{ external?: boolean; room?: Room; p?: Player }>;
 type Player = {
@@ -169,6 +169,41 @@ class Room {
       text,
     );
   }
+  /** `Game.history` with player ids resolved to names, for the GM. */
+  gmHistory(g: Game): GmRound[] {
+    const name = (id: string) =>
+      this.players.find((a) => a.id === id)?.name ?? "ไม่ทราบชื่อ";
+    const pick = (who: { id: string; target?: string }) => ({
+      name: name(who.id),
+      target: who.target ? name(who.target) : undefined,
+    });
+    const fallen = (id: string) => ({ name: name(id), role: g.roles[id] });
+    return g.history.map((round) => ({
+      round: round.round,
+      opening: round.opening,
+      night: round.night && {
+        wolves: round.night.wolves.map(pick),
+        doctor: round.night.doctor && pick(round.night.doctor),
+        seer: round.night.seer && { ...pick(round.night.seer), wolf: round.night.seer.wolf },
+        killed: round.night.killed ? fallen(round.night.killed) : undefined,
+        saved: round.night.saved,
+        tie: round.night.tie?.map(name),
+        quiet: round.night.quiet,
+      },
+      vote: round.vote && {
+        votes: round.vote.votes.map((ballot) => ({
+          name: name(ballot.id),
+          target: name(ballot.target),
+        })),
+        abstained: round.vote.abstained.map(name),
+        skipped: round.vote.skipped.map(name),
+        exiled: round.vote.exiled ? fallen(round.vote.exiled) : undefined,
+        tied: round.vote.tied?.map(name),
+        noMajority: round.vote.noMajority,
+      },
+      left: round.left?.map(name),
+    }));
+  }
   broadcast() {
     const g = this.game;
     for (const p of this.all) {
@@ -238,6 +273,8 @@ class Room {
               }
             : undefined,
           info: g && !gm ? this.describe(g.info(p.id)) : "",
+          // The per-round log holds every answer and ballot, so it goes to the GM alone.
+          history: gm && g ? this.gmHistory(g) : undefined,
           targets,
           canChat:
             !this.dealUntil &&
