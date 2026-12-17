@@ -64,18 +64,18 @@ function nightLines(night: GmNight): string[] {
 }
 
 function dawnLine(night: GmNight): ReactNode {
-  if (night.quiet) return "ไม่มีผู้เสียชีวิต";
+  if (night.quiet) return "ไม่มีใครตาย";
   if (night.killed)
     return (
       <>
-        {night.killed.name} เสียชีวิต · {roleSpan(night.killed.role)}
+        {night.killed.name} ตาย · {roleSpan(night.killed.role)}
       </>
     );
-  if (night.saved) return "ไม่มีผู้เสียชีวิต · หมอป้องกันทัน";
-  if (night.tie?.length) return "ไม่มีผู้เสียชีวิต · หมาป่าเสมอกัน";
+  if (night.saved) return "ไม่มีใครตาย · หมอป้องกันทัน";
+  if (night.tie?.length) return "ไม่มีใครตาย · หมาป่าเสมอกัน";
   // The wolves picked someone who then left, so they did choose although nobody died.
-  if (night.wolves.some((wolf) => wolf.target)) return "ไม่มีผู้เสียชีวิต";
-  return "ไม่มีผู้เสียชีวิต · หมาป่าไม่ได้เลือก";
+  if (night.wolves.some((wolf) => wolf.target)) return "ไม่มีใครตาย";
+  return "ไม่มีใครตาย · หมาป่าไม่ได้เลือก";
 }
 
 function voteLines(vote: GmVote): string[] {
@@ -83,7 +83,7 @@ function voteLines(vote: GmVote): string[] {
   for (const [target, names] of groupByTarget(vote.votes))
     lines.push(`→ ${target}: ${names.join(", ")}`);
   if (vote.abstained.length)
-    lines.push(`งดออกเสียง: ${vote.abstained.join(", ")}`);
+    lines.push(`ข้ามโหวต: ${vote.abstained.join(", ")}`);
   if (vote.skipped.length)
     lines.push(`ไม่ได้โหวต: ${vote.skipped.join(", ")}`);
   return lines;
@@ -93,13 +93,13 @@ function voteOutcomeLine(vote: GmVote): ReactNode {
   if (vote.exiled)
     return (
       <>
-        {vote.exiled.name} ถูกคัดออก · {roleSpan(vote.exiled.role)}
+        {vote.exiled.name} ถูกขับออก · {roleSpan(vote.exiled.role)}
       </>
     );
   if (vote.tied?.length)
-    return `เสมอ: ${vote.tied.join(", ")} — ไม่มีใครถูกคัดออก`;
-  if (vote.noMajority) return "ไม่มีใครได้คะแนนเกินครึ่ง — ไม่มีใครถูกคัดออก";
-  return "ไม่มีคะแนน — ไม่มีใครถูกคัดออก";
+    return `เสมอ: ${vote.tied.join(", ")} — ไม่มีใครถูกขับออก`;
+  if (vote.noMajority) return "เสียงไม่ถึงครึ่ง — ไม่มีใครถูกขับออก";
+  return "ไม่มีคะแนน — ไม่มีใครถูกขับออก";
 }
 
 function summary(round: GmRound): string {
@@ -111,12 +111,12 @@ function summary(round: GmRound): string {
   if (round.vote)
     parts.push(
       round.vote.exiled
-        ? round.vote.exiled.name + " ถูกคัดออก"
+        ? round.vote.exiled.name + " ถูกขับออก"
         : round.vote.tied?.length
           ? "โหวตเสมอ"
           : round.vote.noMajority
-            ? "ไม่มีคะแนนเกินครึ่ง"
-            : "ไม่มีใครถูกคัดออก",
+            ? "เสียงไม่ถึงครึ่ง"
+            : "ไม่มีใครถูกขับออก",
     );
   if (round.left?.length) parts.push(round.left.length + " คนออกจากเกม");
   return parts.length ? parts.join(" · ") : "ยังไม่มีผล";

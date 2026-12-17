@@ -81,12 +81,12 @@ const phases: Record<string, string> = {
 const playerNameOf = (
   s: { people: { id: string; name: string }[] },
   id: string,
-) => s.people.find((a) => a.id === id)?.name || "งดออกเสียง";
+) => s.people.find((a) => a.id === id)?.name || "ข้ามโหวต";
 const next: Record<string, string> = {
   night: "ประกาศผล",
   dawn: "เริ่มพูดคุย",
   day: "เปิดโหวต",
-  vote: "สรุปคะแนน",
+  vote: "เปิดผลโหวต",
 };
 type Person = {
   camera?: boolean;
@@ -1130,7 +1130,7 @@ function App() {
       send({ type: "camera", value: camera });
   }, [camera, online, s?.id, me?.camera]);
   const playerName = (id: string) =>
-    s?.people.find((a) => a.id === id)?.name || "งดออกเสียง";
+    s?.people.find((a) => a.id === id)?.name || "ข้ามโหวต";
   const matchingSaved = liveRooms.find(
     (r) => r.code === code.trim().toUpperCase(),
   );
@@ -1336,7 +1336,7 @@ function App() {
                     <button
                       type="button"
                       className="mobileInfoToggle"
-                      aria-label="เปิดข้อมูลผู้คุมเกม"
+                      aria-label="เปิดข้อมูล GM"
                       aria-expanded={mobileInfoOpen}
                       onClick={() => setMobileInfoOpen(true)}
                     >
@@ -1518,8 +1518,8 @@ function App() {
                             <button
                               type="button"
                               className="mini"
-                              title={a.mute ? "คืนสิทธิ์สื่อ" : "ระงับสื่อ"}
-                              aria-label={`${a.mute ? "คืนสิทธิ์สื่อ" : "ระงับสื่อ"} ${a.name}`}
+                              title={a.mute ? "เปิดไมค์/กล้อง" : "ปิดไมค์/กล้อง"}
+                              aria-label={`${a.mute ? "เปิดไมค์/กล้อง" : "ปิดไมค์/กล้อง"} ${a.name}`}
                               onClick={() => act("mute", a.id, !a.mute)}
                             >
                               {a.mute ? (
@@ -1644,11 +1644,11 @@ function App() {
               <div className="gmInfo">
               <h2 className="infoHeading">
                 <Crown aria-hidden="true" />
-                ข้อมูลผู้คุมเกม
+                ข้อมูล GM
                 <button
                   type="button"
                   className="minimizeChat"
-                  aria-label="ปิดข้อมูลผู้คุมเกม"
+                  aria-label="ปิดข้อมูล GM"
                   title="ปิด"
                   onClick={() => setMobileInfoOpen(false)}
                 >
@@ -1776,8 +1776,8 @@ function App() {
                         }
                       >
                         {players.every((a) => a.mute)
-                          ? "คืนสิทธิ์สื่อทุกคน"
-                          : "ระงับสื่อทุกคน"}
+                          ? "เปิดไมค์/กล้องทุกคน"
+                          : "ปิดไมค์/กล้องทุกคน"}
                       </button>
                     </>
                   )}
@@ -1791,7 +1791,7 @@ function App() {
                       setChoice("abstain");
                     }}
                   >
-                    งดออกเสียง
+                    ข้ามโหวต
                   </button>
                 </section>
               )}
@@ -1876,7 +1876,7 @@ function App() {
                       ? "ข้อความแชตทีมหมาป่า"
                       : "ข้อความแชตหมู่บ้าน"
                   }
-                  placeholder={s.canChat ? "พิมพ์ข้อความ…" : "ปิดการสนทนา"}
+                  placeholder={s.canChat ? "พิมพ์ข้อความ…" : "แชตปิดชั่วคราว"}
                   maxLength={250}
                   value={draft}
                   onChange={(e) => write(e.target.value)}
@@ -1934,7 +1934,7 @@ function App() {
         <ChoiceModal
           title={
             choice === "abstain"
-              ? "ยืนยันการงดออกเสียง?"
+              ? "ยืนยันการข้ามโหวต?"
               : s.phase === "vote"
                 ? "โหวตให้ผู้เล่นคนนี้ออก?"
                 : me?.role === "wolf"
@@ -1943,7 +1943,7 @@ function App() {
                     ? "ปกป้องผู้เล่นคนนี้?"
                     : "ตรวจสอบผู้เล่นคนนี้?"
           }
-          name={choice === "abstain" ? "งดออกเสียง" : playerName(choice)}
+          name={choice === "abstain" ? "ข้ามโหวต" : playerName(choice)}
           cancel={() => setChoice("")}
           confirmChoice={() => {
             act("choose", choice);
@@ -2066,7 +2066,7 @@ function App() {
             <X aria-hidden="true" />
           </button>
           <h1 id="rulesTitle">วิธีเล่น</h1>
-          <p>ผู้คุมเกมสร้างห้อง ส่งลิงก์ให้ผู้เล่น 8 คน หรือเติมบอต แล้วเริ่มเมื่อทุกคนพร้อม</p>
+          <p>GM (ผู้ดำเนินเกม) สร้างห้อง ส่งลิงก์ให้ผู้เล่น 8 คน หรือเติมบอต แล้วเริ่มเมื่อทุกคนพร้อม</p>
           <h2>เริ่มเกม</h2>
           <p>
             หลังแจกบท เกมเริ่มด้วยช่วงกลางวัน 180 วินาทีให้ทุกคนพูดคุยกัน แล้วลงคะแนน 30 วินาที จากนั้นเข้าสู่คืนที่ 1
@@ -2078,7 +2078,7 @@ function App() {
             ส่วนชาวบ้าน 4 คนรอรุ่งเช้า
           </p>
           <h2>กลางวัน</h2>
-          <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อลงคะแนน ผู้ที่ได้คะแนนเกินครึ่งของบัตรที่ลงคะแนนจะถูกคัดออก ถ้าเสมอหรือไม่มีใครเกินครึ่งจะไม่มีใครถูกคัดออก คนที่ตายจะถูกเปิดบทบาททันที</p>
+          <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อโหวต ผู้ที่ได้คะแนนเกินครึ่งของบัตรที่ลงคะแนนจะถูกขับออก ถ้าเสมอหรือเสียงไม่ถึงครึ่งจะไม่มีใครถูกขับออก คนที่ตายจะถูกเปิดบทบาททันที</p>
           <p>
             ชาวบ้านชนะเมื่อกำจัดหมาป่าหมด หมาป่าชนะเมื่อเหลือจำนวนเท่ากับหรือมากกว่าฝ่ายชาวบ้าน
           </p>
@@ -2139,7 +2139,7 @@ function App() {
               </div>
             )}
             <label htmlFor={nameId}>
-              ชื่อ{modal === "create" ? "ผู้คุมเกม" : "ผู้เล่น"}
+              ชื่อ{modal === "create" ? " GM" : "ผู้เล่น"}
               <input
                 id={nameId}
                 name="name"

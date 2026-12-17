@@ -57,8 +57,8 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
   if (i.dead && !i.gm) {
     return {
       tone: "off",
-      title: "คุณออกจากเกมแล้ว",
-      hint: "เฝ้าดูต่อได้ แต่โหวตและใช้ความสามารถไม่ได้",
+      title: "คุณตกรอบแล้ว",
+      hint: "ดูเกมต่อได้ แต่คุย พิมพ์แชต และโหวตไม่ได้",
     };
   }
   switch (i.phase) {
@@ -107,7 +107,7 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
     case "day":
       return {
         tone: "talk",
-        title: "อภิปราย · หาตัวหมาป่า",
+        title: "กลางวัน · พูดคุยหาหมาป่า",
         hint: i.gm
           ? "ให้ผู้เล่นคุยกัน เมื่อพร้อมกดเปิดโหวต"
           : "พูดคุยผ่านแชตหรือกล้อง แล้วเตรียมโหวตคัดออก",
@@ -117,7 +117,7 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
         return {
           tone: "wait",
           title: "ลงคะแนน · ผู้เล่นกำลังโหวต",
-          hint: "เมื่อพร้อมกดสรุปคะแนน",
+          hint: "เมื่อพร้อมกดเปิดผลโหวต",
         };
       }
       return i.choiceName
@@ -129,7 +129,7 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
         : {
             tone: "act",
             title: "ลงคะแนน · เลือกคนที่จะคัดออก",
-            hint: "แตะที่นั่งเพื่อโหวต หรือกดงดออกเสียง",
+            hint: "แตะที่นั่งเพื่อโหวต หรือกดข้ามโหวต",
           };
   }
   return { tone: "wait", title: "", hint: "" };

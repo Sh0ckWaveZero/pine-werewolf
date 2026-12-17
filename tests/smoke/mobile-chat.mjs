@@ -58,11 +58,11 @@ try {
   // GM info is out of the player page on phones and opens from the crown icon.
   const host = mobile.locator(".mobileChatSheet .host");
   assert.equal(await host.isVisible(), false, "GM tile must not crowd the player page");
-  await click(mobile, "เปิดข้อมูลผู้คุมเกม");
+  await click(mobile, "เปิดข้อมูล GM");
   await mobile.locator('.mobileChatSheet[data-info="true"]').waitFor();
   assert.equal(await host.isVisible(), true);
   assert.equal(await mobile.locator(".mobileChatSheet .log").isVisible(), false);
-  await click(mobile, "ปิดข้อมูลผู้คุมเกม");
+  await click(mobile, "ปิดข้อมูล GM");
   await mobile.locator('.mobileChatSheet[data-info="false"]').waitFor();
   assert.equal(await host.isVisible(), false);
   // The Game Master keeps the same info inline.

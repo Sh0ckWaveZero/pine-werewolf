@@ -75,7 +75,7 @@ describe('Game', () => {
 
     expect(game.phase).toBe('dawn');
     expect(game.dead).toEqual([]);
-    expect(game.news).toContain('ไม่มีผู้เสียชีวิต');
+    expect(game.news).toContain('ไม่มีใครตาย');
     expect(game.info(seer)).toContain(inspected);
     expect(game.info(seer)).toContain(game.roles[inspected] === 'wolf' ? 'เป็นหมาป่า' : 'ไม่ใช่หมาป่า');
     expect(game.info(wolves[0])).toBe('');
@@ -187,7 +187,7 @@ describe('Game', () => {
 
     game.next();
     expect(game.dead).toEqual([]);
-    expect(game.news).toContain('ไม่มีผู้เสียชีวิต');
+    expect(game.news).toContain('ไม่มีใครตาย');
   });
 
   it('votes nobody out on a tie, with no runoff', () => {

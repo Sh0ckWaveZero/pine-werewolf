@@ -48,8 +48,8 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
       return {
         tone: "exile",
         tag: "EXILED",
-        headline: verdict.targetName || "ผู้ถูกคัดออก",
-        sub: "ที่ประชุมลงคะแนนคัดออกจากเกม",
+        headline: verdict.targetName || "ผู้ถูกขับออก",
+        sub: "หมู่บ้านลงมติขับออกจากเกม",
         Icon: Flame,
       };
     case "dawn_kill":
@@ -57,7 +57,7 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
         tone: "exile",
         tag: "FALLEN",
         headline: verdict.targetName || "ผู้เสียชีวิต",
-        sub: "ถูกพบว่าเสียชีวิตในค่ำคืนนี้",
+        sub: "ถูกหมาป่าล่าในค่ำคืนนี้",
         Icon: Skull,
       };
     case "vote_none":
@@ -66,21 +66,21 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
           tone: "tie",
           tag: "TIE",
           headline: "คะแนนเสมอกัน",
-          sub: `ไม่มีใครถูกคัดออก (${verdict.tiedNames.join(", ")})`,
+          sub: `ไม่มีใครถูกขับออก (${verdict.tiedNames.join(", ")})`,
           Icon: Scale,
         };
       if (verdict.noMajority)
         return {
           tone: "tie",
           tag: "NO MAJORITY",
-          headline: "ไม่มีเสียงข้างมาก",
-          sub: "ไม่มีใครได้คะแนนเกินครึ่ง จึงไม่มีใครถูกคัดออก",
+          headline: "เสียงไม่ถึงครึ่ง",
+          sub: "เสียงไม่ถึงครึ่ง จึงไม่มีใครถูกขับออก",
           Icon: Scale,
         };
       return {
         tone: "safe",
         tag: "SPARED",
-        headline: "ไม่มีผู้ถูกคัดออก",
+        headline: "ไม่มีผู้ถูกขับออก",
         sub: "ไม่มีใครถูกขับออกจากหมู่บ้านในรอบนี้",
         Icon: Shield,
       };
@@ -89,7 +89,7 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
         tone: "safe",
         tag: "DAWN",
         headline: "คืนสงบ",
-        sub: "รุ่งเช้ามาถึงโดยไม่มีผู้เสียชีวิต",
+        sub: "คืนที่ผ่านมาสงบสุข · ไม่มีใครตาย",
         Icon: Moon,
       };
   }
@@ -328,7 +328,7 @@ export function VerdictReveal({
                   ))}
                   {(verdict.abstainCount ?? 0) > 0 && (
                     <div className="verdictTallyRow abstain">
-                      <span>งดออกเสียง</span>
+                      <span>ข้ามโหวต</span>
                       <b>{verdict.abstainCount}</b>
                     </div>
                   )}
