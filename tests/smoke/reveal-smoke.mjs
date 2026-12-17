@@ -39,11 +39,11 @@ try {
   await gm.screenshot({ path: "/tmp/gm-cards.png" });
   await p.screenshot({ path: "/tmp/role-card.png" });
   await click(p, "รับทราบ");
-  await p.locator(".room.night").waitFor();
+  await p.locator(".room.day").waitFor();
   await p.getByText(/ดูการ์ด ·/).click();
   await p.locator(".tarot").waitFor();
   await click(p, "ปิดการ์ด");
-  console.log("PASS deal, flip, GM status, ack, night and review");
+  console.log("PASS deal, flip, GM status, ack, opening day and review");
 } finally {
   await browser.close();
 }

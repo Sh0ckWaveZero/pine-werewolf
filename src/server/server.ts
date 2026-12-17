@@ -63,15 +63,15 @@ class Room {
   deal() {
     clearTimeout(this.introTimer);
     this.introUntil = 0;
-    this.game = new Game(this.players.map((a) => a.id));
+    this.game = new Game(this.players.map((a) => a.id), { openingDay: true });
     this.rev++;
     this.opened.clear();
     this.accepted.clear();
     this.dealUntil = Date.now() + 30000;
-    this.introTimer = setTimeout(() => this.beginNight(), 30000);
+    this.introTimer = setTimeout(() => this.beginGame(), 30000);
     this.broadcast();
   }
-  beginNight() {
+  beginGame() {
     clearTimeout(this.introTimer);
     this.dealUntil = 0;
     this.step();
@@ -338,7 +338,7 @@ class Room {
           this.dealUntil &&
           this.players.every((a) => a.bot || a.left || this.accepted.has(a.id))
         )
-          this.beginNight();
+          this.beginGame();
       }
     }
     p.ws = undefined;
@@ -373,7 +373,7 @@ class Room {
     if (this.dealUntil) {
       if (m.rev !== this.rev || Date.now() < this.dealUntil - 21000) return;
       if (p === this.gm) {
-        if (m.type === "finishDeal") this.beginNight();
+        if (m.type === "finishDeal") this.beginGame();
         return;
       }
       if (m.type === "flip") this.opened.add(p.id);
@@ -381,7 +381,7 @@ class Room {
         this.accepted.add(p.id);
       else return;
       if (this.players.every((a) => a.bot || a.left || this.accepted.has(a.id)))
-        this.beginNight();
+        this.beginGame();
       else this.broadcast();
       return;
     }

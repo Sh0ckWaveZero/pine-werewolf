@@ -208,7 +208,7 @@ export function Deal({
             className="gold"
             onClick={() => act("finishDeal")}
           >
-            เริ่มคืนแรก
+            เริ่มช่วงกลางวัน
           </button>
         )}
         {ready && !gm && me.role && !me.accepted && (
@@ -218,7 +218,7 @@ export function Deal({
         )}
         <small>
           {ready
-            ? "เข้าสู่คืนแรกอัตโนมัติใน " +
+            ? "เข้าสู่ช่วงกลางวันอัตโนมัติใน " +
               Math.max(0, Math.ceil((30000 - time) / 1000)) +
               " วินาที"
             : "กล้องและไมค์ปิดชั่วคราวระหว่างแจกไพ่"}

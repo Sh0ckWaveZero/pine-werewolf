@@ -38,7 +38,10 @@ export class Game {
   private readonly seerInfo: Record<string, string> = {};
   private verdictSeq = 0;
 
-  constructor(ids: string[]) {
+  /** True until the first vote ends: the game opens with a day, then night 1 follows. */
+  private openingDay = false;
+
+  constructor(ids: string[], options: { openingDay?: boolean } = {}) {
     if (ids.length !== 8) {
       throw new Error('เกมนี้ต้องมีผู้เล่น 8 คนพอดี');
     }
@@ -52,6 +55,11 @@ export class Game {
     );
     this.shuffle(rolePool);
     this.roles = Object.fromEntries(ids.map((id, index) => [id, rolePool[index]])) as Record<string, Role>;
+    this.openingDay = options.openingDay ?? false;
+    if (this.openingDay) {
+      this.phase = 'day';
+      this.news = 'เกมเริ่มแล้ว ช่วงกลางวันแรกเริ่มขึ้น';
+    }
   }
 
   /** Valid targets for this player's current action. */
@@ -225,7 +233,8 @@ export class Game {
       if (this.lastVerdict) this.lastVerdict.winner = this.winner;
       return;
     }
-    this.round += 1;
+    if (this.openingDay) this.openingDay = false;
+    else this.round += 1;
     this.phase = 'night';
   }
 

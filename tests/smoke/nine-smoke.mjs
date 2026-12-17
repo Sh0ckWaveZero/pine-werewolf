@@ -383,12 +383,32 @@ try {
   await verifySFU(9);
 
   await click(gm, "เริ่มเกม");
-  await gm.getByRole("button", { name: "เริ่มคืนแรก" }).click({ timeout: 24000 });
+  await gm.getByRole("button", { name: "เริ่มช่วงกลางวัน" }).click({ timeout: 24000 });
+  // Opening day and vote. Nobody votes, so nobody is exiled and night 1 follows.
+  await Promise.all(
+    clients.map(({ page }) =>
+      page.waitForSelector(".room.day", { timeout: 20_000 }),
+    ),
+  );
+  await click(gm, "เปิดโหวต");
+  await click(gm, "ยืนยัน");
+  await Promise.all(
+    clients.map(({ page }) =>
+      page.waitForSelector(".room.vote", { timeout: 20_000 }),
+    ),
+  );
+  await click(gm, "สรุปคะแนน");
+  await click(gm, "ยืนยัน");
   await Promise.all(
     clients.map(({ page }) =>
       page.waitForSelector(".room.night", { timeout: 20_000 }),
     ),
   );
+  for (const page of players)
+    await page
+      .locator("dialog.verdictDialog[open] .verdictClose")
+      .click({ timeout: 4000 })
+      .catch(() => {});
   // Villagers, seer and doctor lose their media at night. Wolves keep the right to use it among themselves.
   const wolfPages = [];
   const otherPages = [];

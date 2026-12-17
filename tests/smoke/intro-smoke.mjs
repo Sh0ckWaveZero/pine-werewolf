@@ -43,8 +43,8 @@ try {
   );
   assert.ok(Date.now() - t >= 6900 && Date.now() - t < 9000);
   console.log("PASS intro auto deal + player reload", Date.now() - t);
-  await click(gm, "เริ่มคืนแรก");
-  await gm.locator(".room.night").waitFor();
+  await click(gm, "เริ่มช่วงกลางวัน");
+  await gm.locator(".room.day").waitFor();
   await gm.getByTitle("ออกจากห้อง").click();
   await click(gm, "ยืนยัน");
   await p.locator("main").waitFor();

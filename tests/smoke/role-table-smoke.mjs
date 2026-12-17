@@ -73,9 +73,9 @@ try {
     "wolf",
     "wolf",
   ]);
-  await gm.locator(".room.night").waitFor({ timeout: 24000 });
+  await gm.locator(".room.day").waitFor({ timeout: 24000 });
   console.log(
-    "PASS all four roles, local sound scheduling, timeout into Night 1",
+    "PASS all four roles, local sound scheduling, timeout into the opening day",
   );
 } finally {
   await browser.close();

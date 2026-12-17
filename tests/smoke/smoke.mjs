@@ -68,7 +68,13 @@ try {
   await click(gm, "เริ่มเกม");
   await p.waitForSelector(".prologue");
   await gm.getByRole("button", { name: "ข้ามบทนำ" }).click();
-  await gm.getByRole("button", { name: "เริ่มคืนแรก" }).click({ timeout: 24000 });
+  await gm.getByRole("button", { name: "เริ่มช่วงกลางวัน" }).click({ timeout: 24000 });
+  await p.waitForSelector(".room.day");
+  await click(gm, "เปิดโหวต");
+  await click(gm, "ยืนยัน");
+  await p.waitForSelector(".room.vote");
+  await click(gm, "สรุปคะแนน");
+  await click(gm, "ยืนยัน");
   await p.waitForSelector(".room.night");
   await p.waitForFunction(
     () => !document.querySelector(".self video").srcObject.getTracks().length,
