@@ -205,3 +205,45 @@ dialog.verdictDialog::backdrop {
     display: none;
   }
 }
+
+.victoryFx {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+}
+.victoryFx.gentle {
+  z-index: 1;
+  opacity: 0.85;
+}
+.verdictRibbon.win {
+  margin-top: 6px;
+  padding: 6px 20px;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+.verdictRibbon.win.villagers {
+  box-shadow: 0 0 22px #ffd36a88;
+}
+.verdictRibbon.win.wolves {
+  color: #fff4dc;
+  background: linear-gradient(135deg, #c8352b, #6b0f14);
+  box-shadow: 0 0 22px #ff3b2e88;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .verdictRibbon.win {
+    animation: ribbonPop 0.9s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  }
+}
+@keyframes ribbonPop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}

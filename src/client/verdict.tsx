@@ -1,7 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Flame, Moon, Scale, Shield, Skull, X } from "lucide-react";
 import type { VerdictKind } from "../shared/game";
-import { playVerdictArrive, playVerdictFlip } from "./verdict-audio";
+import {
+  playVerdictArrive,
+  playVerdictFlip,
+  playVictory,
+} from "./verdict-audio";
+import type { VictorySide } from "./victory";
 import "./verdict.css";
 
 export type ClientVerdict = {
@@ -81,6 +86,34 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
   }
 }
 
+export function VictoryFx({
+  side,
+  intense,
+}: {
+  side: VictorySide;
+  intense: boolean;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let live = true;
+    import("./victory").then((v) => {
+      if (live && ref.current) stop = v.mountVictory(ref.current, side, intense);
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [side, intense]);
+  return (
+    <canvas
+      ref={ref}
+      className={"victoryFx " + (intense ? "intense" : "gentle")}
+      aria-hidden="true"
+    />
+  );
+}
+
 export function VerdictReveal({
   verdict,
   open = true,
@@ -98,6 +131,10 @@ export function VerdictReveal({
 }) {
   const [flipped, setFlipped] = useState(initialFlipped);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const winSide: VictorySide | null =
+    verdict.winner === "wolves" || verdict.winner === "villagers"
+      ? verdict.winner
+      : null;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -148,7 +185,11 @@ export function VerdictReveal({
   }, [flipped]);
 
   useEffect(() => {
-    if (!open || !autoClose) return;
+    if (open && flipped && winSide) playVictory(winSide, mutedRef.current);
+  }, [open, flipped, winSide]);
+
+  useEffect(() => {
+    if (!open || !autoClose || (flipped && winSide)) return;
     const ms = flipped ? AUTO_CLOSE_MS : AUTO_FLIP_MS;
     const end = Date.now() + ms;
     setSecondsLeft(Math.ceil(ms / 1000));
@@ -167,7 +208,7 @@ export function VerdictReveal({
       }
     }, 250);
     return () => window.clearInterval(id);
-  }, [open, autoClose, flipped, verdict.kind]);
+  }, [open, autoClose, flipped, winSide, verdict.kind]);
 
   if (!open) return null;
 
@@ -200,6 +241,7 @@ export function VerdictReveal({
         <h2 id={titleId}>{isDawn ? "ผลยามรุ่งเช้า" : "คำตัดสินแห่งลานสน"}</h2>
       </div>
 
+      {flipped && winSide && <VictoryFx side={winSide} intense />}
       <div className="dealView">
         {!flipped ? (
           <button
@@ -246,9 +288,9 @@ export function VerdictReveal({
                   <span>บทบาท · {roleLabels[verdict.targetRole]}</span>
                 </div>
               )}
-              {verdict.winner && (
-                <div className="verdictRibbon">
-                  {verdict.winner === "wolves" ? "หมาป่าชนะ" : "ชาวบ้านชนะ"}
+              {winSide && (
+                <div className={"verdictRibbon win " + winSide}>
+                  {winSide === "wolves" ? "หมาป่าชนะ" : "ชาวบ้านชนะ"}
                 </div>
               )}
               {showTally && (
@@ -282,16 +324,16 @@ export function VerdictReveal({
           <button
             ref={confirmRef}
             type="button"
-            className={"gold" + (autoClose ? " autoClosing" : "")}
+            className={"gold" + (autoClose && !winSide ? " autoClosing" : "")}
             style={
-              autoClose
+              autoClose && !winSide
                 ? ({ "--auto-ms": AUTO_CLOSE_MS + "ms" } as React.CSSProperties)
                 : undefined
             }
             data-autofocus=""
             onClick={onClose}
           >
-            รับทราบ{autoClose && secondsLeft > 0 ? ` (${secondsLeft})` : ""}
+            รับทราบ{autoClose && !winSide && secondsLeft > 0 ? ` (${secondsLeft})` : ""}
           </button>
         )}
       </div>

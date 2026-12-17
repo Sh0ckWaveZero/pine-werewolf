@@ -162,3 +162,46 @@ export function playSeatFlip(muted: boolean): void {
   src.start(now);
   src.stop(now + 0.08);
 }
+
+/** Victory sting for the side that won; plays after the verdict card flips. */
+export function playVictory(side: "villagers" | "wolves", muted: boolean): void {
+  if (muted) return;
+  const ctx = getVerdictAudioContext();
+  if (!ctx || ctx.state === "closed") return;
+  const now = ctx.currentTime + 0.12;
+
+  if (side === "villagers") {
+    // Rising D major fanfare, then a bright shimmer on top.
+    const notes = [293.66, 369.99, 440, 587.33, 739.99];
+    notes.forEach((f, i) => {
+      scheduleNote(ctx, now + i * 0.11, 0.9, f, f, "triangle", 0.07, 0.015, 2600);
+      scheduleNote(ctx, now + i * 0.11, 1.1, f / 2, f / 2, "sine", 0.045, 0.02);
+    });
+    [880, 1108.73, 1318.51].forEach((f, i) => {
+      scheduleNote(ctx, now + 0.55 + i * 0.09, 1.3, f, f, "sine", 0.04, 0.01);
+    });
+    return;
+  }
+
+  // Wolves: low drone, a heavy hit, and a rising howl that sags at the end.
+  scheduleNote(ctx, now, 2.4, 73.42, 69.3, "sawtooth", 0.05, 0.08, 420);
+  scheduleNote(ctx, now, 0.5, 98, 49, "sine", 0.13, 0.006);
+  const howl = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const lp = ctx.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 1400;
+  howl.type = "sawtooth";
+  const t0 = now + 0.35;
+  howl.frequency.setValueAtTime(220, t0);
+  howl.frequency.exponentialRampToValueAtTime(587.33, t0 + 1.1);
+  howl.frequency.exponentialRampToValueAtTime(440, t0 + 2.2);
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.linearRampToValueAtTime(0.06, t0 + 0.5);
+  gain.gain.setValueAtTime(0.06, t0 + 1.4);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.3);
+  howl.connect(lp).connect(gain).connect(ctx.destination);
+  autoDisconnect(howl, [howl, lp, gain]);
+  howl.start(t0);
+  howl.stop(t0 + 2.4);
+}

@@ -155,7 +155,8 @@ try {
     await advance(i ? "end" : "night");
     for (const p of [gm, ...players]) {
       assert.equal(p.s.verdict.kind, "vote_exile");
-      assert.equal(p.s.verdict.targetRole, "wolf");
+      // The exiled role stays hidden until the game ends.
+      assert.equal(p.s.verdict.targetRole, i ? "wolf" : undefined);
     }
   }
   assert.equal(gm.s.winner, "villagers");
