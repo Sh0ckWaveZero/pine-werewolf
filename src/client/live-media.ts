@@ -60,13 +60,45 @@ export class LiveMedia {
     setAudioSession(this.wants.audio ? "play-and-record" : "playback");
   }
 
+  /** Who may receive this player's tracks. Undefined means everyone. */
+  private audience: string[] | undefined;
+  private appliedAudience = "";
+
+  /** LiveKit lets the publisher limit who subscribes, so a wolf's night talk stays among wolves. */
+  private applyAudience(): void {
+    const room = this.room;
+    if (!room || !this.connected) return;
+    const key = this.audience ? [...this.audience].sort().join(",") : "*";
+    if (key === this.appliedAudience) return;
+    this.appliedAudience = key;
+    try {
+      if (this.audience)
+        room.localParticipant.setTrackSubscriptionPermissions(
+          false,
+          this.audience.map((participantIdentity) => ({
+            participantIdentity,
+            allowAll: true,
+          })),
+        );
+      else room.localParticipant.setTrackSubscriptionPermissions(true);
+    } catch {
+      this.appliedAudience = "";
+    }
+  }
+
   /**
    * Keep the displayed local and remote feeds aligned with game membership.
    * With `resume`, a mic or camera that the rules shut (dealing, night) comes
    * back on by itself when they reopen. The GM needs this, since the GM is
    * the one person who cannot stop to tap the buttons again every phase.
    */
-  sync(self: string, peers: string[], allowed: boolean, resume = false): void {
+  sync(
+    self: string,
+    peers: string[],
+    allowed: boolean,
+    resume = false,
+    audience?: string[],
+  ): void {
     const nextSelf = String(self ?? "");
     const nextPeers = new Set(
       nextSelf ? peers.map(String).filter((id) => id && id !== nextSelf) : [],
@@ -123,6 +155,9 @@ export class LiveMedia {
         changed = true;
       }
     }
+
+    this.audience = audience;
+    this.applyAudience();
 
     const wasAllowed = this.allowed;
     this.allowed = Boolean(allowed);
@@ -395,6 +430,8 @@ export class LiveMedia {
     this.connectedOnce = true;
     const changed = this.syncConnectedParticipants(room);
     this.subscribeRemoteTracks(room);
+    this.appliedAudience = "";
+    this.applyAudience();
     for (const kind of ["audio", "video"] as const) void this.applyKind(kind);
     if (changed || this.connected) this.onChanged();
   }

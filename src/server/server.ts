@@ -140,8 +140,25 @@ class Room {
         (this.phase === "end" ||
           this.phase === "lobby" ||
           (["day", "vote"].includes(this.phase) &&
-            !this.game?.dead.includes(p.id))))
+            !this.game?.dead.includes(p.id)) ||
+          // Wolves talk among themselves at night. Their tracks are limited to wolves and the GM.
+          (this.phase === "night" &&
+            this.game?.roles[p.id] === "wolf" &&
+            !this.game.dead.includes(p.id))))
     );
+  }
+  /** What `viewer` may learn about `a`'s media: a night-time wolf with an open mic would give the role away. */
+  shownAllowed(a: Player, viewer: Player) {
+    const ok = this.allowed(a);
+    if (
+      ok &&
+      this.phase === "night" &&
+      a !== this.gm &&
+      viewer !== this.gm &&
+      this.game?.roles[viewer.id] !== "wolf"
+    )
+      return false;
+    return ok;
   }
   describe(text = "") {
     return this.players.reduce(
@@ -227,9 +244,9 @@ class Room {
             online: !!a.ws || a.bot,
             bot: a.bot,
             ready: a.ready,
-            camera: a.camera && this.allowed(a),
+            camera: a.camera && this.shownAllowed(a, p),
             mute: a.mute,
-            allowed: this.allowed(a),
+            allowed: this.shownAllowed(a, p),
             dead: g?.dead.includes(a.id),
             fate: g?.fate[a.id],
             opened:
@@ -495,15 +512,20 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
     if (path === "/" || /^\/(assets\/[\w.-]+|forest\.webp)$/.test(path)) {
       const file = Bun.file("dist" + (path === "/" ? "/index.html" : path));
       if (await file.exists()) {
-        return new Response(file, {
-          headers: {
-            "Cache-Control":
-              path === "/"
-                ? "no-cache, no-store, must-revalidate"
-                : path.startsWith("/assets/")
-                  ? "public, max-age=31536000, immutable"
-                  : "public, max-age=3600",
-          },
+        const headers = {
+          "Cache-Control":
+            path === "/"
+              ? "no-cache, no-store, must-revalidate"
+              : path.startsWith("/assets/")
+                ? "public, max-age=31536000, immutable"
+                : "public, max-age=3600",
+        };
+        if (path !== "/") return new Response(file, { headers });
+        // Link previews need absolute URLs, so the page learns its own address here.
+        const site = (publicOrigin ?? (publicGame ? "https://game.midseelee.com" : u.origin)) + (mounted ? "/werewolf/" : "/");
+        const html = (await file.text()).replaceAll("__SITE_URL__", site.replace(/[&"<>]/g, ""));
+        return new Response(html, {
+          headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
         });
       }
     }

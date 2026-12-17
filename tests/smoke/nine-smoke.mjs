@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -388,8 +389,17 @@ try {
       page.waitForSelector(".room.night", { timeout: 20_000 }),
     ),
   );
+  // Villagers, seer and doctor lose their media at night. Wolves keep the right to use it among themselves.
+  const wolfPages = [];
+  const otherPages = [];
+  for (const page of players) {
+    await page.locator(".phaseGuide strong").waitFor({ timeout: 20_000 });
+    const title = await page.locator(".phaseGuide strong").innerText();
+    (title.startsWith("หมาป่า") ? wolfPages : otherPages).push(page);
+  }
+  assert.equal(wolfPages.length, 2, "two wolves expected");
   await Promise.all(
-    players.map((page) =>
+    otherPages.map((page) =>
       page.waitForFunction(
         () => {
           const own = document.querySelector(".seat.self video");
@@ -409,6 +419,58 @@ try {
       ),
     ),
   );
+  await Promise.all(
+    wolfPages.map(async (page) => {
+      await page.waitForFunction(
+        () => {
+          const controls = [
+            ...document.querySelectorAll(".controls button"),
+          ].filter((button) =>
+            ["ไมค์", "กล้อง"].some((label) => button.textContent.includes(label)),
+          );
+          return controls.length === 2 && controls.every((button) => !button.disabled);
+        },
+        null,
+        { timeout: 20_000 },
+      );
+      await click(page, "กล้อง");
+      await click(page, "ไมค์");
+      await page.waitForFunction(
+        () => document.querySelectorAll(".controls button.active").length === 2,
+        null,
+        { timeout: 30_000 },
+      );
+    }),
+  );
+  // Live tracks each page receives from other people: the GM for everyone, plus the other wolf for a wolf.
+  const liveRemotes = (page) =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".seat video, .host video")].filter(
+        (v) =>
+          !v.muted &&
+          v.srcObject?.getTracks().some((t) => t.readyState === "live" && !t.muted),
+      ).length,
+    );
+  await Promise.all(
+    wolfPages.map((page) =>
+      page.waitForFunction(
+        () =>
+          [...document.querySelectorAll(".seat video, .host video")].filter(
+            (v) =>
+              !v.muted &&
+              v.srcObject?.getTracks().some((t) => t.readyState === "live" && !t.muted),
+          ).length === 2,
+        null,
+        { timeout: 40_000 },
+      ),
+    ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 4000));
+  for (const page of otherPages)
+    assert.equal(await liveRemotes(page), 1, "non-wolf hears only the GM at night");
+  for (const page of wolfPages)
+    assert.equal(await liveRemotes(page), 2, "wolf hears the GM and the other wolf");
+  assert.equal(await liveRemotes(gm), 2, "GM hears both wolves");
   await gm.waitForFunction(
     () => {
       const own = document.querySelector(".host video");
@@ -427,7 +489,7 @@ try {
     { timeout: 20_000 },
   );
   console.log(
-    "PASS night: player media revoked and stopped; Game Master media remains active",
+    "PASS night: only wolves keep media, and only wolves and the GM receive it",
   );
 
   await verifySFU(1);

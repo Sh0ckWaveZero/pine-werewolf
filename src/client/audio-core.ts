@@ -15,7 +15,11 @@ type AudioSessionNav = Navigator & { audioSession?: { type: string } };
  * iOS treats a "playback" session as output only, so it refuses the microphone.
  * Use "play-and-record" while the mic is wanted, "playback" otherwise.
  */
+let sessionType = "";
 export function setAudioSession(type: "playback" | "play-and-record") {
+  // Skip repeats: changing the session makes iOS reconfigure audio output.
+  if (type === sessionType) return;
+  sessionType = type;
   try {
     (navigator as AudioSessionNav).audioSession!.type = type;
   } catch {}
@@ -30,9 +34,11 @@ export function sharedAudio(): AudioContext | null {
 }
 
 /** Start the context from a gesture and play one silent tick so iOS opens the output. */
+let primed = false;
 function unlock() {
   const ctx = sharedAudio();
-  if (!ctx) return;
+  if (!ctx || primed) return;
+  primed = ctx.state === "running";
   const tick = ctx.createBufferSource();
   tick.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
   tick.connect(ctx.destination);

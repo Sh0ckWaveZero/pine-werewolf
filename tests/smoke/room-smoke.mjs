@@ -127,8 +127,14 @@ try {
       p.s.people.filter((a) => a.role).length,
       wolves.includes(p) ? 2 : 1,
     );
-    assert.equal(p.s.people.filter((a) => a.allowed).length, 1);
+    // Wolves may use media at night and see each other's open mic.
+    // Everyone else sees only the GM, so an open wolf mic does not give a wolf away.
+    assert.equal(
+      p.s.people.filter((a) => a.allowed).length,
+      wolves.includes(p) ? 3 : 1,
+    );
   }
+  assert.equal(gm.s.people.filter((a) => a.allowed).length, 3);
   wolves[0].send("chat", { text: "secret" });
   await wait(() => wolves[1].s.chat.length);
   const ordinary = players.find((p) => !wolves.includes(p));
