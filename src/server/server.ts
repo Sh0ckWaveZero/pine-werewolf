@@ -169,7 +169,7 @@ class Room {
       text,
     );
   }
-  /** `Game.history` with player ids resolved to names, for the GM. */
+  /** `Game.history` with player ids resolved to names: the GM's log during a game, everybody's reveal once it ends. */
   gmHistory(g: Game): GmRound[] {
     const name = (id: string) =>
       this.players.find((a) => a.id === id)?.name ?? "ไม่ทราบชื่อ";
@@ -206,6 +206,9 @@ class Room {
   }
   broadcast() {
     const g = this.game;
+    // The per-round log holds every answer and ballot: the GM's alone until the game
+    // ends, when it becomes the reveal everybody may read.
+    const reveal = g?.phase === "end" ? this.gmHistory(g) : undefined;
     for (const p of this.all) {
       if (!p.ws) continue;
       if (p.joined) this.authorize(p);
@@ -273,8 +276,7 @@ class Room {
               }
             : undefined,
           info: g && !gm ? this.describe(g.info(p.id)) : "",
-          // The per-round log holds every answer and ballot, so it goes to the GM alone.
-          history: gm && g ? this.gmHistory(g) : undefined,
+          history: reveal ?? (gm && g ? this.gmHistory(g) : undefined),
           targets,
           canChat:
             !this.dealUntil &&

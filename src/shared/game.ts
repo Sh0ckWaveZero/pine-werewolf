@@ -54,7 +54,7 @@ export type RoundRecord = {
   left?: string[];
 };
 
-/** One round of `Game.history` as the GM receives it: player ids resolved to names. */
+/** One round of `Game.history` with player ids resolved to names, for the GM during a game and for everybody once it ends. */
 export type GmRound = {
   round: number;
   opening?: boolean;

@@ -215,9 +215,11 @@ function RoundCard({
 export function History({
   rounds,
   ended,
+  reveal,
 }: {
   rounds: GmRound[];
   ended: boolean;
+  reveal?: boolean;
 }) {
   const [toggles, setToggles] = useState<Record<string, boolean>>({});
   const titleId = useId();
@@ -234,7 +236,7 @@ export function History({
             key={roundKey(round)}
             round={round}
             live={!round.vote && !ended}
-            open={toggles[roundKey(round)] ?? index === 0}
+            open={toggles[roundKey(round)] ?? (reveal || index === 0)}
             onToggle={handleToggle}
           />
         ))}

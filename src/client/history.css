@@ -159,3 +159,14 @@
     contain: size;
   }
 }
+/* Inside the reveal dialog the whole page scrolls, so the list needs no box of its own. */
+.historyModal .history {
+  flex: none;
+  max-height: none;
+}
+.historyModal .historyList {
+  flex: none;
+  max-height: none;
+  contain: none;
+  overflow: visible;
+}
