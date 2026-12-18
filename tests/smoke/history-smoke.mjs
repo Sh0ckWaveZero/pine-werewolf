@@ -191,6 +191,29 @@ try {
   ]);
   for (const p of players) assert.equal(p.s.history, undefined);
   assert.doesNotMatch(JSON.stringify(gm.s.history), /[0-9a-f]{8}-[0-9a-f]{4}-/i);
+
+  // The log stays the GM's alone until the game ends, when everybody gets the reveal.
+  // Only wolves still in the game can leave: a dead seat stays dead until the reset.
+  const wolves = players.filter((p) =>
+    gm.s.people.some((a) => a.id === p.s.id && a.role === "wolf" && !a.dead),
+  );
+  assert.ok(wolves.length === 1 || wolves.length === 2);
+  const stayed = players.filter((p) => !wolves.includes(p));
+  for (const wolf of wolves) wolf.send("leave");
+  await wait(() => [gm, ...stayed].every((p) => p.s.phase === "end"));
+  assert.equal(gm.s.winner, "villagers");
+  for (const p of stayed) assert.deepEqual(p.s.history, gm.s.history);
+  // The server closes a leaver's socket right after the forfeit: leavers never held
+  // the log and were gone before the reveal went out, so their last state has none.
+  await wait(() => wolves.every((w) => w.ws.readyState === WebSocket.CLOSED));
+  for (const p of wolves) assert.equal(p.s.history, undefined);
+  const wolfNames = wolves.map(
+    (p) => gm.s.people.find((a) => a.id === p.s.id)?.name,
+  );
+  assert.deepEqual(
+    [...gm.s.history.at(-1).left].sort(),
+    wolfNames.sort(),
+  );
   console.log("PASS: GM history over WebSocket (names, privacy)");
 
   // Part B — the panel is rendered on the GM page only.
@@ -304,6 +327,134 @@ try {
   );
   assert.ok(logHeight >= 100, "chat log squeezed to " + logHeight + "px");
   console.log("PASS: GM history panel in the browser");
+
+  // Part C — a player opens the reveal in the browser once the game is over.
+  const gm2 = await open({ type: "create", name: "host" });
+  const code2 = gm2.s.code;
+  const others = [];
+  for (let i = 1; i <= 7; i++) {
+    const p = await open({ type: "join", name: "q" + i, code: code2 });
+    others.push(p);
+    p.send("ready");
+  }
+  const viewer = await page(1360, 800);
+  await click(viewer, "เข้าร่วมห้อง");
+  await viewer.locator("input").first().fill("viewer");
+  await viewer.locator("input").last().fill(code2);
+  await click(viewer, "เข้าห้อง");
+  await click(viewer, "พร้อมเล่น");
+  await wait(() => gm2.s.people.slice(1).filter((a) => a.ready).length === 8);
+  // Both games on this page run the same script, so it lives in two local helpers.
+  const dealDay = async () => {
+    gm2.send("start");
+    await wait(() => gm2.s.phase === "intro");
+    gm2.send("skipIntro");
+    await wait(() => gm2.s.phase === "deal");
+    // The deal ignores actions during its first nine seconds; the GM can then end it at once.
+    await Bun.sleep(9100);
+    gm2.send("finishDeal");
+    await wait(() => gm2.s.phase === "day");
+  };
+  // Vote one wolf out in the opening vote and the other in the next one, whatever
+  // seats they hold; the browser player never votes.
+  const advance = async (phase) => {
+    gm2.send("next");
+    await wait(() => [gm2, ...others].every((p) => p.s.phase === phase));
+  };
+  const exile = async (wolfId, phaseAfter) => {
+    const voters = others.filter((p) => p.s.targets.includes(wolfId));
+    for (const p of voters) p.send("choose", { target: wolfId });
+    await wait(
+      () => gm2.s.people.filter((a) => a.choice === wolfId).length === voters.length,
+    );
+    gm2.send("next");
+    await wait(() => [gm2, ...others].every((p) => p.s.phase === phaseAfter));
+  };
+  const voteWolvesOut = async () => {
+    const wolfIds = gm2.s.people.filter((a) => a.role === "wolf").map((a) => a.id);
+    await advance("vote");
+    await exile(wolfIds[0], "night");
+    await advance("dawn");
+    await advance("day");
+    await advance("vote");
+    await exile(wolfIds[1], "end");
+  };
+  await dealDay();
+  await viewer.waitForSelector(".room.day");
+  for (const p of others) assert.equal(p.s.history, undefined);
+  const reveal = viewer.getByRole("button", { name: "ดูประวัติเกม" });
+  assert.equal(await reveal.count(), 0);
+  assert.equal(await viewer.locator(".history").count(), 0);
+  await voteWolvesOut();
+  for (const p of others) assert.deepEqual(p.s.history, gm2.s.history);
+  await viewer.waitForSelector(".room.end");
+
+  // The final verdict card opens by itself and flips on its own after 12 s; tapping the
+  // back is faster, and if the timer wins the race the acknowledge button still follows.
+  const verdictCard = viewer.locator("dialog.verdictDialog[open]");
+  await verdictCard.waitFor({ timeout: 10000 });
+  await verdictCard
+    .getByRole("button", { name: /แตะเพื่อพลิกดูผล/ })
+    .click({ timeout: 2000 })
+    .catch(() => {});
+  await verdictCard
+    .getByRole("button", { name: "รับทราบ" })
+    .click({ timeout: 15000 });
+  await verdictCard.waitFor({ state: "detached" });
+
+  await reveal.click();
+  const dialog = viewer.locator("dialog.historyModal");
+  await dialog.waitFor({ state: "visible" });
+  // A long log opens at its first round: focus goes to the X at the top, not to the
+  // button at the end of the content.
+  assert.equal(
+    await dialog.evaluate(
+      (el) => document.activeElement === el.querySelector("button.close"),
+    ),
+    true,
+  );
+  assert.equal(
+    await dialog.locator(".historyRound.open").count(),
+    await dialog.locator(".historyRound").count(),
+  );
+  const text = await dialog.innerText();
+  assert.ok(text.includes("คืนแนะนำตัว"));
+  assert.ok(text.includes("ถูกขับออก"));
+  // A chat after the game must not close the reveal.
+  others[0].send("chat", { text: "gg" });
+  await viewer.locator(".log").getByText("gg").waitFor({ state: "attached" });
+  assert.equal(await dialog.evaluate((el) => el.open), true);
+  await dialog.getByRole("button", { name: "ปิด", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+
+  // On a phone the button lives in the GM info sheet behind the crown icon.
+  await viewer.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await reveal.isVisible(), false);
+  await viewer.getByRole("button", { name: "เปิดข้อมูล GM" }).click();
+  await reveal.click();
+  await dialog.waitFor({ state: "visible" });
+  await dialog.getByRole("button", { name: "กลับไปที่ห้อง" }).click();
+  await dialog.waitFor({ state: "detached" });
+
+  // The GM's reset ends the reveal: it closes, and a later game must not bring it back.
+  await reveal.click();
+  await dialog.waitFor({ state: "visible" });
+  gm2.send("reset");
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(await reveal.count(), 0);
+
+  // A second game on the same page, without a reload: the in-memory modal state was
+  // really cleared, so the reveal must not reopen by itself — but it is offered again.
+  await viewer.setViewportSize({ width: 1360, height: 800 });
+  for (const p of others) p.send("ready");
+  await click(viewer, "พร้อมเล่น");
+  await wait(() => gm2.s.people.slice(1).filter((a) => a.ready).length === 8);
+  await dealDay();
+  await voteWolvesOut();
+  await viewer.waitForSelector(".room.end");
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await reveal.count(), 1);
+  console.log("PASS: a player opens the game history after the game");
 } finally {
   for (const c of clients) c.ws.close();
   await browser?.close();

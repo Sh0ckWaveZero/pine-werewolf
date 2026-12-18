@@ -907,8 +907,13 @@ function App() {
         }
         if (m.phase === "intro") setModal("");
         state(m);
+        // The reveal stays open while players chat after the game; it clears with the phase.
         setModal((v) =>
-          v === "rules" || (v === "role" && m.phase !== "lobby") ? v : "",
+          v === "rules" ||
+          (v === "role" && m.phase !== "lobby") ||
+          (v === "history" && m.phase === "end")
+            ? v
+            : "",
         );
       };
       socket.onclose = (e) => {
@@ -1713,6 +1718,16 @@ function App() {
                   {s.winner === "wolves" ? "หมาป่า" : "ชาวบ้าน"}ชนะ
                 </p>
               )}
+              {end && s.history && !s.gm && (
+                <button
+                  type="button"
+                  className="verdictReplay"
+                  onClick={() => setModal("history")}
+                >
+                  <ScrollText aria-hidden="true" />
+                  ดูประวัติเกม
+                </button>
+              )}
               </div>
               {s.gm ? (
                 <div className="panel">
@@ -2089,6 +2104,34 @@ function App() {
             onClick={() => setModal("")}
           >
             เข้าใจแล้ว
+          </button>
+        </ModalDialog>
+      )}
+      {modal === "history" && s?.history && (
+        <ModalDialog
+          key="history"
+          className="modal historyModal"
+          ariaLabel="ประวัติเกมทั้งหมด"
+          onClose={() => setModal("")}
+        >
+          {/* Focusing the X keeps a long log at its first round; the button at the end would scroll it to the bottom. */}
+          <button
+            type="button"
+            className="close"
+            data-autofocus=""
+            title="ปิด"
+            aria-label="ปิด"
+            onClick={() => setModal("")}
+          >
+            <X aria-hidden="true" />
+          </button>
+          <History rounds={s.history} ended reveal />
+          <button
+            type="button"
+            className="gold"
+            onClick={() => setModal("")}
+          >
+            กลับไปที่ห้อง
           </button>
         </ModalDialog>
       )}
