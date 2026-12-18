@@ -1,4 +1,4 @@
-# Werewolf · คืนหมอก ณ ลานสน
+# Werewolf · คืนหอนหลอนหมาป่า
 
 Prototype เว็บภาษาไทยสำหรับผู้คุมเกมหนึ่งคนและแปดที่นั่ง ใช้ Bun, React, Three.js และ LiveKit SFU
 
