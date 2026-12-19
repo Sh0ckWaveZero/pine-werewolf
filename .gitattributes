@@ -1,5 +1,7 @@
 # Keep LF so files copied into Linux containers work when cloned on Windows.
 Dockerfile text eol=lf
+# Git runs the hook with sh, which chokes on CRLF.
+.githooks/* text eol=lf
 *.yml text eol=lf
 *.ts text eol=lf
 *.tsx text eol=lf

@@ -65,6 +65,13 @@ try {
     }
     await response.body?.cancel();
   }
+  // A refused WebSocket says why, instead of answering like a missing route.
+  const refused = await fetch(new URL("ws", base), {
+    headers: { Origin: "https://other.example" },
+  });
+  assert.equal(refused.status, 403);
+  assert.match(await refused.text(), /PUBLIC_ORIGIN/);
+  assert.equal((await fetch(new URL("health", base))).status, 200);
   if (["127.0.0.1", "localhost"].includes(base.hostname)) {
     const host = base.pathname === "/" ? "play.example" : "games.example";
     const headers = { Host: host, "X-Forwarded-Proto": "https" };

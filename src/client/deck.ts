@@ -25,6 +25,12 @@ export function shuffle(
     return obj;
   });
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Eight cards fit two rows; nine or more take a third. Every row is centred, and the
+  // taller spread scales down so the names under the last row stay on the stage.
+  const rows = names.length > 8 ? 3 : 2,
+    columns = Math.ceil(names.length / rows),
+    rowGap = rows === 3 ? 262 : 282,
+    stage = [850, rows === 3 ? 816 : 610];
   let frame = 0,
     w = 0,
     h = 0;
@@ -45,19 +51,23 @@ export function shuffle(
   }
   function draw() {
     const t = (performance.now() - start) / 1000;
-    const scale = Math.min(w / 850, h / 610, 1.25);
+    const scale = Math.min(w / stage[0], h / stage[1], 1.25);
     cards.forEach((card, i) => {
+      const row = Math.floor(i / columns),
+        inRow = Math.min(columns, names.length - row * columns),
+        column = i % columns;
       const entry = reduce ? 1 : ease((t - i * 0.13) / 0.95),
         fly = reduce ? 1 : ease((t - 5 - i * 0.1) / 1.14),
         pick = reduce ? 0 : ease((t - 7) / 1.65);
       const wave = reduce ? 0 : ease((t - 2) * 3) * ease((5 - t) * 3);
-      const angle = (t - 2) * 5 + (i * Math.PI) / 4;
-      const tx = ((i % 4) - 1.5) * 192,
-        ty = i < 4 ? 141 : -141;
+      const angle = (t - 2) * 5 + (i * Math.PI * 2) / names.length;
+      const tx = (column - (inRow - 1) / 2) * 192,
+        ty = ((rows - 1) / 2 - row) * rowGap;
       const lift = i === mine ? pick : 0;
+      const centre = (names.length - 1) / 2;
       card.position.set(
         ((1 - entry) * (i % 2 ? 560 : -560) +
-          (Math.sin(angle) * 234 * wave + (i - 3.5) * 3) * (1 - fly) +
+          (Math.sin(angle) * 234 * wave + (i - centre) * 3) * (1 - fly) +
           tx * fly) *
           scale *
           (1 - lift),
@@ -71,7 +81,7 @@ export function shuffle(
         0.23 * wave,
         Math.cos(angle) * 0.69 * wave,
         (1 - entry) * 2 +
-          (1 - fly) * (i - 3.5) * 0.052 +
+          (1 - fly) * (i - centre) * 0.052 +
           wave * 0.32 * Math.sin(angle),
       );
       card.scale.setScalar(scale * (1 + lift * 0.58));

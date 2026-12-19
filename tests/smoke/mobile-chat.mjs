@@ -55,6 +55,22 @@ try {
   await mobile.mouse.click(195, 60);
   await mobile.locator('.mobileChatSheet[data-open="false"]').waitFor();
   assert.notEqual(await mobile.evaluate(() => getComputedStyle(document.body).overflow), "hidden");
+  // A message that arrives while the sheet is closed is unread. One that arrives while the
+  // sheet is open is already read when the sheet closes; the next one after that is unread.
+  await gmInput.fill("while closed");
+  await gmInput.press("Enter");
+  await toggle.locator(".unreadBadge").filter({ hasText: "1" }).waitFor();
+  await toggle.click();
+  await mobile.locator('.mobileChatSheet[data-open="true"]').waitFor();
+  await gmInput.fill("while open");
+  await gmInput.press("Enter");
+  await mobile.locator(".chatRow").filter({ hasText: "while open" }).waitFor({ state: "attached" });
+  await click(mobile, "ปิดแชต");
+  await mobile.locator('.mobileChatSheet[data-open="false"]').waitFor();
+  assert.equal(await toggle.locator(".unreadBadge").count(), 0, "a message read in the open sheet stays read");
+  await gmInput.fill("after close");
+  await gmInput.press("Enter");
+  await toggle.locator(".unreadBadge").filter({ hasText: "1" }).waitFor();
   // GM info is out of the player page on phones and opens from the crown icon.
   const host = mobile.locator(".mobileChatSheet .host");
   assert.equal(await host.isVisible(), false, "GM tile must not crowd the player page");
@@ -67,7 +83,7 @@ try {
   assert.equal(await host.isVisible(), false);
   // The Game Master keeps the same info inline.
   assert.equal(await gm.locator(".mobileInfoToggle").count(), 0);
-  console.log("PASS mobile chat unread, read, reply, and draft retention");
+  console.log("PASS mobile chat unread, read, reply, and draft retention, including what counts as unread");
 } finally {
   await browser.close();
 }

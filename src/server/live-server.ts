@@ -3,6 +3,7 @@ import {
   RoomServiceClient,
   TrackSource,
 } from "livekit-server-sdk";
+import { MAX_PLAYERS } from "../shared/roles";
 const {
   LIVEKIT_URL: url,
   LIVEKIT_API_KEY: key,
@@ -34,7 +35,8 @@ export class Conference {
     this.setup ??= service
       .createRoom({
         name: this.name,
-        maxParticipants: 9,
+        // The largest table plus the GM. The game server decides who ever receives a ticket.
+        maxParticipants: MAX_PLAYERS + 1,
         emptyTimeout: 180,
         departureTimeout: 120,
       })

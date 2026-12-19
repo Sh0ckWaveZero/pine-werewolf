@@ -55,6 +55,66 @@ function playZeroBell(ctx: AudioContext) {
   };
 }
 
+/** The gap between heartbeats: shorter the closer the clock is to zero. */
+function heartbeatPeriod(sec: number) {
+  return sec <= 1
+    ? 0.33
+    : sec === 2
+      ? 0.4
+      : sec === 3
+        ? 0.48
+        : sec === 4
+          ? 0.58
+          : sec === 5
+            ? 0.68
+            : sec === 6
+              ? 0.8
+              : 0.92;
+}
+
+/** How urgent the clock looks. */
+function countdownLevel(active: boolean, displayLeft: number) {
+  if (!active || !displayLeft) return "";
+  if (displayLeft <= 5) return "critical";
+  if (displayLeft <= 10) return "urgent";
+  return displayLeft <= 30 ? "warning" : "";
+}
+
+/** The bell that switches the game's sound and the countdown on and off. */
+function SoundButton({ muted, toggle }: { muted: boolean; toggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className="countSound"
+      aria-pressed={!muted}
+      aria-label="เสียงเกมและนับถอยหลัง"
+      title={muted ? "เปิดเสียงเกมและนับถอยหลัง" : "ปิดเสียงเกมและนับถอยหลัง"}
+      onClick={toggle}
+    >
+      {muted ? <BellOff aria-hidden="true" /> : <Bell aria-hidden="true" />}
+    </button>
+  );
+}
+
+/** The big digit over the board for the last ten seconds, and zero when time is up. */
+function CountOverlay({ seconds }: { seconds: number | null }) {
+  if (seconds === null) return null;
+  return (
+    <div className="countEffect" aria-hidden="true">
+      {seconds > 0 && seconds <= 3 && <div className="countVignette" />}
+      <div
+        key={seconds}
+        className={
+          "countDigit" +
+          (seconds === 0 ? " zero" : seconds > 5 ? " far" : "")
+        }
+      >
+        {seconds}
+      </div>
+    </div>
+  );
+}
+
 export function useCountdown(
   left: number,
   rev: number,
@@ -139,12 +199,18 @@ export function useCountdown(
   }, [active, displayLeft, rev, left, remainingMs]);
 
   const displayLeftRef = useRef(displayLeft);
-  displayLeftRef.current = displayLeft;
   const mutedRef = useRef(muted);
-  mutedRef.current = muted;
   const zeroTimerRef = useRef(0);
   const previous = useRef({ left: displayLeft, serverLeft: left, rev, active });
   useEffect(() => () => clearTimeout(zeroTimerRef.current), []);
+  // The latest values for the effects below, written after commit so render stays pure.
+  useEffect(() => {
+    displayLeftRef.current = displayLeft;
+    mutedRef.current = muted;
+  });
+  // The zero bell answers a phase change that arrives from the server, not a user
+  // event, so there is no event handler to run it in.
+  // eslint-disable-next-line react-doctor/no-event-handler
   useEffect(() => {
     const last = previous.current;
     previous.current = {
@@ -215,7 +281,9 @@ export function useCountdown(
   }, [phase, winner, muted]);
 
   const leftRef = useRef(displayLeft);
-  leftRef.current = displayLeft;
+  useEffect(() => {
+    leftRef.current = displayLeft;
+  });
   const heartbeatOn = !muted && active && displayLeft > 0 && displayLeft <= 10;
 
   useEffect(() => {
@@ -224,21 +292,6 @@ export function useCountdown(
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});
     const bus = ctx.createGain();
     bus.connect(ctx.destination);
-
-    const periodFor = (sec: number) =>
-      sec <= 1
-        ? 0.33
-        : sec === 2
-          ? 0.4
-          : sec === 3
-            ? 0.48
-            : sec === 4
-              ? 0.58
-              : sec === 5
-                ? 0.68
-                : sec === 6
-                  ? 0.8
-                  : 0.92;
 
     let nextBeat = ctx.currentTime + 0.02;
     const schedule = () => {
@@ -251,7 +304,7 @@ export function useCountdown(
         const sec = Math.max(1, Math.min(10, leftRef.current));
         const intensity = 0.8 + (10 - sec) * 0.05;
         playHeartbeat(ctx, bus, nextBeat, intensity);
-        nextBeat += periodFor(sec);
+        nextBeat += heartbeatPeriod(sec);
       }
     };
     schedule();
@@ -287,42 +340,8 @@ export function useCountdown(
     audio,
     muted,
     displayLeft,
-    level:
-      !active || !displayLeft
-        ? ""
-        : displayLeft <= 5
-          ? "critical"
-          : displayLeft <= 10
-            ? "urgent"
-            : displayLeft <= 30
-              ? "warning"
-              : "",
-    button: (
-      <button
-        type="button"
-        className="countSound"
-        aria-pressed={!muted}
-        aria-label="เสียงเกมและนับถอยหลัง"
-        title={muted ? "เปิดเสียงเกมและนับถอยหลัง" : "ปิดเสียงเกมและนับถอยหลัง"}
-        onClick={toggle}
-      >
-        {muted ? <BellOff aria-hidden="true" /> : <Bell aria-hidden="true" />}
-      </button>
-    ),
-    overlay:
-      seconds !== null ? (
-        <div className="countEffect" aria-hidden="true">
-          {seconds > 0 && seconds <= 3 && <div className="countVignette" />}
-          <div
-            key={seconds}
-            className={
-              "countDigit" +
-              (seconds === 0 ? " zero" : seconds > 5 ? " far" : "")
-            }
-          >
-            {seconds}
-          </div>
-        </div>
-      ) : null,
+    level: countdownLevel(active, displayLeft),
+    button: <SoundButton muted={muted} toggle={toggle} />,
+    overlay: <CountOverlay seconds={seconds} />,
   };
 }
