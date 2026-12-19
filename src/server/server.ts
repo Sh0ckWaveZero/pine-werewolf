@@ -1,8 +1,13 @@
 import { Conference } from "./live-server";
 import { parseTrustedProxyIPs, resolveClientIP } from "./client-ip";
 import { CreationQuota } from "./creation-quota";
-import { Game, type GmRound } from "../shared/game";
+import { Game, type GameSnapshot, type GmRound } from "../shared/game";
 import type { ServerWebSocket } from "bun";
+import {
+  RoomPersistence,
+  type RoomSnapshot,
+  type SavedPlayer,
+} from "./persistence";
 type SocketData = {
   external?: boolean;
   clientIP?: string;
@@ -25,6 +30,7 @@ type Player = {
   left?: boolean;
 };
 const rooms = new Map<string, Room>();
+const roomPersistence = new RoomPersistence();
 const sockets = new Set<Socket>();
 const rates = new WeakMap<Socket, { start: number; count: number }>();
 const creationQuota = new CreationQuota();
@@ -69,23 +75,33 @@ class Room {
   game?: Game;
   introUntil = 0;
   introTimer?: ReturnType<typeof setTimeout>;
+  introPaused = false;
+  introRemainingMs = 0;
   dealUntil = 0;
+  dealPaused = false;
+  dealRemainingMs = 0;
   opened = new Set<string>();
   accepted = new Set<string>();
   deal() {
     clearTimeout(this.introTimer);
     this.introUntil = 0;
+    this.introPaused = false;
+    this.introRemainingMs = 0;
     this.game = new Game(this.players.map((a) => a.id), { openingDay: true, quietFirstNight: true });
     this.rev++;
     this.opened.clear();
     this.accepted.clear();
     this.dealUntil = Date.now() + 30000;
+    this.dealPaused = false;
+    this.dealRemainingMs = 0;
     this.introTimer = setTimeout(() => this.beginGame(), 30000);
     this.broadcast();
   }
   beginGame() {
     clearTimeout(this.introTimer);
     this.dealUntil = 0;
+    this.dealPaused = false;
+    this.dealRemainingMs = 0;
     this.step();
     if (!this.gm.ws) this.setPaused(true);
     this.broadcast();
@@ -99,6 +115,9 @@ class Room {
   pausedMs = 0;
   paused = false;
   emptySince = 0;
+  private savedIntroSecond = -1;
+  private savedDealSecond = -1;
+  private savedGameSecond = -1;
   setPaused(paused: boolean) {
     if (paused === this.paused) return;
     this.paused = paused;
@@ -115,12 +134,12 @@ class Room {
       this.left = Math.ceil(ms / 1000);
     }
   }
-  remainingMs() {
+  remainingMs(now = Date.now()) {
     if (!this.left && !this.pausedMs && !this.deadline) return 0;
     return this.paused
       ? this.pausedMs
       : this.deadline
-        ? Math.max(0, this.deadline - Date.now())
+        ? Math.max(0, this.deadline - now)
         : 0;
   }
   chatSeq = 0;
@@ -140,14 +159,154 @@ class Room {
     return [this.gm, ...this.players];
   }
   get phase() {
-    return this.dealUntil
+    return this.dealUntil || this.dealPaused
       ? "deal"
-      : this.introUntil
+      : this.introUntil || this.introPaused
         ? "intro"
         : (this.game?.phase ?? "lobby");
   }
+  private remainingUntil(until: number, now: number) {
+    return until ? Math.max(0, until - now) : 0;
+  }
+  persist(now = Date.now()) {
+    if (rooms.get(this.code) !== this) return;
+    const savePlayer = (player: Player): SavedPlayer => ({
+      id: player.id,
+      name: player.name,
+      token: player.token,
+      bot: player.bot,
+      ready: player.ready,
+      mute: player.mute,
+      left: player.left,
+    });
+    const snapshot: RoomSnapshot = {
+      version: 1,
+      code: this.code,
+      phase: this.phase,
+      gm: savePlayer(this.gm),
+      players: this.players.map(savePlayer),
+      game: this.game?.snapshot(),
+      introRemainingMs: this.introPaused
+        ? this.introRemainingMs
+        : this.remainingUntil(this.introUntil, now),
+      dealRemainingMs: this.dealPaused
+        ? this.dealRemainingMs
+        : this.remainingUntil(this.dealUntil, now),
+      rev: this.rev,
+      left: this.left,
+      remainingMs: this.remainingMs(now),
+      paused: this.paused,
+      opened: [...this.opened],
+      accepted: [...this.accepted],
+      locked: [...this.locked],
+      chatSeq: this.chatSeq,
+      chat: structuredClone(this.chat),
+      emptySince: this.emptySince,
+    };
+    try {
+      roomPersistence.save(snapshot);
+    } catch {
+      lifecycleLog("persistence.write_failed");
+    }
+  }
+  persistTimerProgress(now: number) {
+    let changed = false;
+    if (this.introUntil) {
+      const second = Math.ceil(this.remainingUntil(this.introUntil, now) / 1000);
+      if (second !== this.savedIntroSecond) {
+        this.savedIntroSecond = second;
+        changed = true;
+      }
+    }
+    if (this.dealUntil) {
+      const second = Math.ceil(this.remainingUntil(this.dealUntil, now) / 1000);
+      if (second !== this.savedDealSecond) {
+        this.savedDealSecond = second;
+        changed = true;
+      }
+    }
+    if (this.deadline && !this.paused) {
+      const second = Math.ceil(this.remainingUntil(this.deadline, now) / 1000);
+      if (second !== this.savedGameSecond) {
+        this.savedGameSecond = second;
+        changed = true;
+      }
+    }
+    if (changed) this.persist(now);
+  }
+  pauseTransitionTimers(now = Date.now()) {
+    if (this.introUntil) {
+      this.introRemainingMs = this.remainingUntil(this.introUntil, now);
+      this.introUntil = 0;
+      this.introPaused = true;
+      clearTimeout(this.introTimer);
+    }
+    if (this.dealUntil) {
+      this.dealRemainingMs = this.remainingUntil(this.dealUntil, now);
+      this.dealUntil = 0;
+      this.dealPaused = true;
+      clearTimeout(this.introTimer);
+    }
+  }
+  resumeTransitionTimers() {
+    if (this.introPaused) {
+      this.introPaused = false;
+      this.introUntil = Date.now() + this.introRemainingMs;
+      this.introTimer = setTimeout(() => this.deal(), this.introRemainingMs);
+      this.introRemainingMs = 0;
+      this.persist();
+      return true;
+    }
+    if (this.dealPaused) {
+      this.dealPaused = false;
+      this.dealUntil = Date.now() + this.dealRemainingMs;
+      this.introTimer = setTimeout(() => this.beginGame(), this.dealRemainingMs);
+      this.dealRemainingMs = 0;
+      this.persist();
+      return true;
+    }
+    return false;
+  }
+  static restore(snapshot: RoomSnapshot, now = Date.now()) {
+    if (
+      !snapshot.code ||
+      !snapshot.gm ||
+      !Array.isArray(snapshot.players) ||
+      snapshot.players.length > 8 ||
+      !["lobby", "intro", "deal", "night", "dawn", "day", "vote", "end"].includes(snapshot.phase)
+    )
+      throw new Error("Invalid saved room");
+    const restorePlayer = (saved: SavedPlayer): Player => ({
+      ...saved,
+      camera: false,
+      joined: false,
+      lastTicket: 0,
+      ws: undefined,
+    });
+    const room = new Room(snapshot.code, restorePlayer(snapshot.gm));
+    room.players = snapshot.players.map(restorePlayer);
+    room.game = snapshot.game ? Game.restore(snapshot.game) : undefined;
+    room.rev = snapshot.rev;
+    room.left = snapshot.left;
+    room.pausedMs = snapshot.remainingMs;
+    room.paused = !!room.game && room.game.phase !== "end" && snapshot.phase !== "deal";
+    room.deadline = 0;
+    if (room.paused) room.left = Math.ceil(room.pausedMs / 1000);
+    room.introPaused = snapshot.phase === "intro";
+    room.introRemainingMs = Math.max(0, snapshot.introRemainingMs);
+    room.dealPaused = snapshot.phase === "deal";
+    room.dealRemainingMs = Math.max(0, snapshot.dealRemainingMs);
+    room.opened = new Set(snapshot.opened);
+    room.accepted = new Set(snapshot.accepted);
+    room.locked = new Set(snapshot.locked);
+    room.chatSeq = snapshot.chatSeq;
+    room.chat = structuredClone(snapshot.chat);
+    room.emptySince = snapshot.emptySince || now;
+    room.allLockedSince = 0;
+    return room;
+  }
   allowed(p: Player) {
-    if (this.dealUntil) return false;
+    if (this.dealUntil || this.dealPaused) return false;
     return (
       p === this.gm ||
       (!p.mute &&
@@ -217,6 +376,7 @@ class Room {
     }));
   }
   broadcast() {
+    this.persist();
     const g = this.game;
     // The per-round log holds every answer and ballot: the GM's alone until the game
     // ends, when it becomes the reveal everybody may read.
@@ -229,6 +389,7 @@ class Room {
         alive = !g?.dead.includes(p.id);
       const targets =
         !this.dealUntil &&
+        !this.dealPaused &&
         g &&
         alive &&
         !gm &&
@@ -246,6 +407,8 @@ class Room {
           phase: this.phase,
           dealRemaining: this.dealUntil
             ? Math.max(0, this.dealUntil - Date.now())
+            : this.dealPaused
+              ? this.dealRemainingMs
             : undefined,
           round: g?.round,
           quietNight: !!g?.quietNight,
@@ -253,6 +416,8 @@ class Room {
           remainingMs: this.remainingMs(),
           introRemaining: this.introUntil
             ? Math.max(0, this.introUntil - Date.now())
+            : this.introPaused
+              ? this.introRemainingMs
             : undefined,
           paused: this.paused,
           news:
@@ -292,7 +457,9 @@ class Room {
           targets,
           canChat:
             !this.dealUntil &&
+            !this.dealPaused &&
             !this.introUntil &&
+            !this.introPaused &&
             (this.phase === "night"
               ? !!wolf && alive
               : this.phase !== "dawn" && (alive || this.phase === "end")),
@@ -309,14 +476,14 @@ class Room {
             dead: g?.dead.includes(a.id),
             fate: g?.fate[a.id],
             opened:
-              this.dealUntil && (gm || a === p)
+              (this.dealUntil || this.dealPaused) && (gm || a === p)
                 ? this.opened.has(a.id)
                 : undefined,
             accepted:
-              this.dealUntil && (gm || a === p)
+              (this.dealUntil || this.dealPaused) && (gm || a === p)
                 ? this.accepted.has(a.id)
                 : undefined,
-            role: this.dealUntil
+            role: this.dealUntil || this.dealPaused
               ? gm || (a === p && this.opened.has(p.id))
                 ? g?.roles[a.id]
                 : undefined
@@ -374,9 +541,11 @@ class Room {
     const g = this.game;
     if (!g) {
       this.players = this.players.filter((a) => a !== p);
-      if (this.introUntil) {
+      if (this.introUntil || this.introPaused) {
         clearTimeout(this.introTimer);
         this.introUntil = 0;
+        this.introPaused = false;
+        this.introRemainingMs = 0;
         this.rev++;
       }
     } else {
@@ -385,7 +554,10 @@ class Room {
       p.ready = false;
       if (g.forfeit(p.id)) {
         if (g.phase === "end") {
+          clearTimeout(this.introTimer);
           this.dealUntil = 0;
+          this.dealPaused = false;
+          this.dealRemainingMs = 0;
           this.step();
         } else if (
           this.dealUntil &&
@@ -418,12 +590,13 @@ class Room {
   act(p: Player, m: any) {
     const g = this.game;
     if (m.type === "camera") p.camera = this.allowed(p) && !!m.value;
-    if (this.introUntil) {
+    if (this.introUntil || this.introPaused) {
       if (p === this.gm && m.type === "skipIntro" && m.rev === this.rev)
         this.deal();
       return;
     }
-    if (this.dealUntil) {
+    if (this.dealUntil || this.dealPaused) {
+      if (this.dealPaused) return;
       if (m.rev !== this.rev || Date.now() < this.dealUntil - 21000) return;
       if (p === this.gm) {
         if (m.type === "finishDeal") this.beginGame();
@@ -503,6 +676,8 @@ class Room {
         this.players.every((a) => a.ready && (a.bot || a.ws))
       ) {
         this.rev++;
+        this.introPaused = false;
+        this.introRemainingMs = 0;
         this.introUntil = Date.now() + 7000;
         this.introTimer = setTimeout(() => this.deal(), 7000);
         for (const a of this.players) a.camera = false;
@@ -537,18 +712,43 @@ class Room {
     this.broadcast();
   }
 }
+const restoreStartedAt = Date.now();
+let restoredCount = 0;
+let expiredCount = 0;
+for (const snapshot of roomPersistence.loadAll()) {
+  if (snapshot.emptySince && restoreStartedAt - snapshot.emptySince > 1_800_000) {
+    roomPersistence.delete(snapshot.code);
+    expiredCount++;
+    continue;
+  }
+  const room = Room.restore(snapshot, restoreStartedAt);
+  rooms.set(room.code, room);
+  room.persist(restoreStartedAt);
+  restoredCount++;
+}
+if (restoredCount || expiredCount)
+  lifecycleLog("rooms.restored", { rooms: restoredCount, expired: expiredCount });
+
 const roomTicker = setInterval(() => {
   const now = Date.now();
   for (const r of rooms.values()) {
+    r.persistTimerProgress(now);
     if (!r.all.some((a) => a.ws)) {
-      if (!r.emptySince) r.emptySince = now;
+      if (!r.emptySince) {
+        r.emptySince = now;
+        r.persist(now);
+      }
       else if (now - r.emptySince > 1_800_000) {
         void r.conference.close();
         rooms.delete(r.code);
+        roomPersistence.delete(r.code);
       }
       continue;
     }
-    r.emptySince = 0;
+    if (r.emptySince) {
+      r.emptySince = 0;
+      r.persist(now);
+    }
     if (r.allLocked()) {
       if (!r.allLockedSince) r.allLockedSince = now;
       else if (now - r.allLockedSince >= 1500) {
@@ -732,6 +932,7 @@ const server = Bun.serve<SocketData>({
                 return fail("ห้องเต็ม กรุณาลองอีกครั้ง");
               void old.conference.close();
               rooms.delete(code);
+              roomPersistence.delete(code);
             }
             let code;
             do {
@@ -764,6 +965,8 @@ const server = Bun.serve<SocketData>({
           ws.data = { ...ws.data, room: r, p };
           p.ws = ws;
           p.lastTicket = 0;
+          if (m.type === "resume" && p === r.gm)
+            r.resumeTransitionTimers();
           if (m.type === "create")
             lifecycleLog("room.created", { players: r.players.length });
           else if (m.type === "join")
@@ -809,6 +1012,7 @@ const server = Bun.serve<SocketData>({
             clearTimeout(r.introTimer);
             void r.conference.close();
             rooms.delete(r.code);
+            roomPersistence.delete(r.code);
             for (const a of r.all) a.ws?.close(4001);
           } else {
             r.leave(p);
@@ -848,10 +1052,14 @@ const server = Bun.serve<SocketData>({
       if (shuttingDown) return;
       const { room: r, p } = ws.data;
       if (r && p && p.ws === ws) {
+        if (rooms.get(r.code) !== r) return;
         r.drop(p);
         p.ws = undefined;
         p.camera = false;
-        if (p === r.gm && r.left) r.setPaused(true);
+        if (p === r.gm) {
+          r.pauseTransitionTimers();
+          if (r.left) r.setPaused(true);
+        }
         r.broadcast();
       }
     },
@@ -870,7 +1078,12 @@ async function shutdown(signal: string) {
   shuttingDown = true;
   clearInterval(roomTicker);
   const activeRooms = [...rooms.values()];
-  for (const room of activeRooms) clearTimeout(room.introTimer);
+  const shutdownAt = Date.now();
+  for (const room of activeRooms) {
+    clearTimeout(room.introTimer);
+    if (!room.emptySince) room.emptySince = shutdownAt;
+    room.persist(shutdownAt);
+  }
 
   lifecycleLog("server.shutdown_started", {
     signal,
@@ -912,6 +1125,7 @@ async function shutdown(signal: string) {
     ? undefined
     : outcome.results.filter((result) => result.status === "rejected").length;
   rooms.clear();
+  roomPersistence.close();
   lifecycleLog("server.shutdown_complete", {
     signal,
     forced: outcome.timedOut,
