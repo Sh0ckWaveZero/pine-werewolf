@@ -2,6 +2,7 @@ import { Conference } from "./live-server";
 import { parseTrustedProxyIPs, resolveClientIP } from "./client-ip";
 import { CreationQuota } from "./creation-quota";
 import { Game, type GameSnapshot, type GmRound } from "../shared/game";
+import { DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS } from "../shared/roles";
 import type { ServerWebSocket } from "bun";
 import {
   RoomPersistence,
@@ -36,11 +37,18 @@ const rates = new WeakMap<Socket, { start: number; count: number }>();
 const creationQuota = new CreationQuota();
 const trustedProxies = parseTrustedProxyIPs(process.env.TRUSTED_PROXY_IPS);
 let shuttingDown = false;
+/** True when the text is a well-formed URL whose origin is exactly that text: no path, query or hash. */
+function isExactOrigin(value: string) {
+  try {
+    return new URL(value).origin === value;
+  } catch {
+    return false;
+  }
+}
 const publicOrigin = process.env.PUBLIC_ORIGIN || undefined;
 if (
   publicOrigin &&
-  (!publicOrigin.startsWith("https://") ||
-    new URL(publicOrigin).origin !== publicOrigin)
+  (!publicOrigin.startsWith("https://") || !isExactOrigin(publicOrigin))
 )
   throw Error("PUBLIC_ORIGIN must be an HTTPS origin without path");
 
@@ -52,6 +60,8 @@ const make = (name: string, bot = false): Player => ({
   ready: bot,
   mute: false,
 });
+/** Twelve voices need longer than eight: the day grows by half a minute per seat above eight. */
+const daySeconds = (seats: number) => 180 + 30 * Math.max(0, seats - DEFAULT_PLAYERS);
 class Room {
   conference = new Conference();
   authorize(p: Player, joined = false) {
@@ -72,6 +82,8 @@ class Room {
     p.joined = false;
   }
   players: Player[] = [];
+  /** Seats at the table, GM not included. Fixed once the game starts. */
+  size = DEFAULT_PLAYERS;
   game?: Game;
   introUntil = 0;
   introTimer?: ReturnType<typeof setTimeout>;
@@ -182,6 +194,7 @@ class Room {
     const snapshot: RoomSnapshot = {
       version: 1,
       code: this.code,
+      size: this.size,
       phase: this.phase,
       gm: savePlayer(this.gm),
       players: this.players.map(savePlayer),
@@ -268,11 +281,16 @@ class Room {
     return false;
   }
   static restore(snapshot: RoomSnapshot, now = Date.now()) {
+    // Snapshots written before seats became adjustable have no size; every room had eight.
+    const size = snapshot.size ?? DEFAULT_PLAYERS;
     if (
       !snapshot.code ||
       !snapshot.gm ||
       !Array.isArray(snapshot.players) ||
-      snapshot.players.length > 8 ||
+      !Number.isInteger(size) ||
+      size < MIN_PLAYERS ||
+      size > MAX_PLAYERS ||
+      snapshot.players.length > size ||
       !["lobby", "intro", "deal", "night", "dawn", "day", "vote", "end"].includes(snapshot.phase)
     )
       throw new Error("Invalid saved room");
@@ -284,6 +302,7 @@ class Room {
       ws: undefined,
     });
     const room = new Room(snapshot.code, restorePlayer(snapshot.gm));
+    room.size = size;
     room.players = snapshot.players.map(restorePlayer);
     room.game = snapshot.game ? Game.restore(snapshot.game) : undefined;
     room.rev = snapshot.rev;
@@ -381,12 +400,25 @@ class Room {
     // The per-round log holds every answer and ballot: the GM's alone until the game
     // ends, when it becomes the reveal everybody may read.
     const reveal = g?.phase === "end" ? this.gmHistory(g) : undefined;
+    // How many ballots are in, never for whom, and the same for the GM and every player.
+    const voteProgress =
+      g && this.phase === "vote"
+        ? (() => {
+            const dead = new Set(g.dead);
+            const voters = this.players.filter((a) => !dead.has(a.id));
+            return {
+              cast: voters.filter((a) => g.choices[a.id] !== undefined).length,
+              total: voters.length,
+            };
+          })()
+        : undefined;
+    const dead = new Set(g?.dead ?? []);
     for (const p of this.all) {
       if (!p.ws) continue;
       if (p.joined) this.authorize(p);
       const gm = p === this.gm,
         wolf = g?.roles[p.id] === "wolf",
-        alive = !g?.dead.includes(p.id);
+        alive = !dead.has(p.id);
       const targets =
         !this.dealUntil &&
         !this.dealPaused &&
@@ -400,6 +432,7 @@ class Room {
         JSON.stringify({
           type: "state",
           code: this.code,
+          size: this.size,
           id: p.id,
           token: p.token,
           gm,
@@ -455,6 +488,7 @@ class Room {
           info: g && !gm ? this.describe(g.info(p.id)) : "",
           history: reveal ?? (gm && g ? this.gmHistory(g) : undefined),
           targets,
+          voteProgress,
           canChat:
             !this.dealUntil &&
             !this.dealPaused &&
@@ -473,7 +507,7 @@ class Room {
             camera: a.camera && this.shownAllowed(a, p),
             mute: a.mute,
             allowed: this.shownAllowed(a, p),
-            dead: g?.dead.includes(a.id),
+            dead: dead.has(a.id),
             fate: g?.fate[a.id],
             opened:
               (this.dealUntil || this.dealPaused) && (gm || a === p)
@@ -491,7 +525,7 @@ class Room {
                   a === p ||
                   (g?.phase === "end" && g.winner) ||
                   // The dead are shown with their roles, and wolves know their pack.
-                  g?.dead.includes(a.id) ||
+                  dead.has(a.id) ||
                   (wolf && g?.roles[a.id] === "wolf")
                 ? g?.roles[a.id]
                 : undefined,
@@ -516,7 +550,7 @@ class Room {
       intro: 0,
       night: this.game?.quietNight ? 30 : 60,
       dawn: 10,
-      day: 180,
+      day: daySeconds(this.size),
       vote: 30,
       lobby: 0,
       end: 0,
@@ -525,14 +559,14 @@ class Room {
     this.pausedMs = 0;
     this.deadline = this.left ? Date.now() + this.left * 1000 : 0;
     const g = this.game;
-    if (g && ["night", "vote"].includes(this.phase))
-      for (const a of this.players.filter(
-        (a) => a.bot && !g.dead.includes(a.id),
-      )) {
+    if (g && ["night", "vote"].includes(this.phase)) {
+      const fallen = new Set(g.dead);
+      for (const a of this.players.filter((a) => a.bot && !fallen.has(a.id))) {
         const options = g.targets(a.id).filter((t) => t !== "abstain");
         if (options.length)
           g.choose(a.id, options[Math.floor(Math.random() * options.length)]);
       }
+    }
   }
   /** Take a non-GM player out for good. Mid-game they forfeit and stay as a dead seat until reset. */
   leave(p: Player) {
@@ -586,6 +620,19 @@ class Room {
   advance() {
     this.game!.next();
     this.step();
+  }
+  /** The GM sets how many seats the lobby has. Bots that no longer fit leave; people never do. */
+  setSize(value: unknown) {
+    if (typeof value !== "number" || !Number.isInteger(value)) return;
+    const people = this.players.filter((a) => !a.bot).length;
+    const size = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, value, people));
+    if (size === this.size) return;
+    this.size = size;
+    lifecycleLog("room.resized", { seats: size });
+    for (const bot of [...this.players].reverse()) {
+      if (this.players.length <= size) break;
+      if (bot.bot) this.players = this.players.filter((a) => a !== bot);
+    }
   }
   act(p: Player, m: any) {
     const g = this.game;
@@ -659,8 +706,10 @@ class Room {
     }
     if (p === this.gm && this.rev === m.rev) {
       if (!g && m.type === "bots")
-        while (this.players.length < 8)
+        while (this.players.length < this.size)
           this.players.push(make("BOT " + (this.players.length + 1), true));
+      if (!g && m.type === "size" && !this.introUntil && !this.introPaused)
+        this.setSize(m.value);
       if (!g && m.type === "remove")
         this.players = this.players.filter((a) => {
           if (a.id !== m.target) return true;
@@ -672,7 +721,7 @@ class Room {
       if (
         !g &&
         m.type === "start" &&
-        this.players.length === 8 &&
+        this.players.length === this.size &&
         this.players.every((a) => a.ready && (a.bot || a.ws))
       ) {
         this.rev++;
@@ -715,19 +764,32 @@ class Room {
 const restoreStartedAt = Date.now();
 let restoredCount = 0;
 let expiredCount = 0;
+let failedCount = 0;
 for (const snapshot of roomPersistence.loadAll()) {
   if (snapshot.emptySince && restoreStartedAt - snapshot.emptySince > 1_800_000) {
     roomPersistence.delete(snapshot.code);
     expiredCount++;
     continue;
   }
-  const room = Room.restore(snapshot, restoreStartedAt);
-  rooms.set(room.code, room);
-  room.persist(restoreStartedAt);
-  restoredCount++;
+  // A room this build cannot read stays on disk for an operator or a newer build to look at.
+  try {
+    const room = Room.restore(snapshot, restoreStartedAt);
+    rooms.set(room.code, room);
+    room.persist(restoreStartedAt);
+    restoredCount++;
+  } catch (error) {
+    failedCount++;
+    lifecycleLog("rooms.restore_failed", {
+      reason: error instanceof Error ? error.message : "unknown",
+    });
+  }
 }
-if (restoredCount || expiredCount)
-  lifecycleLog("rooms.restored", { rooms: restoredCount, expired: expiredCount });
+if (restoredCount || expiredCount || failedCount)
+  lifecycleLog("rooms.restored", {
+    rooms: restoredCount,
+    expired: expiredCount,
+    failed: failedCount,
+  });
 
 const roomTicker = setInterval(() => {
   const now = Date.now();
@@ -800,10 +862,24 @@ const server = Bun.serve<SocketData>({
     }
     const mounted = u.pathname.startsWith("/werewolf/");
     const path = mounted ? u.pathname.slice("/werewolf".length) : u.pathname;
+    // Liveness for uptime checks and the container's own health check: no room data.
+    if (path === "/health")
+      return Response.json(
+        { ok: true },
+        { headers: { "Cache-Control": "no-store" } },
+      );
     const origin = req.headers.get("origin");
     // TLS terminates at the proxy. Keep the request host for same-origin checks.
     if (req.headers.get("x-forwarded-proto") === "https") u.protocol = "https:";
     const expectedOrigin = publicOrigin ?? u.origin;
+    // Say why: a refused upgrade used to look like a missing route and cost an evening of hunting.
+    if (path === "/ws" && origin !== expectedOrigin)
+      return new Response(
+        "WebSocket refused: the page must be served from " +
+          expectedOrigin +
+          ". Behind a TLS proxy send X-Forwarded-Proto: https, or set PUBLIC_ORIGIN.",
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
     if (
       path === "/ws" &&
       origin === expectedOrigin &&
@@ -896,6 +972,7 @@ const server = Bun.serve<SocketData>({
                 phase: room.phase,
                 round: room.game?.round ?? 0,
                 players: room.players.length,
+                size: room.size,
                 activeHere: !!match.ws,
               });
             }
@@ -954,7 +1031,7 @@ const server = Bun.serve<SocketData>({
               if (p.ws) r.drop(p);
               p.ws?.close(4003);
             } else if (m.type === "join" && name) {
-              if (r.game || r.players.length >= 8)
+              if (r.game || r.players.length >= r.size)
                 return fail("ห้องเต็มหรือเกมเริ่มแล้ว");
               if (r.all.some((a) => a.name === name))
                 return fail("มีคนใช้ชื่อนี้แล้ว");
@@ -968,7 +1045,7 @@ const server = Bun.serve<SocketData>({
           if (m.type === "resume" && p === r.gm)
             r.resumeTransitionTimers();
           if (m.type === "create")
-            lifecycleLog("room.created", { players: r.players.length });
+            lifecycleLog("room.created", { seats: r.size });
           else if (m.type === "join")
             lifecycleLog("room.joined", { players: r.players.length });
           else if (m.type === "resume")
@@ -1028,6 +1105,7 @@ const server = Bun.serve<SocketData>({
             "choose",
             "lock",
             "bots",
+            "size",
             "remove",
             "start",
             "skipIntro",

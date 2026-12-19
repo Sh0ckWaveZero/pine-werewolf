@@ -1,0 +1,67 @@
+#!/bin/sh
+# Runs before every commit: typecheck, unit tests, and React Doctor on the staged files.
+#
+# Git only uses it after `git config core.hooksPath .githooks`, once per clone.
+# `git commit --no-verify` skips it for a single commit.
+#
+# The typecheck and the tests read the working tree, not only what is staged, exactly
+# as they do when run by hand. React Doctor blocks on errors; warnings pass.
+
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin"
+export PATH
+
+if ! command -v bun >/dev/null 2>&1; then
+  echo "pre-commit: bun was not found. Install it from https://bun.sh, or commit with --no-verify." >&2
+  exit 1
+fi
+if [ ! -x node_modules/.bin/react-doctor ]; then
+  echo "pre-commit: dependencies are missing. Run bun install, or commit with --no-verify." >&2
+  exit 1
+fi
+
+log=$(mktemp -t werewolf-pre-commit)
+trap 'rm -f "$log"' EXIT
+
+echo "pre-commit: typecheck"
+bun run check >"$log" 2>&1 || {
+  cat "$log"
+  exit 1
+}
+
+echo "pre-commit: unit tests"
+bun test >"$log" 2>&1 || {
+  cat "$log"
+  exit 1
+}
+
+# React Doctor reads the staged files from the index, and refuses to start while a configuration
+# file such as package.json differs between the index and the working tree, even when nothing it
+# can scan is staged. So the staged files are listed here first, with the extensions React Doctor
+# scans: with nothing to scan the step is skipped, and while a configuration file is pending the
+# same files are scanned from the working tree instead.
+# The pathspecs are separate words on purpose.
+# shellcheck disable=SC2086
+source_pathspecs='*.astro *.ts *.tsx *.js *.jsx *.mts *.mjs :(icase)*.html'
+staged=$(git diff --cached --name-only --diff-filter=ACMR -- $source_pathspecs)
+if [ -z "$staged" ]; then
+  echo "pre-commit: React Doctor skipped, no staged source files"
+  exit 0
+fi
+
+echo "pre-commit: React Doctor on the staged files"
+NO_COLOR=1 node_modules/.bin/react-doctor --staged --no-telemetry >"$log" 2>&1
+code=$?
+if [ "$code" -eq 0 ]; then
+  cat "$log"
+elif grep -q 'configuration differs between the index and worktree' "$log"; then
+  # The sentence is that of react-doctor 0.9.23. If a later version words it differently, its
+  # message is shown and the commit stops, as it did before this fallback existed.
+  echo "pre-commit: a configuration file differs between the index and the working tree,"
+  echo "pre-commit: so the staged source files are scanned as they are in the working tree"
+  git diff --cached --name-only -z --diff-filter=ACMR -- $source_pathspecs |
+    NO_COLOR=1 xargs -0 node_modules/.bin/react-doctor --no-telemetry
+  code=$?
+else
+  cat "$log"
+fi
+exit "$code"

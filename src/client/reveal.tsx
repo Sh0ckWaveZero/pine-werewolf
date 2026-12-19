@@ -97,8 +97,9 @@ export function Deal({
             Math.max(0.8, (9000 - (performance.now() - start)) / 1000),
           )
         : undefined;
+    const count = initial.current.length;
     const sounds: { at: number; kind: DealCueKind; index: number }[] = [
-      ...Array.from({ length: 8 }, (_, i) => ({
+      ...Array.from({ length: count }, (_, i) => ({
         at: i * 130,
         kind: "summon" as const,
         index: i,
@@ -108,7 +109,7 @@ export function Deal({
         kind: "riffle" as const,
         index: i,
       })),
-      ...Array.from({ length: 8 }, (_, i) => ({
+      ...Array.from({ length: count }, (_, i) => ({
         at: 5100 + i * 140,
         kind: "deal" as const,
         index: i,
@@ -140,94 +141,135 @@ export function Deal({
     if (me.role && !me.accepted && audio.current)
       return playRoleReveal(audio.current, me.role);
   }, [me.role, me.accepted, audio]);
-  const title = !ready
-    ? time < 2000
-      ? "สำรับคืนหอน"
-      : time < 5000
-        ? "กำลังสับไพ่"
-        : time < 7000
-          ? "แจกไพ่ให้ทุกคน"
-          : "ชะตาถูกกำหนดแล้ว"
-    : gm
-      ? "รอผู้เล่นเปิดการ์ด"
-      : me.accepted
-        ? "รับทราบแล้ว"
-        : "บทบาทของคุณ";
   return (
     <section className="deal">
       <div className="dealSound">{bell}</div>
       <div className="dealTitle">
         <small>✦　WEREWOLF　✦</small>
-        <h2>{title}</h2>
+        <h2>{dealTitle(time, ready, gm, !!me.accepted)}</h2>
       </div>
       {!ready ? (
         <div key="shuffle" className="deckStage" ref={deck} />
       ) : gm ? (
-        <div className="dealList">
-          {players.map((a) => (
-            <div key={a.id}>
-              {a.role && (
-                <div className={"dealThumb " + a.role} aria-hidden="true" />
-              )}
-              <strong>
-                {a.name}
-                {a.role && <small>{details[a.role][1]}</small>}
-              </strong>
-              <span>
-                {a.bot || a.accepted
-                  ? "✓ รับทราบแล้ว"
-                  : a.opened
-                    ? "เปิดแล้ว"
-                    : "ยังไม่เปิด"}
-              </span>
-            </div>
-          ))}
-        </div>
+        <DealList players={players} />
       ) : (
-        <div className="dealView">
-          {!me.role || me.accepted ? (
-            <button
-              type="button"
-              className="deckBack full holoCard"
-              aria-label={me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
-              disabled={me.accepted}
-              onClick={() => {
-                startGyro(); // the flip tap is the user gesture iOS needs for its motion prompt
-                if (audio.current) playDealCue(audio.current, "flip");
-                act("flip");
-              }}
-            >
-              <HoloLayers />
-              {me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
-            </button>
-          ) : (
-            <RoleCard role={me.role} />
-          )}
-        </div>
+        <PlayerDeal me={me} act={act} audio={audio} />
       )}
-      <div className="dealFoot">
-        {ready && gm && (
-          <button
-            type="button"
-            className="gold"
-            onClick={() => act("finishDeal")}
-          >
-            เริ่มช่วงกลางวัน
-          </button>
-        )}
-        {ready && !gm && me.role && !me.accepted && (
-          <button type="button" className="gold" onClick={() => act("ack")}>
-            รับทราบ
-          </button>
-        )}
-        <small>
-          {ready
-            ? "เข้าสู่ช่วงกลางวันอัตโนมัติใน " +
-              Math.max(0, Math.ceil((30000 - time) / 1000)) +
-              " วินาที"
-            : "กล้องและไมค์ปิดชั่วคราวระหว่างแจกไพ่"}
-        </small>
-      </div>
+      <DealFoot time={time} ready={ready} gm={gm} me={me} act={act} />
     </section>
+  );
+}
+
+/** What the heading says while the cards are summoned, shuffled and dealt. */
+function dealTitle(time: number, ready: boolean, gm: boolean, accepted: boolean) {
+  if (!ready)
+    return time < 2000
+      ? "สำรับคืนหอน"
+      : time < 5000
+        ? "กำลังสับไพ่"
+        : time < 7000
+          ? "แจกไพ่ให้ทุกคน"
+          : "ชะตาถูกกำหนดแล้ว";
+  return gm ? "รอผู้เล่นเปิดการ์ด" : accepted ? "รับทราบแล้ว" : "บทบาทของคุณ";
+}
+
+/** The GM's list of who has opened a card and who has acknowledged their role. */
+function DealList({ players }: { players: Seat[] }) {
+  return (
+    <div className="dealList">
+      {players.map((a) => (
+        <div key={a.id}>
+          {a.role && (
+            <div className={"dealThumb " + a.role} aria-hidden="true" />
+          )}
+          <strong>
+            {a.name}
+            {a.role && <small>{details[a.role][1]}</small>}
+          </strong>
+          <span>
+            {a.bot || a.accepted
+              ? "✓ รับทราบแล้ว"
+              : a.opened
+                ? "เปิดแล้ว"
+                : "ยังไม่เปิด"}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The player's own card: face down until tapped, then their role. */
+function PlayerDeal({
+  me,
+  act,
+  audio,
+}: {
+  me: Seat;
+  act: (action: string) => void;
+  audio: RefObject<AudioContext | null>;
+}) {
+  return (
+    <div className="dealView">
+      {!me.role || me.accepted ? (
+        <button
+          type="button"
+          className="deckBack full holoCard"
+          aria-label={me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
+          disabled={me.accepted}
+          onClick={() => {
+            startGyro(); // the flip tap is the user gesture iOS needs for its motion prompt
+            if (audio.current) playDealCue(audio.current, "flip");
+            act("flip");
+          }}
+        >
+          <HoloLayers />
+          {me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
+        </button>
+      ) : (
+        <RoleCard role={me.role} />
+      )}
+    </div>
+  );
+}
+
+/** Under the cards: the way onward, and when the day starts by itself. */
+function DealFoot({
+  time,
+  ready,
+  gm,
+  me,
+  act,
+}: {
+  time: number;
+  ready: boolean;
+  gm: boolean;
+  me: Seat;
+  act: (action: string) => void;
+}) {
+  return (
+    <div className="dealFoot">
+      {ready && gm && (
+        <button
+          type="button"
+          className="gold"
+          onClick={() => act("finishDeal")}
+        >
+          เริ่มช่วงกลางวัน
+        </button>
+      )}
+      {ready && !gm && me.role && !me.accepted && (
+        <button type="button" className="gold" onClick={() => act("ack")}>
+          รับทราบ
+        </button>
+      )}
+      <small>
+        {ready
+          ? "เข้าสู่ช่วงกลางวันอัตโนมัติใน " +
+            Math.max(0, Math.ceil((30000 - time) / 1000)) +
+            " วินาที"
+          : "กล้องและไมค์ปิดชั่วคราวระหว่างแจกไพ่"}
+      </small>
+    </div>
   );
 }

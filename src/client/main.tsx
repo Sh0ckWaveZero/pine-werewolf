@@ -1,4 +1,10 @@
-import React, { useEffect, useId, useState, useRef } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   BookOpen,
@@ -32,12 +38,19 @@ import {
   RotateCcw,
   ScrollText,
   Lock,
+  WifiOff,
 } from "lucide-react";
 import "@fontsource/cinzel/latin-700.css";
 import "@fontsource/noto-sans-thai/thai-400.css";
 import "@fontsource/noto-sans-thai/thai-600.css";
 import "./style.css";
-import { roleCounts } from "../shared/roles";
+import {
+  DEFAULT_PLAYERS,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  roleCountsFor,
+} from "../shared/roles";
+import { seatRing } from "./seats";
 import { PawPrint, Eye, Cross, House } from "lucide-react";
 const roleIcons = { wolf: PawPrint, seer: Eye, doctor: Cross, villager: House };
 import { useCountdown } from "./countdown";
@@ -110,6 +123,8 @@ type State = {
   id: string;
   gm: boolean;
   code: string;
+  /** Seats in the room, the GM not included. */
+  size?: number;
   phase: string;
   dealRemaining?: number;
   introRemaining?: number;
@@ -125,9 +140,12 @@ type State = {
   history?: GmRound[];
   info: string;
   targets: string[];
+  /** Ballots in during a vote, never for whom. */
+  voteProgress?: { cast: number; total: number };
   canChat: boolean;
   chat: {
-    id?: number;
+    /** Every message carries the server's sequence number, so the list keys on it. */
+    id: number;
     from?: string;
     name: string;
     text: string;
@@ -246,17 +264,22 @@ function Scene({ fire = false, lit = true }) {
   const ref = useRef<HTMLDivElement>(null);
   const handle = useRef<{ setLit: (on: boolean) => void } | null>(null);
   const litRef = useRef(lit);
-  litRef.current = lit;
+  useEffect(() => {
+    litRef.current = lit;
+  });
   useEffect(() => {
     let stop: (() => void) | undefined,
       active = true;
-    import("./scene").then((s) => {
-      if (!active) return;
-      const mounted = s.mount(ref.current!, fire, litRef.current);
-      if (!mounted) return;
-      stop = mounted.stop;
-      handle.current = mounted;
-    });
+    // Without WebGL 2, or when the chunk fails to load, the page keeps its still background.
+    import("./scene")
+      .then((s) => {
+        if (!active) return;
+        const mounted = s.mount(ref.current!, fire, litRef.current);
+        if (!mounted) return;
+        stop = mounted.stop;
+        handle.current = mounted;
+      })
+      .catch(() => {});
     return () => {
       active = false;
       handle.current = null;
@@ -451,45 +474,57 @@ function Feed({
         aria-hidden="true"
         style={{ opacity: show ? 1 : 0 }}
       />
-      {!show &&
-        (card && p.role ? (
-          <>
-            <div
-              className={"seatRole " + p.role + (p.dead ? " deadCard" : "")}
-              aria-hidden="true"
-            >
-              <div className={"seatCard3d" + (flipped ? " isFlipped" : "")}>
-                <div className="seatCardFace front">
-                  <div className="seatRoleQuad" />
-                </div>
-                <div className="seatCardFace back" />
-              </div>
-            </div>
-            {p.dead && (
-              <span className="seatDeadMark" aria-hidden="true">
-                <DeadIcon fate={p.fate} />
-              </span>
-            )}
-          </>
-        ) : card ? (
-          <>
-            <div
-              className={"seatRole hidden" + (p.dead ? " deadCard" : "")}
-              aria-hidden="true"
-            />
-            {p.dead && (
-              <span className="seatDeadMark" aria-hidden="true">
-                <DeadIcon fate={p.fate} />
-              </span>
-            )}
-          </>
-        ) : p.dead ? (
-          <DeadIcon fate={p.fate} />
-        ) : (
-          <UserRound aria-hidden="true" />
-        ))}
+      {!show && <SeatPicture p={p} card={card} flipped={flipped} />}
     </>
   );
+}
+/** What a seat shows while no camera is on: the role card, a face-down card, or a mark for the dead. */
+function SeatPicture({
+  p,
+  card,
+  flipped,
+}: {
+  p: Person;
+  card: boolean;
+  flipped: boolean;
+}) {
+  if (card && p.role)
+    return (
+      <>
+        <div
+          className={"seatRole " + p.role + (p.dead ? " deadCard" : "")}
+          aria-hidden="true"
+        >
+          <div className={"seatCard3d" + (flipped ? " isFlipped" : "")}>
+            <div className="seatCardFace front">
+              <div className="seatRoleQuad" />
+            </div>
+            <div className="seatCardFace back" />
+          </div>
+        </div>
+        {p.dead && (
+          <span className="seatDeadMark" aria-hidden="true">
+            <DeadIcon fate={p.fate} />
+          </span>
+        )}
+      </>
+    );
+  if (card)
+    return (
+      <>
+        <div
+          className={"seatRole hidden" + (p.dead ? " deadCard" : "")}
+          aria-hidden="true"
+        />
+        {p.dead && (
+          <span className="seatDeadMark" aria-hidden="true">
+            <DeadIcon fate={p.fate} />
+          </span>
+        )}
+      </>
+    );
+  if (p.dead) return <DeadIcon fate={p.fate} />;
+  return <UserRound aria-hidden="true" />;
 }
 const supportsPopover =
   typeof HTMLElement !== "undefined" &&
@@ -513,7 +548,12 @@ function ModalDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+
+  // The latest close callback for the dialog's close listener, written after
+  // commit so render stays pure.
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   useEffect(() => {
     const dialog = ref.current!;
@@ -613,99 +653,329 @@ function ChoiceModal({
     </ModalDialog>
   );
 }
-function App() {
-  const [choice, setChoice] = useState(""),
-    [confirmKind, setConfirmKind] = useState<"" | "leave" | "next">(""),
-    [inviteLink, setInviteLink] = useState("");
-  const [mobileChatOpen, setMobileChatOpen] = useState(false),
-    [mobileInfoOpen, setMobileInfoOpen] = useState(false),
-    [unreadChat, setUnreadChat] = useState(0);
 
-  const [s, state] = useState<State>(),
-    [modal, setModal] = useState(invite ? "join" : ""),
-    [name, setName] = useState(""),
-    [code, setCode] = useState(invite),
-    [notice, note] = useState(""),
-    [liveNotice, setLiveNotice] = useState(""),
-    [formError, setFormError] = useState(""),
-    [sound, audio] = useState(false),
-    [full, fullscreen] = useState(false),
-    season = useSeason(),
-    [online, status] = useState(false),
-    [av, setAv] = useState("connecting"),
-    [draft, write] = useState(""),
-    [liveRooms, setLiveRooms] = useState<LiveRoomSummary[]>([]),
-    [verdictModal, setVerdictModal] = useState<{
-      verdict: ClientVerdict;
-      initialFlipped: boolean;
-      auto?: boolean;
-    } | null>(null),
-    [gmSeenVerdict, setGmSeenVerdict] = useState(0),
-    [flippedSeats, setFlippedSeats] = useState<Record<string, boolean>>({}),
-    [, refresh] = useState(0);
-  useEffect(() => {
-    setChoice("");
-    setConfirmKind((v) => (v === "next" ? "" : v));
-  }, [s?.rev, s?.id, online, s?.paused]);
-  useEffect(() => {
-    if (!s) {
-      setConfirmKind("");
-      setInviteLink("");
+type Season = ReturnType<typeof useSeason>;
+type Countdown = ReturnType<typeof useCountdown>;
+type Toast = (msg: string) => void;
+type SetModal = React.Dispatch<React.SetStateAction<string>>;
+type SetChoice = React.Dispatch<React.SetStateAction<string>>;
+type SetConfirmKind = React.Dispatch<React.SetStateAction<"" | "leave" | "next">>;
+/** Why the verdict card is on screen: a new verdict opened it, or the GM asked to see it again. */
+type VerdictCard = "auto" | "manual" | null;
+type SetVerdictCard = React.Dispatch<React.SetStateAction<VerdictCard>>;
+
+/** Whether one of a player's own tracks of a kind is live and enabled. */
+function mediaEnabled(id: string, kind: string) {
+  return !!media.streams
+    .get(id)
+    ?.getTracks()
+    .some((t) => t.kind === kind && t.enabled && t.readyState === "live");
+}
+/** Asks the server which saved rooms are still live, when a socket is open. */
+function probeSavedRooms(
+  setLiveRooms: React.Dispatch<React.SetStateAction<LiveRoomSummary[]>>,
+) {
+  const saved = loadSavedRooms();
+  if (saved.length === 0) {
+    setLiveRooms([]);
+    return;
+  }
+  if (ws?.readyState === 1) {
+    send({
+      type: "probe",
+      sessions: saved.map(({ code, token }) => ({ code, token })),
+    });
+  }
+}
+/** Everything the room's pieces need to know about the current state, worked out in one place. */
+function roomFacts(s: State | undefined) {
+  const me = s?.people.find((a) => a.id === s.id),
+    players = s?.people.slice(1) ?? [],
+    gm = s?.people[0],
+    // An older server does not send the size; its rooms have eight seats.
+    seats = s?.size ?? DEFAULT_PLAYERS,
+    ring = seatRing(seats),
+    humans = players.filter((a) => !a.bot).length,
+    lobby = s?.phase === "lobby",
+    end = s?.phase === "end",
+    daylight =
+      s?.phase === "dawn" ||
+      s?.phase === "day" ||
+      s?.phase === "vote",
+    actionable = s?.phase === "night" || s?.phase === "vote",
+    targetIds = new Set(s?.targets ?? []),
+    readyCount = players.filter((player) => player.ready && player.online).length,
+    allPlayersReady = players.length === seats && readyCount === seats;
+  const playerName = (id: string) =>
+    s?.people.find((a) => a.id === id)?.name || "ข้ามโหวต";
+  const act = (type: string, target?: string, value?: boolean | number) =>
+    send({ type, target, value, rev: s?.rev });
+  return {
+    me,
+    players,
+    gm,
+    seats,
+    ring,
+    humans,
+    lobby,
+    end,
+    daylight,
+    actionable,
+    targetIds,
+    readyCount,
+    allPlayersReady,
+    playerName,
+    act,
+  };
+}
+type Room = ReturnType<typeof roomFacts>;
+/** What the game socket needs from the app to pass on what the server says. */
+type SocketHost = {
+  setStatus: React.Dispatch<React.SetStateAction<boolean>>;
+  setAv: React.Dispatch<React.SetStateAction<string>>;
+  refresh: React.Dispatch<React.SetStateAction<number>>;
+  toast: Toast;
+  setLiveRooms: React.Dispatch<React.SetStateAction<LiveRoomSummary[]>>;
+  setState: React.Dispatch<React.SetStateAction<State | undefined>>;
+  setFormError: React.Dispatch<React.SetStateAction<string>>;
+  setModal: SetModal;
+  modalRef: React.RefObject<string>;
+  resumingRef: React.RefObject<{ code: string; auto: boolean } | null>;
+};
+/** Opens the game socket and keeps it reconnecting. Returns what closes it for good. */
+function openGameSocket(h: SocketHost) {
+  const activeCodeRef = { current: "" },
+    lastMediaPhaseRef = { current: { room: "", phase: "" } };
+  let stopped = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: number | undefined;
+  let stableTimer: number | undefined;
+  function clearStableTimer() {
+    if (stableTimer !== undefined) {
+      window.clearTimeout(stableTimer);
+      stableTimer = undefined;
     }
-  }, [s]);
-  useEffect(() => setFormError(""), [modal, name, code]);
-  const modalRef = useRef(modal);
-  modalRef.current = modal;
-  const nameId = useId(),
-    codeId = useId(),
-    formErrorId = useId(),
-    inviteInputId = useId(),
-    readyCountId = useId();
+  }
+  function scheduleReconnect(delay: number) {
+    if (stopped) return;
+    if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = undefined;
+      connect();
+    }, delay);
+  }
+  function connect() {
+    if (stopped) return;
+    const endpoint = new URL("ws", gameRoot);
+    endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = (ws = new WebSocket(endpoint));
+    let requested = false;
+    const current = (media = createLazyMedia(
+      send,
+      () => h.refresh((n) => n + 1),
+      h.toast,
+    ));
+    h.setAv("connecting");
+    socket.onopen = () => {
+      if (stopped) {
+        socket.close(1000, "Page closed");
+        return;
+      }
+      h.setStatus(true);
+      clearStableTimer();
+      stableTimer = window.setTimeout(() => {
+        stableTimer = undefined;
+        if (!stopped && ws === socket && socket.readyState === WebSocket.OPEN)
+          reconnectAttempt = 0;
+      }, 10_000);
+      const currentInvite =
+        new URLSearchParams(location.search).get("room") || "";
+      const tabSaved = loadTabSession();
+      if (tabSaved && (!currentInvite || currentInvite === tabSaved.code)) {
+        h.resumingRef.current = { code: tabSaved.code, auto: true };
+        send({ type: "resume", code: tabSaved.code, token: tabSaved.token });
+      } else {
+        probeSavedRooms(h.setLiveRooms);
+      }
+    };
+    socket.onmessage = (e) => {
+      if (stopped || ws !== socket) return;
+      const m = JSON.parse(e.data);
+      if (m.type === "state" || m.type === "probeResult") {
+        reconnectAttempt = 0;
+        clearStableTimer();
+      }
+      if (m.type === "probeResult") {
+        const list = Array.isArray(m.rooms)
+          ? (m.rooms as LiveRoomSummary[])
+          : [];
+        pruneSavedRooms(list.map((r) => r.code));
+        h.setLiveRooms(list);
+        return;
+      }
+      if (m.type === "error") {
+        if (h.resumingRef.current) {
+          const failed = h.resumingRef.current;
+          h.resumingRef.current = null;
+          clearTabSession();
+          removeSavedRoom(failed.code);
+          h.setLiveRooms((list) => list.filter((r) => r.code !== failed.code));
+          h.setState(undefined);
+          if (!failed.auto) {
+            if (
+              h.modalRef.current === "create" ||
+              h.modalRef.current === "join"
+            ) {
+              h.setFormError(m.error);
+            } else {
+              h.toast(m.error);
+            }
+          } else {
+            probeSavedRooms(h.setLiveRooms);
+          }
+        } else {
+          if (h.modalRef.current === "create" || h.modalRef.current === "join") {
+            h.setFormError(m.error);
+          } else {
+            h.toast(m.error);
+          }
+        }
+        return;
+      }
+      if (m.type === "tick") {
+        h.setState((old) =>
+          old ? { ...old, left: m.left, remainingMs: m.remainingMs } : old,
+        );
+        return;
+      }
+      if (m.type === "ticket") {
+        current
+          .connect(m.url, m.token)
+          .then(() => {
+            if (ws === socket) send({ type: "mediaJoined" });
+          })
+          .catch(() => {
+            if (ws === socket) h.setAv("error");
+          });
+        return;
+      }
+      if (m.type === "mediaStatus") {
+        h.setAv(m.ok ? "ready" : m.offline ? "offline" : "error");
+        return;
+      }
+      if (m.type !== "state") return;
+      h.resumingRef.current = null;
+      activeCodeRef.current = m.code;
+      const me = m.people.find((p: Person) => p.id === m.id);
+      saveTabSession({ code: m.code, token: m.token });
+      upsertSavedRoom({
+        code: m.code,
+        token: m.token,
+        name: me?.name,
+        gm: !!m.gm,
+      });
+      h.setLiveRooms([]);
+      const stopWolfTracks =
+        me.role === "wolf" &&
+        !me.dead &&
+        lastMediaPhaseRef.current.room === m.code &&
+        lastMediaPhaseRef.current.phase === "vote" &&
+        m.phase === "night";
+      media.sync(
+        m.id,
+        m.people
+          .filter((p: Person) => p.id !== m.id && p.online && !p.bot)
+          .map((p: Person) => p.id),
+        me.allowed,
+        m.gm,
+        // Apply the private night audience before changing or stopping any local tracks.
+        me.role === "wolf" &&
+          !me.dead &&
+          (m.phase === "night" || m.phase === "dawn")
+          ? [
+              m.people[0].id,
+              ...m.people
+                .filter(
+                  (p: Person) =>
+                    p.allowed &&
+                    !p.dead &&
+                    p.id !== m.id &&
+                    p.id !== m.people[0].id,
+                )
+                .map((p: Person) => p.id),
+            ]
+          : undefined,
+        // A mic left open for public introductions must not carry into the
+        // private wolf channel. Players can choose to turn it back on.
+        stopWolfTracks,
+      );
+      lastMediaPhaseRef.current = { room: m.code, phase: m.phase };
+      if (!requested) {
+        requested = true;
+        send({ type: "mediaTicket" });
+      }
+      if (m.phase === "intro") h.setModal("");
+      h.setState(m);
+      // The reveal stays open while players chat after the game; it clears with the phase.
+      h.setModal((v) =>
+        v === "rules" ||
+        (v === "role" && m.phase !== "lobby") ||
+        (v === "history" && m.phase === "end")
+          ? v
+          : "",
+      );
+    };
+    socket.onclose = (e) => {
+      clearStableTimer();
+      if (ws !== socket) {
+        current.close();
+        return;
+      }
+      h.setStatus(false);
+      current.close();
+      if (stopped) return;
+      if (e.code === 4001) {
+        clearTabSession();
+        if (activeCodeRef.current) removeSavedRoom(activeCodeRef.current);
+        activeCodeRef.current = "";
+        h.setState(undefined);
+        history.replaceState(null, "", gameRoot);
+        location.reload();
+        return;
+      }
+      if (e.code === 4003) {
+        clearTabSession();
+        activeCodeRef.current = "";
+        h.setLiveRooms([]);
+        h.setState(undefined);
+        history.replaceState(null, "", gameRoot);
+        h.toast("เปิดห้องนี้ในแท็บอื่นแล้ว");
+        scheduleReconnect(250);
+        return;
+      }
+      scheduleReconnect(reconnectDelay(reconnectAttempt++));
+    };
+  }
+  connect();
+  return () => {
+    stopped = true;
+    if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+    clearStableTimer();
+    if (ws && ws.readyState < WebSocket.CLOSING)
+      ws.close(1000, "Page closed");
+    media?.close();
+  };
+}
+
+/** One notice at a time, announced to assistive technology and dismissed by itself. */
+function useToast() {
+  const [notice, note] = useState(""),
+    [liveNotice, setLiveNotice] = useState("");
   const timer = useRef(0),
     liveTimer = useRef(0),
     toastRef = useRef<HTMLDivElement>(null),
-    lastFocusRef = useRef<HTMLElement | null>(null),
-    log = useRef<HTMLDivElement>(null),
-    lastSeenChatIdRef = useRef<number | null>(null),
-    chatRoomRef = useRef(""),
-    activeCodeRef = useRef(""),
-    lastMediaPhaseRef = useRef({ room: "", phase: "" }),
-    resumingRef = useRef<{ code: string; auto: boolean } | null>(null),
-    inRoomRef = useRef(false),
-    lastVerdictSeqRef = useRef<number | null>(null),
-    verdictRoomRef = useRef("");
-  inRoomRef.current = !!s;
-  function probeSavedRooms() {
-    const saved = loadSavedRooms();
-    if (saved.length === 0) {
-      setLiveRooms([]);
-      return;
-    }
-    if (ws?.readyState === 1) {
-      send({
-        type: "probe",
-        sessions: saved.map(({ code, token }) => ({ code, token })),
-      });
-    }
-  }
-  function resumeRoom(targetCode: string) {
-    const saved = findSavedRoom(targetCode);
-    if (!saved) {
-      const normalized = targetCode.trim().toUpperCase();
-      setLiveRooms((list) => list.filter((r) => r.code !== normalized));
-      toast("เซสชันห้องนี้หมดอายุแล้ว");
-      return;
-    }
-    resumingRef.current = { code: saved.code, auto: false };
-    setFormError("");
-    send({ type: "resume", code: saved.code, token: saved.token });
-  }
-  function dismissSavedRoom(targetCode: string) {
-    const normalized = targetCode.trim().toUpperCase();
-    removeSavedRoom(normalized);
-    setLiveRooms((list) => list.filter((r) => r.code !== normalized));
-  }
-  function dismissToast(manual = false) {
+    lastFocusRef = useRef<HTMLElement | null>(null);
+  const dismissToast = useCallback((manual = false) => {
     clearTimeout(timer.current);
     const el = toastRef.current as
       (HTMLDivElement & { hidePopover?: () => void }) | null;
@@ -720,15 +990,15 @@ function App() {
       lastFocusRef.current = null;
       if (prior && prior.isConnected) prior.focus();
     }
-  }
-  function scheduleDismiss() {
+  }, []);
+  const scheduleDismiss = useCallback(() => {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       if (toastRef.current?.contains(document.activeElement)) return;
       dismissToast(false);
     }, 3500);
-  }
-  function toast(msg: string) {
+  }, [dismissToast]);
+  const toast = useCallback((msg: string) => {
     if (!toastRef.current?.contains(document.activeElement)) {
       lastFocusRef.current =
         document.activeElement instanceof HTMLElement
@@ -746,7 +1016,7 @@ function App() {
       liveTimer.current = window.setTimeout(() => setLiveNotice(msg), 20);
     }
     scheduleDismiss();
-  }
+  }, [scheduleDismiss]);
   useEffect(() => {
     const el = toastRef.current as
       | (HTMLDivElement & {
@@ -764,238 +1034,44 @@ function App() {
       } catch {}
     };
   }, [notice]);
-  useEffect(() => {
-    document.title = s
-      ? `ห้อง ${s.code} · ${phases[s.phase] ?? s.phase} | Werewolf · คืนหอนหลอนหมาป่า`
-      : "Werewolf · คืนหอนหลอนหมาป่า";
-  }, [s?.code, s?.phase]);
-  useEffect(() => {
-    document.onfullscreenchange = () =>
-      fullscreen(!!document.fullscreenElement);
-    let stopped = false;
-    let reconnectAttempt = 0;
-    let reconnectTimer: number | undefined;
-    let stableTimer: number | undefined;
-    function clearStableTimer() {
-      if (stableTimer !== undefined) {
-        window.clearTimeout(stableTimer);
-        stableTimer = undefined;
-      }
+  return {
+    notice,
+    liveNotice,
+    toastRef,
+    timer,
+    toast,
+    dismissToast,
+    scheduleDismiss,
+  };
+}
+/** The saved rooms on the start page: returning to one, hiding one, and refreshing them when the tab comes back. */
+function useSavedRooms(
+  toast: Toast,
+  setFormError: React.Dispatch<React.SetStateAction<string>>,
+) {
+  const [liveRooms, setLiveRooms] = useState<LiveRoomSummary[]>([]);
+  const inRoomRef = useRef(false),
+    resumingRef = useRef<{ code: string; auto: boolean } | null>(null);
+  function resumeRoom(targetCode: string) {
+    const saved = findSavedRoom(targetCode);
+    if (!saved) {
+      const normalized = targetCode.trim().toUpperCase();
+      setLiveRooms((list) => list.filter((r) => r.code !== normalized));
+      toast("เซสชันห้องนี้หมดอายุแล้ว");
+      return;
     }
-    function scheduleReconnect(delay: number) {
-      if (stopped) return;
-      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
-      reconnectTimer = window.setTimeout(() => {
-        reconnectTimer = undefined;
-        connect();
-      }, delay);
-    }
-    function connect() {
-      if (stopped) return;
-      const endpoint = new URL("ws", gameRoot);
-      endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-      const socket = (ws = new WebSocket(endpoint));
-      let requested = false;
-      const current = (media = createLazyMedia(
-        send,
-        () => refresh((n) => n + 1),
-        toast,
-      ));
-      setAv("connecting");
-      socket.onopen = () => {
-        if (stopped) {
-          socket.close(1000, "Page closed");
-          return;
-        }
-        status(true);
-        clearStableTimer();
-        stableTimer = window.setTimeout(() => {
-          stableTimer = undefined;
-          if (!stopped && ws === socket && socket.readyState === WebSocket.OPEN)
-            reconnectAttempt = 0;
-        }, 10_000);
-        const currentInvite =
-          new URLSearchParams(location.search).get("room") || "";
-        const tabSaved = loadTabSession();
-        if (tabSaved && (!currentInvite || currentInvite === tabSaved.code)) {
-          resumingRef.current = { code: tabSaved.code, auto: true };
-          send({ type: "resume", code: tabSaved.code, token: tabSaved.token });
-        } else {
-          probeSavedRooms();
-        }
-      };
-      socket.onmessage = (e) => {
-        if (stopped || ws !== socket) return;
-        const m = JSON.parse(e.data);
-        if (m.type === "state" || m.type === "probeResult") {
-          reconnectAttempt = 0;
-          clearStableTimer();
-        }
-        if (m.type === "probeResult") {
-          const list = Array.isArray(m.rooms)
-            ? (m.rooms as LiveRoomSummary[])
-            : [];
-          pruneSavedRooms(list.map((r) => r.code));
-          setLiveRooms(list);
-          return;
-        }
-        if (m.type === "error") {
-          if (resumingRef.current) {
-            const failed = resumingRef.current;
-            resumingRef.current = null;
-            clearTabSession();
-            removeSavedRoom(failed.code);
-            setLiveRooms((list) => list.filter((r) => r.code !== failed.code));
-            state(undefined);
-            if (!failed.auto) {
-              if (
-                modalRef.current === "create" ||
-                modalRef.current === "join"
-              ) {
-                setFormError(m.error);
-              } else {
-                toast(m.error);
-              }
-            } else {
-              probeSavedRooms();
-            }
-          } else {
-            if (modalRef.current === "create" || modalRef.current === "join") {
-              setFormError(m.error);
-            } else {
-              toast(m.error);
-            }
-          }
-          return;
-        }
-        if (m.type === "tick") {
-          state((old) =>
-            old ? { ...old, left: m.left, remainingMs: m.remainingMs } : old,
-          );
-          return;
-        }
-        if (m.type === "ticket") {
-          current
-            .connect(m.url, m.token)
-            .then(() => {
-              if (ws === socket) send({ type: "mediaJoined" });
-            })
-            .catch(() => {
-              if (ws === socket) setAv("error");
-            });
-          return;
-        }
-        if (m.type === "mediaStatus") {
-          setAv(m.ok ? "ready" : m.offline ? "offline" : "error");
-          return;
-        }
-        if (m.type !== "state") return;
-        resumingRef.current = null;
-        activeCodeRef.current = m.code;
-        const me = m.people.find((p: Person) => p.id === m.id);
-        saveTabSession({ code: m.code, token: m.token });
-        upsertSavedRoom({
-          code: m.code,
-          token: m.token,
-          name: me?.name,
-          gm: !!m.gm,
-        });
-        setLiveRooms([]);
-        const stopWolfTracks =
-          me.role === "wolf" &&
-          !me.dead &&
-          lastMediaPhaseRef.current.room === m.code &&
-          lastMediaPhaseRef.current.phase === "vote" &&
-          m.phase === "night";
-        media.sync(
-          m.id,
-          m.people
-            .filter((p: Person) => p.id !== m.id && p.online && !p.bot)
-            .map((p: Person) => p.id),
-          me.allowed,
-          m.gm,
-          // Apply the private night audience before changing or stopping any local tracks.
-          me.role === "wolf" &&
-            !me.dead &&
-            (m.phase === "night" || m.phase === "dawn")
-            ? [
-                m.people[0].id,
-                ...m.people
-                  .filter(
-                    (p: Person) =>
-                      p.allowed &&
-                      !p.dead &&
-                      p.id !== m.id &&
-                      p.id !== m.people[0].id,
-                  )
-                  .map((p: Person) => p.id),
-              ]
-            : undefined,
-          // A mic left open for public introductions must not carry into the
-          // private wolf channel. Players can choose to turn it back on.
-          stopWolfTracks,
-        );
-        lastMediaPhaseRef.current = { room: m.code, phase: m.phase };
-        if (!requested) {
-          requested = true;
-          send({ type: "mediaTicket" });
-        }
-        if (m.phase === "intro") setModal("");
-        state(m);
-        // The reveal stays open while players chat after the game; it clears with the phase.
-        setModal((v) =>
-          v === "rules" ||
-          (v === "role" && m.phase !== "lobby") ||
-          (v === "history" && m.phase === "end")
-            ? v
-            : "",
-        );
-      };
-      socket.onclose = (e) => {
-        clearStableTimer();
-        if (ws !== socket) {
-          current.close();
-          return;
-        }
-        status(false);
-        current.close();
-        if (stopped) return;
-        if (e.code === 4001) {
-          clearTabSession();
-          if (activeCodeRef.current) removeSavedRoom(activeCodeRef.current);
-          activeCodeRef.current = "";
-          state(undefined);
-          history.replaceState(null, "", gameRoot);
-          location.reload();
-          return;
-        }
-        if (e.code === 4003) {
-          clearTabSession();
-          activeCodeRef.current = "";
-          setLiveRooms([]);
-          state(undefined);
-          history.replaceState(null, "", gameRoot);
-          toast("เปิดห้องนี้ในแท็บอื่นแล้ว");
-          scheduleReconnect(250);
-          return;
-        }
-        scheduleReconnect(reconnectDelay(reconnectAttempt++));
-      };
-    }
-    connect();
-    return () => {
-      stopped = true;
-      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
-      clearStableTimer();
-      if (ws && ws.readyState < WebSocket.CLOSING)
-        ws.close(1000, "Page closed");
-      media?.close();
-      document.onfullscreenchange = null;
-    };
-  }, []);
+    resumingRef.current = { code: saved.code, auto: false };
+    setFormError("");
+    send({ type: "resume", code: saved.code, token: saved.token });
+  }
+  function dismissSavedRoom(targetCode: string) {
+    const normalized = targetCode.trim().toUpperCase();
+    removeSavedRoom(normalized);
+    setLiveRooms((list) => list.filter((r) => r.code !== normalized));
+  }
   useEffect(() => {
     const refreshRooms = () => {
-      if (!inRoomRef.current && ws?.readyState === 1) probeSavedRooms();
+      if (!inRoomRef.current && ws?.readyState === 1) probeSavedRooms(setLiveRooms);
     };
     window.addEventListener("focus", refreshRooms);
     window.addEventListener("storage", refreshRooms);
@@ -1004,6 +1080,50 @@ function App() {
       window.removeEventListener("storage", refreshRooms);
     };
   }, []);
+  return {
+    liveRooms,
+    setLiveRooms,
+    resumeRoom,
+    dismissSavedRoom,
+    inRoomRef,
+    resumingRef,
+  };
+}
+/** Keeps the browser tab's title in step with the room and its phase. */
+function useDocumentTitle(s: State | undefined) {
+  useEffect(() => {
+    document.title = s
+      ? `ห้อง ${s.code} · ${phases[s.phase] ?? s.phase} | Werewolf · คืนหอนหลอนหมาป่า`
+      : "Werewolf · คืนหอนหลอนหมาป่า";
+  }, [s?.code, s?.phase]);
+}
+/** The phone's chat and GM sheets: whether each is open, the page lock, the log's scroll, and what is unread. */
+function useChatSheet(s: State, muted: boolean) {
+  const [mobileChatOpen, setOpen] = useState(false),
+    [mobileInfoOpen, setMobileInfoOpen] = useState(false);
+  const log = useRef<HTMLDivElement>(null);
+  const latestId = s.chat.length ? (s.chat[s.chat.length - 1].id ?? 0) : 0;
+  // The newest message when the room opened on this screen, and whenever the chat sheet was
+  // opened or closed since. Messages up to it are read; later ones from other people count
+  // as unread while the sheet is closed. The hook lives in GameRoom, which starts afresh
+  // with every room, so the first value is that room's starting point.
+  const [seenId, setSeenId] = useState(latestId);
+  const unreadChat = mobileChatOpen
+    ? 0
+    : s.chat.filter((c) => c.from && c.from !== s.id && c.id > seenId).length;
+  const openSheet = useCallback(() => {
+    setSeenId(latestId);
+    setOpen(true);
+  }, [latestId]);
+  const closeChat = useCallback(() => {
+    setSeenId(latestId);
+    setOpen(false);
+  }, [latestId]);
+  /** Closes whatever sheets are open. Only an open chat sheet counts its messages as read. */
+  const closeSheets = useCallback(() => {
+    if (mobileChatOpen) closeChat();
+    setMobileInfoOpen(false);
+  }, [mobileChatOpen, closeChat]);
   const lastChatId = s?.chat.length ? s.chat[s.chat.length - 1]?.id : undefined;
   useEffect(() => {
     // A hidden sheet has no layout, so scroll again once it is shown.
@@ -1023,42 +1143,37 @@ function App() {
     if (!mobileChatOpen && !mobileInfoOpen) return;
     const dismiss = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setMobileChatOpen(false);
-      setMobileInfoOpen(false);
+      closeSheets();
     };
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [mobileChatOpen, mobileInfoOpen]);
-  useEffect(() => write(""), [s?.phase]);
-  const me = s?.people.find((a) => a.id === s.id),
-    players = s?.people.slice(1) ?? [],
-    gm = s?.people[0],
-    seerResult = (() => {
-      const text = s && !s.gm ? s.info : "";
-      const at = text ? text.lastIndexOf(": ") : -1;
-      if (at < 1) return undefined;
-      return {
-        name: text.slice(0, at),
-        wolf: text.slice(at + 2).trim() === "เป็นหมาป่า",
-      };
-    })(),
-    lobby = s?.phase === "lobby",
-    end = s?.phase === "end",
-    daylight =
-      s?.phase === "dawn" ||
-      s?.phase === "day" ||
-      s?.phase === "vote",
-    actionable = s?.phase === "night" || s?.phase === "vote",
-    readyCount = players.filter((player) => player.ready && player.online).length,
-    allPlayersReady = players.length === 8 && readyCount === 8;
-  const countdown = useCountdown(
-    s?.left ?? 0,
-    s?.rev ?? 0,
-    !!s && online && !s.paused,
-    s?.phase ?? "",
-    s?.winner ?? "",
-    s?.remainingMs,
-  );
+  }, [mobileChatOpen, mobileInfoOpen, closeSheets]);
+  // The receive sound for a message from someone else. Messages that were already in the
+  // room on arriving stay silent.
+  const heard = useRef({ code: "", id: 0 });
+  useEffect(() => {
+    const before = heard.current.code === s.code ? heard.current.id : latestId;
+    heard.current = { code: s.code, id: latestId };
+    const newestOther = [...s.chat]
+      .reverse()
+      .find((c) => c.from && c.from !== s.id && c.id > before);
+    if (newestOther) playChatSound(newestOther.secret ? "secret" : "receive", muted);
+  }, [s.code, s.id, s.chat, latestId, muted]);
+  return {
+    mobileChatOpen,
+    mobileInfoOpen,
+    setMobileInfoOpen,
+    openSheet,
+    closeChat,
+    closeSheets,
+    unreadChat,
+    log,
+  };
+}
+type ChatPanels = ReturnType<typeof useChatSheet>;
+/** A small cue when this player's own ready flag turns on. */
+function useReadyCue(s: State | undefined, room: Room, muted: boolean) {
+  const { lobby, me } = room;
   const previousOwnReady = useRef<{ code: string; ready: boolean | null }>({
     code: "",
     ready: null,
@@ -1074,13 +1189,380 @@ function App() {
       previous.code === s.code &&
       previous.ready === false &&
       ready &&
-      !countdown.muted
+      !muted
     ) {
       const audioContext = sharedAudio();
       if (audioContext) playDealCue(audioContext, "ready");
     }
     previousOwnReady.current = { code: s.code, ready };
-  }, [s?.code, lobby, s?.gm, me?.ready, countdown.muted]);
+  }, [s?.code, lobby, s?.gm, me?.ready, muted]);
+}
+/** Keeps the server told whether this player's camera is sending. */
+function useCameraSync(s: State | undefined, room: Room, online: boolean) {
+  const { me } = room;
+  const camera = s && !!mediaEnabled(s.id, "video");
+  useEffect(() => {
+    if (s && online && !!me?.camera !== camera)
+      send({ type: "camera", value: camera });
+  }, [camera, online, s?.id, me?.camera]);
+}
+
+/** The season, sound and fullscreen switches, shared by the menu and the room. */
+function Tools({
+  season,
+  sound,
+  onToggleSound,
+  full,
+}: {
+  season: Season;
+  sound: boolean;
+  onToggleSound: () => void;
+  full: boolean;
+}) {
+  return (
+    <div className="tools">
+      <SeasonPicker
+        pref={season.pref}
+        active={season.active}
+        choose={season.choose}
+      />
+      <button
+        type="button"
+        title={sound ? "ปิดเสียงบรรยากาศ" : "เปิดเสียงบรรยากาศ"}
+        aria-label={sound ? "ปิดเสียงบรรยากาศ" : "เปิดเสียงบรรยากาศ"}
+        onClick={onToggleSound}
+      >
+        {sound ? (
+          <Volume2 aria-hidden="true" />
+        ) : (
+          <VolumeX aria-hidden="true" />
+        )}
+      </button>
+      {document.fullscreenEnabled && (
+        <button
+          type="button"
+          title="เต็มหน้าจอ"
+          aria-label={full ? "ออกจากเต็มหน้าจอ" : "เต็มหน้าจอ"}
+          onClick={() =>
+            full
+              ? document.exitFullscreen()
+              : document.documentElement.requestFullscreen()
+          }
+        >
+          {full ? (
+            <Minimize aria-hidden="true" />
+          ) : (
+            <Maximize aria-hidden="true" />
+          )}
+        </button>
+      )}
+    </div>
+  );
+}
+/** The start page: saved rooms to return to, and the three ways in. */
+function HomeMenu({
+  liveRooms,
+  online,
+  resumeRoom,
+  dismissSavedRoom,
+  setModal,
+}: {
+  liveRooms: LiveRoomSummary[];
+  online: boolean;
+  resumeRoom: (code: string) => void;
+  dismissSavedRoom: (code: string) => void;
+  setModal: SetModal;
+}) {
+  return (
+    <main>
+      <Scene />
+      <div className="menu">
+        <div className="ornament">
+          <i />
+          <span>✦</span>
+          <img src="./assets/wolf-moon.svg" alt="" width={64} height={64} />
+          <span>✦</span>
+          <i />
+        </div>
+        <h1>Werewolf</h1>
+        <div className="subtitle">คืนหอนหลอนหมาป่า</div>
+        {liveRooms.length > 0 && (
+          <div className="resumeList">
+            {liveRooms.slice(0, 2).map((r) => (
+              <div key={r.code} className="resumeCard">
+                <div className="resumeTop">
+                  <span className="resumeBadge">ห้อง {r.code}</span>
+                  <button
+                    type="button"
+                    className="resumeDismiss"
+                    aria-label="ซ่อนห้องเดิม"
+                    title="ซ่อนห้องเดิม"
+                    onClick={() => dismissSavedRoom(r.code)}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="resumeInfo">
+                  <strong>
+                    {r.name}
+                    {r.gm ? " · GM" : ""}
+                  </strong>
+                  <small>
+                    {phases[r.phase] ?? r.phase}
+                    {r.round ? ` · รอบ ${r.round}` : ""} · {r.players}/
+                    {r.size ?? DEFAULT_PLAYERS} คน
+                    {r.activeHere ? " · เปิดอยู่แท็บอื่น" : ""}
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  className="gold"
+                  disabled={!online}
+                  onClick={() => resumeRoom(r.code)}
+                >
+                  <RotateCcw aria-hidden="true" />
+                  กลับเข้าห้องเดิม
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="actions">
+          <button
+            type="button"
+            className="gold"
+            onClick={() => setModal("create")}
+          >
+            <Plus aria-hidden="true" />
+            สร้างห้อง
+          </button>
+          <button type="button" onClick={() => setModal("join")}>
+            <LogIn aria-hidden="true" />
+            เข้าร่วมห้อง
+          </button>
+          <button
+            type="button"
+            className="plain"
+            onClick={() => setModal("rules")}
+          >
+            <BookOpen aria-hidden="true" />
+            วิธีเล่น
+          </button>
+        </div>
+      </div>
+      <footer>
+        <span>
+          <b className={online ? "on" : ""} aria-hidden="true" />
+          {online ? "เชื่อมต่อแล้ว" : "กำลังเชื่อมต่อ"}
+        </span>
+        <span>
+          <Users aria-hidden="true" />
+          {MIN_PLAYERS}–{MAX_PLAYERS} ผู้เล่น + 1 Game Master
+        </span>
+      </footer>
+    </main>
+  );
+}
+/** The room's name bar with the invite link, the rules and the season. */
+function RoomHeader({
+  s,
+  toast,
+  setInviteLink,
+  setModal,
+  season,
+}: {
+  s: State;
+  toast: Toast;
+  setInviteLink: React.Dispatch<React.SetStateAction<string>>;
+  setModal: SetModal;
+  season: Season;
+}) {
+  return (
+    <header>
+      <strong>Werewolf</strong>
+      <button
+        type="button"
+        onClick={async () => {
+          const link = new URL("?room=" + s.code, gameRoot).href;
+          try {
+            await navigator.clipboard.writeText(link);
+            toast("คัดลอกลิงก์เชิญแล้ว");
+          } catch {
+            setInviteLink(link);
+          }
+        }}
+      >
+        ห้อง {s.code} <Copy aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        title="วิธีเล่น"
+        aria-label="วิธีเล่น"
+        onClick={() => setModal("rules")}
+      >
+        <BookOpen aria-hidden="true" />
+      </button>
+      <SeasonPicker
+        className="headerSeason"
+        pref={season.pref}
+        active={season.active}
+        choose={season.choose}
+      />
+    </header>
+  );
+}
+/** Shown over the board while the socket is down and reconnecting. */
+function ConnectionBanner({ online }: { online: boolean }) {
+  if (online) return null;
+  return (
+    <div className="connBanner" role="status">
+      <WifiOff aria-hidden="true" />
+      ขาดการเชื่อมต่อ · กำลังเชื่อมใหม่…
+    </div>
+  );
+}
+/** Above the seats: the phase and clock, what to do now, the seer's last result and the ready button. */
+type PhaseProps = {
+  s: State;
+  room: Room;
+  panels: ChatPanels;
+  setModal: SetModal;
+  online: boolean;
+  countdown: Countdown;
+};
+function PhaseBar(props: PhaseProps) {
+  return (
+    <>
+      <PhaseStatus {...props} />
+      <PhaseGuide {...props} />
+      <SeerResult {...props} />
+      <LobbyReady {...props} />
+    </>
+  );
+}
+/** The phase name, the round or the ballots in, and the clock and sheet buttons. */
+function PhaseStatus(props: PhaseProps) {
+  return (
+    <>
+      <div className="phase">
+        <PhaseInfo {...props} />
+        <PhaseTools {...props} />
+      </div>
+    </>
+  );
+}
+/** The phase with its icon, and under it the round, the vote count or the seats filled. */
+function PhaseInfo({ s, room }: PhaseProps) {
+  const { players, seats, lobby, end } = room;
+  return (
+    <div className="phaseInfo">
+      <span className="phaseName">
+        {s.phase === "night" || lobby ? (
+          <Moon aria-hidden="true" />
+        ) : (
+          <Sun aria-hidden="true" />
+        )}
+        {phases[s.phase]}
+      </span>
+      {lobby ? (
+        <span className="phaseMeta">
+          {players.length}/{seats} คน
+        </span>
+      ) : !end ? (
+        <>
+          <span className="phaseMeta">รอบ {s.round}</span>
+          {s.phase === "vote" && s.voteProgress && (
+            <span className="phaseMeta voteProgress" role="status">
+              โหวตแล้ว {s.voteProgress.cast}/{s.voteProgress.total}
+            </span>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+}
+/** On the right of the phase: the sheets and the role card on phones, then the clock and its bell. */
+function PhaseTools({ s, room, panels, setModal, countdown }: PhaseProps) {
+  return (
+    <>
+      <div className="phaseTools">
+        <SheetButtons s={s} room={room} panels={panels} setModal={setModal} />
+      {!!s.left && (
+        <span className={"clock " + countdown.level}>
+          <Timer aria-hidden="true" />
+          {s.paused
+            ? "พักเกม"
+            : Math.floor(countdown.displayLeft / 60) +
+              ":" +
+              String(countdown.displayLeft % 60).padStart(2, "0")}
+        </span>
+      )}
+      {countdown.button}
+      </div>
+    </>
+  );
+}
+/** The role card and the GM and chat sheets, which phones reach from here. */
+function SheetButtons({
+  s,
+  room,
+  panels,
+  setModal,
+}: {
+  s: State;
+  room: Room;
+  panels: ChatPanels;
+  setModal: SetModal;
+}) {
+  const { me, lobby } = room;
+  const { mobileInfoOpen, setMobileInfoOpen, mobileChatOpen, openSheet, unreadChat } = panels;
+  return (
+    <>
+      {!s.gm && !lobby && me?.role && (
+        <button
+          type="button"
+          className="roleCardToggle"
+          title={"ดูการ์ด · " + role[me.role]}
+          aria-label={"ดูการ์ด · " + role[me.role]}
+          onClick={() => {
+            startGyro(); // no-op once started; covers a reload after the deal
+            setModal("role");
+          }}
+        >
+          {(() => {
+            const Icon = roleIcons[me.role as keyof typeof roleIcons];
+            return <Icon aria-hidden="true" />;
+          })()}
+        </button>
+      )}
+      {!s.gm && (
+        <button
+          type="button"
+          className="mobileInfoToggle"
+          aria-label="เปิดข้อมูล GM"
+          aria-expanded={mobileInfoOpen}
+          onClick={() => setMobileInfoOpen(true)}
+        >
+          <Crown aria-hidden="true" />
+        </button>
+      )}
+      <button
+        type="button"
+        className="mobileChatToggle"
+        aria-label="เปิดแชต"
+        aria-expanded={mobileChatOpen}
+        onClick={openSheet}
+      >
+        <MessageCircle aria-hidden="true" />
+        {unreadChat > 0 && <span className="unreadBadge">{unreadChat > 99 ? "99+" : unreadChat}</span>}
+      </button>
+    </>
+  );
+}
+
+/** What this person should do now, with the button to lock in their choice. */
+function PhaseGuide({ s, room, online }: PhaseProps) {
+  const { me, players, lobby, seats, actionable, act } = room;
   const guide = s
     ? phaseGuide({
         phase: s.phase,
@@ -1091,891 +1573,935 @@ function App() {
         paused: s.paused,
         choiceName: me?.choice ? playerNameOf(s, me.choice) : "",
         playerCount: players.length,
+        seats,
         quietNight: !!s.quietNight,
       })
     : null;
-  useEffect(() => {
-    setFlippedSeats({});
-  }, [s?.code, lobby, end]);
-  function toggleSeatFlip(id: string) {
-    setFlippedSeats((prev) => ({ ...prev, [id]: !prev[id] }));
-    playSeatFlip(countdown.muted);
-  }
-  useEffect(() => {
-    if (!s) {
-      chatRoomRef.current = "";
-      lastSeenChatIdRef.current = null;
-      setMobileChatOpen(false);
-      setUnreadChat(0);
-      return;
-    }
-    const latestId = s.chat.length ? (s.chat[s.chat.length - 1].id ?? 0) : 0;
-    if (s.chat.length === 0) setUnreadChat(0);
-    if (chatRoomRef.current !== s.code) {
-      chatRoomRef.current = s.code;
-      lastSeenChatIdRef.current = latestId;
-      setUnreadChat(0);
-      return;
-    }
-    if (lastSeenChatIdRef.current === null) {
-      lastSeenChatIdRef.current = latestId;
-      return;
-    }
-    const prevId = lastSeenChatIdRef.current;
-    const incoming = s.chat.filter((c) => (c.id ?? 0) > prevId);
-    lastSeenChatIdRef.current = Math.max(prevId, latestId);
-    const newestOther = [...incoming]
-      .reverse()
-      .find((c) => c.from && c.from !== s.id);
-    if (newestOther) {
-      playChatSound(newestOther.secret ? "secret" : "receive", countdown.muted);
-    }
-    if (!mobileChatOpen) {
-      setUnreadChat((count) => count + incoming.filter((c) => c.from && c.from !== s.id).length);
-    }
-  }, [s?.code, s?.id, s?.chat, countdown.muted, mobileChatOpen]);
-  useEffect(() => {
-    if (!s) {
-      verdictRoomRef.current = "";
-      lastVerdictSeqRef.current = null;
-      setVerdictModal(null);
-      return;
-    }
-    if (verdictRoomRef.current !== s.code) {
-      verdictRoomRef.current = s.code;
-      lastVerdictSeqRef.current = s.verdict?.seq ?? 0;
-      setVerdictModal(null);
-      return;
-    }
-    if (!s.verdict) {
-      lastVerdictSeqRef.current = 0;
-      setVerdictModal(null);
-      return;
-    }
-    if (lastVerdictSeqRef.current === null) {
-      lastVerdictSeqRef.current = s.verdict.seq;
-      return;
-    }
-    if (s.verdict.seq > lastVerdictSeqRef.current) {
-      lastVerdictSeqRef.current = s.verdict.seq;
-      // The GM runs the game, so a card that locks the screen for ~20s would block the controls.
-      // The GM gets a highlighted replay button instead, and the card only when the game ends.
-      if (s.gm && s.phase !== "end") return;
-      if (s.phase !== "intro" && s.phase !== "deal") {
-        setChoice("");
-        setConfirmKind("");
-        setVerdictModal({
-          verdict: s.verdict,
-          initialFlipped: false,
-          auto: true,
-        });
-      }
-    }
-  }, [s?.code, s?.phase, s?.verdict?.seq]);
-  const act = (type: string, target?: string, value?: boolean) =>
-    send({ type, target, value, rev: s?.rev });
-  const enabled = (k: string) =>
-    media.streams
-      .get(s!.id)
-      ?.getTracks()
-      .some((t) => t.kind === k && t.enabled && t.readyState === "live");
-  const camera = s && !!enabled("video");
-  useEffect(() => {
-    if (s && online && !!me?.camera !== camera)
-      send({ type: "camera", value: camera });
-  }, [camera, online, s?.id, me?.camera]);
-  const playerName = (id: string) =>
-    s?.people.find((a) => a.id === id)?.name || "ข้ามโหวต";
-  const matchingSaved = liveRooms.find(
-    (r) => r.code === code.trim().toUpperCase(),
-  );
   return (
     <>
-      {season.active && <SeasonCanvas kind={season.active} calm={!!s} />}
-      <div className="tools">
-        <SeasonPicker
-          pref={season.pref}
-          active={season.active}
-          choose={season.choose}
-        />
-        <button
-          type="button"
-          title={sound ? "ปิดเสียงบรรยากาศ" : "เปิดเสียงบรรยากาศ"}
-          aria-label={sound ? "ปิดเสียงบรรยากาศ" : "เปิดเสียงบรรยากาศ"}
-          onClick={() => audio(ambient())}
-        >
-          {sound ? (
-            <Volume2 aria-hidden="true" />
-          ) : (
-            <VolumeX aria-hidden="true" />
-          )}
-        </button>
-        {document.fullscreenEnabled && (
-          <button
-            type="button"
-            title="เต็มหน้าจอ"
-            aria-label={full ? "ออกจากเต็มหน้าจอ" : "เต็มหน้าจอ"}
-            onClick={() =>
-              full
-                ? document.exitFullscreen()
-                : document.documentElement.requestFullscreen()
-            }
-          >
-            {full ? (
-              <Minimize aria-hidden="true" />
-            ) : (
-              <Maximize aria-hidden="true" />
-            )}
-          </button>
-        )}
-      </div>
-      {!s ? (
-        <main>
-          <Scene />
-          <div className="menu">
-            <div className="ornament">
-              <i />
-              <span>✦</span>
-              <img src="./assets/wolf-moon.svg" alt="" width={64} height={64} />
-              <span>✦</span>
-              <i />
-            </div>
-            <h1>Werewolf</h1>
-            <div className="subtitle">คืนหอนหลอนหมาป่า</div>
-            {liveRooms.length > 0 && (
-              <div className="resumeList">
-                {liveRooms.slice(0, 2).map((r) => (
-                  <div key={r.code} className="resumeCard">
-                    <div className="resumeTop">
-                      <span className="resumeBadge">ห้อง {r.code}</span>
-                      <button
-                        type="button"
-                        className="resumeDismiss"
-                        aria-label="ซ่อนห้องเดิม"
-                        title="ซ่อนห้องเดิม"
-                        onClick={() => dismissSavedRoom(r.code)}
-                      >
-                        <X aria-hidden="true" />
-                      </button>
-                    </div>
-                    <div className="resumeInfo">
-                      <strong>
-                        {r.name}
-                        {r.gm ? " · GM" : ""}
-                      </strong>
-                      <small>
-                        {phases[r.phase] ?? r.phase}
-                        {r.round ? ` · รอบ ${r.round}` : ""} · {r.players}/8 คน
-                        {r.activeHere ? " · เปิดอยู่แท็บอื่น" : ""}
-                      </small>
-                    </div>
-                    <button
-                      type="button"
-                      className="gold"
-                      disabled={!online}
-                      onClick={() => resumeRoom(r.code)}
-                    >
-                      <RotateCcw aria-hidden="true" />
-                      กลับเข้าห้องเดิม
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="actions">
-              <button
-                type="button"
-                className="gold"
-                onClick={() => setModal("create")}
-              >
-                <Plus aria-hidden="true" />
-                สร้างห้อง
-              </button>
-              <button type="button" onClick={() => setModal("join")}>
-                <LogIn aria-hidden="true" />
-                เข้าร่วมห้อง
-              </button>
-              <button
-                type="button"
-                className="plain"
-                onClick={() => setModal("rules")}
-              >
-                <BookOpen aria-hidden="true" />
-                วิธีเล่น
-              </button>
-            </div>
-          </div>
-          <footer>
-            <span>
-              <b className={online ? "on" : ""} aria-hidden="true" />
-              {online ? "เชื่อมต่อแล้ว" : "กำลังเชื่อมต่อ"}
-            </span>
-            <span>
-              <Users aria-hidden="true" />8 ผู้เล่น + 1 Game Master
-            </span>
-          </footer>
-        </main>
-      ) : (
+      {guide?.title && !(lobby && !s.gm && online) && (
         <div
-          className={"room " + s.phase}
-          inert={s.phase === "intro" || s.phase === "deal"}
+          className={"phaseGuide " + guide.tone}
+          role="status"
+          aria-live="polite"
         >
-          <header>
-            <strong>Werewolf</strong>
-            <button
-              type="button"
-              onClick={async () => {
-                const link = new URL("?room=" + s.code, gameRoot).href;
-                try {
-                  await navigator.clipboard.writeText(link);
-                  toast("คัดลอกลิงก์เชิญแล้ว");
-                } catch {
-                  setInviteLink(link);
-                }
-              }}
-            >
-              ห้อง {s.code} <Copy aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              title="วิธีเล่น"
-              aria-label="วิธีเล่น"
-              onClick={() => setModal("rules")}
-            >
-              <BookOpen aria-hidden="true" />
-            </button>
-            <SeasonPicker
-              className="headerSeason"
-              pref={season.pref}
-              active={season.active}
-              choose={season.choose}
-            />
-          </header>
-          <div className="layout">
-            <div className="board">
-              <div className="phase">
-                <div className="phaseInfo">
-                  <span className="phaseName">
-                    {s.phase === "night" || lobby ? (
-                      <Moon aria-hidden="true" />
-                    ) : (
-                      <Sun aria-hidden="true" />
-                    )}
-                    {phases[s.phase]}
-                  </span>
-                  {lobby ? (
-                    <span className="phaseMeta">{players.length}/8 คน</span>
-                  ) : !end ? (
-                    <span className="phaseMeta">รอบ {s.round}</span>
-                  ) : null}
-                </div>
-                <div className="phaseTools">
-                  {!s.gm && !lobby && me?.role && (
-                    <button
-                      type="button"
-                      className="roleCardToggle"
-                      title={"ดูการ์ด · " + role[me.role]}
-                      aria-label={"ดูการ์ด · " + role[me.role]}
-                      onClick={() => {
-                        startGyro(); // no-op once started; covers a reload after the deal
-                        setModal("role");
-                      }}
-                    >
-                      {(() => {
-                        const Icon = roleIcons[me.role as keyof typeof roleIcons];
-                        return <Icon aria-hidden="true" />;
-                      })()}
-                    </button>
-                  )}
-                  {!s.gm && (
-                    <button
-                      type="button"
-                      className="mobileInfoToggle"
-                      aria-label="เปิดข้อมูล GM"
-                      aria-expanded={mobileInfoOpen}
-                      onClick={() => setMobileInfoOpen(true)}
-                    >
-                      <Crown aria-hidden="true" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="mobileChatToggle"
-                    aria-label="เปิดแชต"
-                    aria-expanded={mobileChatOpen}
-                    onClick={() => { setMobileChatOpen(true); setUnreadChat(0); }}
-                  >
-                    <MessageCircle aria-hidden="true" />
-                    {unreadChat > 0 && <span className="unreadBadge">{unreadChat > 99 ? "99+" : unreadChat}</span>}
-                  </button>
-                  {!!s.left && (
-                    <span className={"clock " + countdown.level}>
-                      <Timer aria-hidden="true" />
-                      {s.paused
-                        ? "พักเกม"
-                        : Math.floor(countdown.displayLeft / 60) +
-                          ":" +
-                          String(countdown.displayLeft % 60).padStart(2, "0")}
-                    </span>
-                  )}
-                  {countdown.button}
-                </div>
-              </div>
-              {guide?.title && !(lobby && !s.gm && online) && (
-                <div
-                  className={"phaseGuide " + guide.tone}
-                  role="status"
-                  aria-live="polite"
-                >
-                  <strong>{guide.title}</strong>
-                  <span>{guide.hint}</span>
-                  {!s.gm &&
-                    actionable &&
-                    me?.choice &&
-                    s.targets.length > 0 &&
-                    !s.paused &&
-                    online && (
-                      <button
-                        type="button"
-                        className={"lockBtn" + (me.locked ? " locked" : "")}
-                        aria-pressed={!!me.locked}
-                        onClick={() => act("lock", undefined, !me.locked)}
-                      >
-                        <Check aria-hidden="true" />
-                        {me.locked
-                          ? "ยืนยันแล้ว · แตะเพื่อแก้"
-                          : s.phase === "vote"
-                            ? "ยืนยันโหวต"
-                            : "ยืนยัน · พร้อมแล้ว"}
-                      </button>
-                    )}
-                </div>
-              )}
-              {seerResult && (
-                <div
-                  className={"seerResult " + (seerResult.wolf ? "wolf" : "clear")}
-                  role="status"
-                  aria-live="polite"
-                >
-                  <Eye aria-hidden="true" />
-                  <span>
-                    <small>ผลตรวจล่าสุด</small>
-                    <strong>{seerResult.name}</strong>
-                  </span>
-                  <b>{seerResult.wolf ? "เป็นหมาป่า" : "ไม่ใช่หมาป่า"}</b>
-                </div>
-              )}
-              {lobby && !s.gm && online && (
-                <div className="lobbyReady">
-                  <button
-                    type="button"
-                    className={me?.ready ? "readyOn" : "readyGold"}
-                    aria-label={me?.ready ? "ยกเลิกพร้อม" : undefined}
-                    aria-pressed={!!me?.ready}
-                    onClick={() => act("ready")}
-                  >
-                    {me?.ready && <Check aria-hidden="true" />}
-                    {me?.ready ? "พร้อมแล้ว · ยกเลิกพร้อม" : "พร้อมเล่น"}
-                  </button>
-                  <span>พร้อมแล้ว {readyCount}/8 คน</span>
-                </div>
-              )}
-              <div className="circle">
-                {countdown.overlay}
-                <Scene fire lit={!daylight} />
-                {Array.from({ length: 8 }, (_, i) => {
-                  const a = players[i],
-                    target = actionable && a && s.targets.includes(a.id),
-                    canTarget = !!(a && target && !s.paused),
-                    showingCard = !!(
-                      a &&
-                      !lobby &&
-                      a.role &&
-                      !hasLiveVideo(a, a.id === s.id)
-                    ),
-                    isFlipped = !!(a && showingCard && flippedSeats[a.id]);
-                  return (
-                    <div
-                      key={a?.id || i}
-                      className={
-                        "seat pos" +
-                        i +
-                        (a?.id === s.id ? " self" : "") +
-                        (target ? " target" : "") +
-                        (a?.dead ? " dead" : "") +
-                        (a && isSpeaking(a) ? " speaking" : "")
-                      }
-                    >
-                      {a ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={!canTarget && !showingCard}
-                            className={
-                              showingCard && !canTarget
-                                ? "flippable"
-                                : undefined
-                            }
-                            title={
-                              showingCard && !canTarget
-                                ? isFlipped
-                                  ? "แตะเพื่อเปิดการ์ดบทบาท"
-                                  : "แตะเพื่อคว่ำการ์ดซ่อนบทบาท"
-                                : undefined
-                            }
-                            aria-pressed={
-                              showingCard && !canTarget ? isFlipped : undefined
-                            }
-                            onClick={() => {
-                              if (canTarget) {
-                                setConfirmKind("");
-                                setChoice(a.id);
-                              } else if (showingCard) {
-                                toggleSeatFlip(a.id);
-                              }
-                            }}
-                          >
-                            <Feed
-                              p={a}
-                              self={a.id === s.id}
-                              card={!lobby}
-                              flipped={isFlipped}
-                            />
-                            <span>
-                              {a.name}
-                              {a.id === s.id ? " (คุณ)" : ""}
-                            </span>
-                          </button>
-                          <SeatMedia
-                            p={a}
-                            self={a.id === s.id}
-                            phase={s.phase}
-                          />
-                          <small>
-                            {end && a.role
-                              ? role[a.role]
-                              : !a.online
-                                ? "ออฟไลน์"
-                                : lobby
-                                  ? a.ready
-                                    ? "✓ พร้อม"
-                                    : "ยังไม่พร้อม"
-                                  : a.dead
-                                    ? "เสียชีวิต"
-                                    : isFlipped
-                                      ? "ซ่อนบทบาท"
-                                      : a.role
-                                        ? role[a.role]
-                                        : ""}
-                            {a.choice ? " → " + playerName(a.choice) : ""}
-                          </small>
-                          {s.gm && !a.bot && (
-                            <button
-                              type="button"
-                              className="mini"
-                              title={a.mute ? "เปิดไมค์/กล้อง" : "ปิดไมค์/กล้อง"}
-                              aria-label={`${a.mute ? "เปิดไมค์/กล้อง" : "ปิดไมค์/กล้อง"} ${a.name}`}
-                              onClick={() => act("mute", a.id, !a.mute)}
-                            >
-                              {a.mute ? (
-                                <MicOff aria-hidden="true" />
-                              ) : (
-                                <Mic aria-hidden="true" />
-                              )}
-                            </button>
-                          )}
-                          {s.gm && lobby && (
-                            <button
-                              type="button"
-                              className="mini remove"
-                              title="นำออก"
-                              aria-label={`นำ ${a.name} ออก`}
-                              onClick={() => act("remove", a.id)}
-                            >
-                              <X aria-hidden="true" />
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <div className="empty">
-                          <UserRound aria-hidden="true" />
-                          ที่นั่ง {i + 1}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              {av === "offline" ? (
-                <small style={{ textAlign: "center" }}>
-                  เล่นผ่านแชตได้ · รอเชื่อมต่อ LiveKit Cloud
-                </small>
-              ) : av === "error" ? (
-                <button type="button" onClick={() => location.reload()}>
-                  เชื่อมต่อ LiveKit ไม่สำเร็จ · ลองใหม่
-                </button>
-              ) : av !== "ready" ? (
-                <small style={{ textAlign: "center" }}>
-                  กำลังเชื่อมต่อ LiveKit…
-                </small>
-              ) : null}
-              <VoicePlayback people={s.people} self={s.id} />
-              {s.phase === "night" && me?.role === "wolf" && !me.dead && (
-                <div className="packNote">
-                  {players
-                    .filter((p) => p.id !== s.id && p.allowed && !p.dead)
-                    .map((p) => (
-                      <span key={p.id}>
-                        {p.bot
-                          ? "คู่หมาป่าเป็นบอต จึงคุยตอบไม่ได้"
-                          : !p.online
-                            ? p.name + " ออฟไลน์"
-                            : "คุยกับ " + p.name + " · ผู้คุมได้ยินด้วย"}
-                      </span>
-                    ))}
-                  {me.mute
-                    ? "ผู้คุมปิดไมค์ไว้"
-                    : enabled("audio")
-                      ? "เปิดไมค์ทีมแล้ว"
-                      : "กดไมค์เพื่อพูด หรือใช้แชตทีมหมาป่า"}
-                </div>
-              )}
-              <div className="controls">
-                <div className="mediaControls">
-                  {(["audio", "video"] as const).map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      className={enabled(k) ? "active" : ""}
-                      disabled={!me?.allowed || !online || av !== "ready"}
-                      onClick={() => media.toggle(k)}
-                    >
-                      {k === "audio" ? (
-                        enabled(k) ? (
-                          <Mic aria-hidden="true" />
-                        ) : (
-                          <MicOff aria-hidden="true" />
-                        )
-                      ) : enabled(k) ? (
-                        <Video aria-hidden="true" />
-                      ) : (
-                        <VideoOff aria-hidden="true" />
-                      )}
-                      {k === "audio" ? "ไมค์" : "กล้อง"}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="leaveBtn"
-                  title="ออกจากห้อง"
-                  aria-label="ออกจากห้อง"
-                  onClick={() => {
-                    setChoice("");
-                    setConfirmKind("leave");
-                  }}
-                >
-                  <LogOut aria-hidden="true" />
-                  <span>ออกจากห้อง</span>
-                </button>
-              </div>
-            </div>
-            {(mobileChatOpen || mobileInfoOpen) && (
-              <div
-                className="chatBackdrop"
-                aria-hidden="true"
-                onClick={() => {
-                  setMobileChatOpen(false);
-                  setMobileInfoOpen(false);
-                }}
-              />
-            )}
-            <aside
-              className="mobileChatSheet"
-              data-open={mobileChatOpen}
-              data-info={mobileInfoOpen}
-              data-gm={!!s.gm}
-            >
-              <div className="gmInfo">
-              <h2 className="infoHeading">
-                <Crown aria-hidden="true" />
-                ข้อมูล GM
-                <button
-                  type="button"
-                  className="minimizeChat"
-                  aria-label="ปิดข้อมูล GM"
-                  title="ปิด"
-                  onClick={() => setMobileInfoOpen(false)}
-                >
-                  <X aria-hidden="true" />
-                </button>
-              </h2>
-              <div className="host">
-                <div className={gm && isSpeaking(gm) ? "speaking" : undefined}>
-                  <Feed p={gm!} self={s.gm} />
-                </div>
-                <section>
-                  <small>
-                    <Crown aria-hidden="true" /> GAME MASTER
-                  </small>
-                  {gm?.name}
-                  {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
-                  {gm && (
-                    <SeatMedia p={gm} self={s.gm} phase={s.phase} inline />
-                  )}
-                </section>
-              </div>
-              <div className="roleRoster">
-                <span className="roleRosterTitle">
-                  {lobby ? "บทในเกม" : "บทที่แจกตอนเริ่มเกม"}
-                </span>
-                <div className="roleRosterGrid">
-                  {Object.entries(roleCounts).map(([key, count]) => {
-                    const Icon = roleIcons[key as keyof typeof roleIcons];
-                    return (
-                      <span key={key} className="roleChip">
-                        <Icon aria-hidden="true" />
-                        <span>{role[key]}</span>
-                        <b>×{count}</b>
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-              {!online && <p role="status">กำลังเชื่อมต่อใหม่…</p>}
-              {s.news && <p aria-live="polite">{s.news}</p>}
-              {s.verdict && (
-                <button
-                  type="button"
-                  className={
-                    "verdictReplay" +
-                    (s.gm && gmSeenVerdict !== s.verdict.seq ? " fresh" : "")
-                  }
-                  onClick={() => {
-                    setGmSeenVerdict(s.verdict!.seq);
-                    setVerdictModal({
-                      verdict: s.verdict!,
-                      initialFlipped: false,
-                    });
-                  }}
-                >
-                  <ScrollText aria-hidden="true" />
-                  เปิดการ์ดผลรอบนี้
-                </button>
-              )}
-              {end && (
-                <p className={"winner " + s.winner} role="status">
-                  {s.winner === "wolves" ? "หมาป่า" : "ชาวบ้าน"}ชนะ
-                </p>
-              )}
-              {end && s.history && !s.gm && (
-                <button
-                  type="button"
-                  className="verdictReplay"
-                  onClick={() => setModal("history")}
-                >
-                  <ScrollText aria-hidden="true" />
-                  ดูประวัติเกม
-                </button>
-              )}
-              </div>
-              {s.gm ? (
-                <div className="panel">
-                  {lobby ? (
-                    <>
-                      {players.length < 8 && (
-                        <button type="button" onClick={() => act("bots")}>
-                          <Plus aria-hidden="true" />
-                          เติมบอตให้ครบ 8 คน
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="gold gmStart"
-                        disabled={!allPlayersReady}
-                        onClick={() => act("start")}
-                      >
-                        <Play aria-hidden="true" />
-                        เริ่มเกม
-                      </button>
-                    </>
-                  ) : end ? (
-                    <button
-                      type="button"
-                      className="gold"
-                      onClick={() => act("reset")}
-                    >
-                      กลับห้องรอ
-                    </button>
-                  ) : (
-                    <>
-                      <div>
-                        <button type="button" onClick={() => act("pause")}>
-                          {s.paused ? (
-                            <Play aria-hidden="true" />
-                          ) : (
-                            <Pause aria-hidden="true" />
-                          )}
-                          {s.paused ? "เล่นต่อ" : "พักเกม"}
-                        </button>
-                        <button type="button" onClick={() => act("extend")}>
-                          +30 วิ
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        className="gold"
-                        disabled={s.paused}
-                        onClick={() => {
-                          setChoice("");
-                          setConfirmKind("next");
-                        }}
-                      >
-                        {next[s.phase]}
-                        <ChevronRight aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          act("mute", "all", !players.every((a) => a.mute))
-                        }
-                      >
-                        {players.every((a) => a.mute)
-                          ? "เปิดไมค์/กล้องทุกคน"
-                          : "ปิดไมค์/กล้องทุกคน"}
-                      </button>
-                    </>
-                  )}
-                </div>
-              ) : lobby || !(actionable && s.targets.includes("abstain")) ? null : (
-                <section>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmKind("");
-                      setChoice("abstain");
-                    }}
-                  >
-                    ข้ามโหวต
-                  </button>
-                </section>
-              )}
-              {s.gm && s.history && (
-                <History rounds={s.history} ended={end} />
-              )}
-              <h2 className="chatHeading">
-                <Radio aria-hidden="true" />
-                {s.phase === "night" && (s.gm || me?.role === "wolf")
-                  ? "แชตทีมหมาป่า"
-                  : "แชตหมู่บ้าน"}
-                <button
-                  type="button"
-                  className="minimizeChat"
-                  aria-label="ปิดแชต"
-                  title="ปิดแชต"
-                  onClick={() => setMobileChatOpen(false)}
-                >
-                  <X aria-hidden="true" />
-                </button>
-              </h2>
-              <div
-                className="log"
-                ref={log}
-                role="log"
-                aria-live="polite"
-                aria-relevant="additions"
-              >
-                {s.chat.length === 0 ? (
-                  <div className="chatEmpty">ยังไม่มีข้อความ…</div>
-                ) : (
-                  s.chat.map((c, i) => {
-                    const mine = !!c.from && c.from === s.id;
-                    const prev = i > 0 ? s.chat[i - 1] : undefined;
-                    const grouped =
-                      !!prev &&
-                      prev.from === c.from &&
-                      prev.secret === c.secret &&
-                      (c.at ?? 0) - (prev.at ?? 0) < 90_000;
-                    const isGm = !!c.from && c.from === gm?.id;
-                    return (
-                      <div
-                        key={c.id ?? i}
-                        className={
-                          "chatRow " +
-                          (mine ? "mine" : "other") +
-                          (c.secret ? " secret" : "") +
-                          (grouped ? " grouped" : "")
-                        }
-                      >
-                        {!grouped && (
-                          <div className="chatMeta">
-                            {c.secret && <span className="chatTag">ลับ</span>}
-                            <b className="chatAuthor">{mine ? "คุณ" : c.name}</b>
-                            {!mine && isGm && (
-                              <span className="chatGm">GM</span>
-                            )}
-                          </div>
-                        )}
-                        <div className="chatBubble">{c.text}</div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const trimmed = draft.trim();
-                  if (!trimmed || !s.canChat) return;
-                  unlockChatAudio();
-                  playChatSound("send", countdown.muted);
-                  send({ type: "chat", text: trimmed, rev: s.rev });
-                  write("");
-                }}
-              >
-                <input
-                  disabled={!s.canChat}
-                  onFocus={() => unlockChatAudio()}
-                  aria-label={
-                    s.phase === "night" && (s.gm || me?.role === "wolf")
-                      ? "ข้อความแชตทีมหมาป่า"
-                      : "ข้อความแชตหมู่บ้าน"
-                  }
-                  placeholder={s.canChat ? "พิมพ์ข้อความ…" : "แชตปิดชั่วคราว"}
-                  maxLength={250}
-                  value={draft}
-                  onChange={(e) => write(e.target.value)}
-                />
-                <button
-                  type="submit"
-                  disabled={!s.canChat}
-                  title="ส่ง"
-                  aria-label="ส่งข้อความ"
-                >
-                  <Send aria-hidden="true" />
-                </button>
-              </form>
-            </aside>
-          </div>
+          <strong>{guide.title}</strong>
+          <span>{guide.hint}</span>
+      <LockButton s={s} room={room} online={online} />
         </div>
       )}
+    </>
+  );
+}
+/** Lets a player lock in the choice they made, or take it back. */
+function LockButton({
+  s,
+  room,
+  online,
+}: {
+  s: State;
+  room: Room;
+  online: boolean;
+}) {
+  const { me, actionable, act } = room;
+  return (
+    <>
+          {!s.gm &&
+            actionable &&
+            me?.choice &&
+            s.targets.length > 0 &&
+            !s.paused &&
+            online && (
+              <button
+                type="button"
+                className={"lockBtn" + (me.locked ? " locked" : "")}
+                aria-pressed={!!me.locked}
+                onClick={() => act("lock", undefined, !me.locked)}
+              >
+                <Check aria-hidden="true" />
+                {me.locked
+                  ? "ยืนยันแล้ว · แตะเพื่อแก้"
+                  : s.phase === "vote"
+                    ? "ยืนยันโหวต"
+                    : "ยืนยัน · พร้อมแล้ว"}
+              </button>
+            )}
+    </>
+  );
+}
+/** The seer's latest answer, for the seer's eyes only. */
+function SeerResult({ s }: PhaseProps) {
+  const seerResult = (() => {
+    const text = s && !s.gm ? s.info : "";
+    const at = text ? text.lastIndexOf(": ") : -1;
+    if (at < 1) return undefined;
+    return {
+      name: text.slice(0, at),
+      wolf: text.slice(at + 2).trim() === "เป็นหมาป่า",
+    };
+  })();
+  return (
+    <>
+      {seerResult && (
+        <div
+          className={"seerResult " + (seerResult.wolf ? "wolf" : "clear")}
+          role="status"
+          aria-live="polite"
+        >
+          <Eye aria-hidden="true" />
+          <span>
+            <small>ผลตรวจล่าสุด</small>
+            <strong>{seerResult.name}</strong>
+          </span>
+          <b>{seerResult.wolf ? "เป็นหมาป่า" : "ไม่ใช่หมาป่า"}</b>
+        </div>
+      )}
+    </>
+  );
+}
+/** The ready button and how many are ready, for players waiting in the lobby. */
+function LobbyReady({ s, room, online }: PhaseProps) {
+  const { me, lobby, seats, readyCount, act } = room;
+  return (
+    <>
+      {lobby && !s.gm && online && (
+        <div className="lobbyReady">
+          <button
+            type="button"
+            className={me?.ready ? "readyOn" : "readyGold"}
+            aria-label={me?.ready ? "ยกเลิกพร้อม" : undefined}
+            aria-pressed={!!me?.ready}
+            onClick={() => act("ready")}
+          >
+            {me?.ready && <Check aria-hidden="true" />}
+            {me?.ready ? "พร้อมแล้ว · ยกเลิกพร้อม" : "พร้อมเล่น"}
+          </button>
+          <span>
+            พร้อมแล้ว {readyCount}/{seats} คน
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+/** The seats around the campfire: one per player, tap to vote or to turn a card. */
+function SeatRing({
+  s,
+  room,
+  flippedSeats,
+  toggleSeatFlip,
+  setConfirmKind,
+  setChoice,
+  countdown,
+}: {
+  s: State;
+  room: Room;
+  flippedSeats: Record<string, boolean>;
+  toggleSeatFlip: (id: string) => void;
+  setConfirmKind: SetConfirmKind;
+  setChoice: SetChoice;
+  countdown: Countdown;
+}) {
+  const { players, lobby, end, actionable, targetIds, ring, daylight, act, playerName } =
+    room;
+  return (
+    <div
+      className="circle"
+      style={
+        {
+          "--cols": ring.columns,
+          "--rows": ring.rows,
+        } as React.CSSProperties
+      }
+    >
+      {countdown.overlay}
+      <Scene fire lit={!daylight} />
+      {ring.cells.map(([row, column], i) => {
+        const a = players[i],
+          target = actionable && a && targetIds.has(a.id),
+          canTarget = !!(a && target && !s.paused),
+          showingCard = !!(
+            a &&
+            !lobby &&
+            a.role &&
+            !hasLiveVideo(a, a.id === s.id)
+          ),
+          isFlipped = !!(a && showingCard && flippedSeats[a.id]);
+        return (
+          <div
+            key={a ? a.id : "seat-" + row + "-" + column}
+            className={
+              "seat" +
+              (a?.id === s.id ? " self" : "") +
+              (target ? " target" : "") +
+              (a?.dead ? " dead" : "") +
+              (a && isSpeaking(a) ? " speaking" : "")
+            }
+            style={{ gridArea: `${row} / ${column}` }}
+          >
+            {a ? (
+              <>
+                <button
+                  type="button"
+                  disabled={!canTarget && !showingCard}
+                  className={
+                    showingCard && !canTarget
+                      ? "flippable"
+                      : undefined
+                  }
+                  title={
+                    showingCard && !canTarget
+                      ? isFlipped
+                        ? "แตะเพื่อเปิดการ์ดบทบาท"
+                        : "แตะเพื่อคว่ำการ์ดซ่อนบทบาท"
+                      : undefined
+                  }
+                  aria-pressed={
+                    showingCard && !canTarget ? isFlipped : undefined
+                  }
+                  onClick={() => {
+                    if (canTarget) {
+                      setConfirmKind("");
+                      setChoice(a.id);
+                    } else if (showingCard) {
+                      toggleSeatFlip(a.id);
+                    }
+                  }}
+                >
+                  <Feed
+                    p={a}
+                    self={a.id === s.id}
+                    card={!lobby}
+                    flipped={isFlipped}
+                  />
+                  <span>
+                    {a.name}
+                    {a.id === s.id ? " (คุณ)" : ""}
+                  </span>
+                </button>
+                <SeatMedia
+                  p={a}
+                  self={a.id === s.id}
+                  phase={s.phase}
+                />
+                <small>
+                  {end && a.role
+                    ? role[a.role]
+                    : !a.online
+                      ? "ออฟไลน์"
+                      : lobby
+                        ? a.ready
+                          ? "✓ พร้อม"
+                          : "ยังไม่พร้อม"
+                        : a.dead
+                          ? "เสียชีวิต"
+                          : isFlipped
+                            ? "ซ่อนบทบาท"
+                            : a.role
+                              ? role[a.role]
+                              : ""}
+                  {a.choice ? " → " + playerName(a.choice) : ""}
+                </small>
+                {s.gm && !a.bot && (
+                  <button
+                    type="button"
+                    className="mini"
+                    title={a.mute ? "เปิดไมค์/กล้อง" : "ปิดไมค์/กล้อง"}
+                    aria-label={`${a.mute ? "เปิดไมค์/กล้อง" : "ปิดไมค์/กล้อง"} ${a.name}`}
+                    onClick={() => act("mute", a.id, !a.mute)}
+                  >
+                    {a.mute ? (
+                      <MicOff aria-hidden="true" />
+                    ) : (
+                      <Mic aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+                {s.gm && lobby && (
+                  <button
+                    type="button"
+                    className="mini remove"
+                    title="นำออก"
+                    aria-label={`นำ ${a.name} ออก`}
+                    onClick={() => act("remove", a.id)}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="empty">
+                <UserRound aria-hidden="true" />
+                ที่นั่ง {i + 1}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+/** Below the seats: the media connection, the wolves' pack note, and mic, camera and leave. */
+function BoardFooter({
+  s,
+  room,
+  av,
+  online,
+  setChoice,
+  setConfirmKind,
+}: {
+  s: State;
+  room: Room;
+  av: string;
+  online: boolean;
+  setChoice: SetChoice;
+  setConfirmKind: SetConfirmKind;
+}) {
+  const { me, players } = room;
+  const enabled = (k: string) => mediaEnabled(s.id, k);
+  return (
+    <>
+      {av === "offline" ? (
+        <small style={{ textAlign: "center" }}>
+          เล่นผ่านแชตได้ · รอเชื่อมต่อ LiveKit Cloud
+        </small>
+      ) : av === "error" ? (
+        <button type="button" onClick={() => location.reload()}>
+          เชื่อมต่อ LiveKit ไม่สำเร็จ · ลองใหม่
+        </button>
+      ) : av !== "ready" ? (
+        <small style={{ textAlign: "center" }}>
+          กำลังเชื่อมต่อ LiveKit…
+        </small>
+      ) : null}
+      <VoicePlayback people={s.people} self={s.id} />
+      {s.phase === "night" && me?.role === "wolf" && !me.dead && (
+        <div className="packNote">
+          {players
+            .filter((p) => p.id !== s.id && p.allowed && !p.dead)
+            .map((p) => (
+              <span key={p.id}>
+                {p.bot
+                  ? "คู่หมาป่าเป็นบอต จึงคุยตอบไม่ได้"
+                  : !p.online
+                    ? p.name + " ออฟไลน์"
+                    : "คุยกับ " + p.name + " · ผู้คุมได้ยินด้วย"}
+              </span>
+            ))}
+          {me.mute
+            ? "ผู้คุมปิดไมค์ไว้"
+            : enabled("audio")
+              ? "เปิดไมค์ทีมแล้ว"
+              : "กดไมค์เพื่อพูด หรือใช้แชตทีมหมาป่า"}
+        </div>
+      )}
+      <div className="controls">
+        <div className="mediaControls">
+          {(["audio", "video"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              className={enabled(k) ? "active" : ""}
+              disabled={!me?.allowed || !online || av !== "ready"}
+              onClick={() => media.toggle(k)}
+            >
+              {k === "audio" ? (
+                enabled(k) ? (
+                  <Mic aria-hidden="true" />
+                ) : (
+                  <MicOff aria-hidden="true" />
+                )
+              ) : enabled(k) ? (
+                <Video aria-hidden="true" />
+              ) : (
+                <VideoOff aria-hidden="true" />
+              )}
+              {k === "audio" ? "ไมค์" : "กล้อง"}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="leaveBtn"
+          title="ออกจากห้อง"
+          aria-label="ออกจากห้อง"
+          onClick={() => {
+            setChoice("");
+            setConfirmKind("leave");
+          }}
+        >
+          <LogOut aria-hidden="true" />
+          <span>ออกจากห้อง</span>
+        </button>
+      </div>
+    </>
+  );
+}
+/** The side panel's top: the GM, the roles in play, the latest news and the GM's controls. */
+type HostProps = {
+  s: State;
+  room: Room;
+  panels: ChatPanels;
+  online: boolean;
+  setModal: SetModal;
+  gmSeenVerdict: number;
+  setGmSeenVerdict: React.Dispatch<React.SetStateAction<number>>;
+  setVerdictCard: SetVerdictCard;
+  setChoice: SetChoice;
+  setConfirmKind: SetConfirmKind;
+};
+function GameMasterPanel(props: HostProps) {
+  const { s } = props;
+  const { end } = props.room;
+  return (
+    <>
+      <div className="gmInfo">
+        <GameMasterInfo {...props} />
+        <RoleRoster {...props} />
+        <RoomNews {...props} />
+      </div>
+      <ControlPanel {...props} />
+      {s.gm && s.history && (
+        <History rounds={s.history} ended={end} />
+      )}
+    </>
+  );
+}
+/** Who runs the game, with their camera and mic. */
+function GameMasterInfo({ s, room, panels }: HostProps) {
+  const { gm } = room;
+  const { setMobileInfoOpen } = panels;
+  return (
+    <>
+   <h2 className="infoHeading">
+     <Crown aria-hidden="true" />
+     ข้อมูล GM
+     <button
+       type="button"
+       className="minimizeChat"
+       aria-label="ปิดข้อมูล GM"
+       title="ปิด"
+       onClick={() => setMobileInfoOpen(false)}
+     >
+       <X aria-hidden="true" />
+     </button>
+   </h2>
+   <div className="host">
+     <div className={gm && isSpeaking(gm) ? "speaking" : undefined}>
+       <Feed p={gm!} self={s.gm} />
+     </div>
+     <section>
+       <small>
+         <Crown aria-hidden="true" /> GAME MASTER
+       </small>
+       {gm?.name}
+       {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
+       {gm && (
+         <SeatMedia p={gm} self={s.gm} phase={s.phase} inline />
+       )}
+     </section>
+   </div>
+    </>
+  );
+}
+/** Which roles are in this game, and how many of each. */
+function RoleRoster({ room }: HostProps) {
+  const { lobby, seats } = room;
+  return (
+    <div className="roleRoster">
+      <span className="roleRosterTitle">
+        {lobby ? "บทในเกม" : "บทที่แจกตอนเริ่มเกม"}
+      </span>
+      <div className="roleRosterGrid">
+        {Object.entries(roleCountsFor(seats)).map(([key, count]) => {
+          const Icon = roleIcons[key as keyof typeof roleIcons];
+          return (
+            <span key={key} className="roleChip">
+              <Icon aria-hidden="true" />
+              <span>{role[key]}</span>
+              <b>×{count}</b>
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+/** The connection state, the latest news, the replay button and, after the game, the result. */
+function RoomNews({
+  s,
+  room,
+  online,
+  setModal,
+  gmSeenVerdict,
+  setGmSeenVerdict,
+  setVerdictCard,
+}: HostProps) {
+  const { end } = room;
+  return (
+    <>
+      {!online && <p role="status">กำลังเชื่อมต่อใหม่…</p>}
+      {s.news && <p aria-live="polite">{s.news}</p>}
+      {s.verdict && (
+        <button
+          type="button"
+          className={
+            "verdictReplay" +
+            (s.gm && gmSeenVerdict !== s.verdict.seq ? " fresh" : "")
+          }
+          onClick={() => {
+            setGmSeenVerdict(s.verdict!.seq);
+            setVerdictCard("manual");
+          }}
+        >
+          <ScrollText aria-hidden="true" />
+          เปิดการ์ดผลรอบนี้
+        </button>
+      )}
+      {end && (
+        <p className={"winner " + s.winner} role="status">
+          {s.winner === "wolves" ? "หมาป่า" : "ชาวบ้าน"}ชนะ
+        </p>
+      )}
+      {end && s.history && !s.gm && (
+        <button
+          type="button"
+          className="verdictReplay"
+          onClick={() => setModal("history")}
+        >
+          <ScrollText aria-hidden="true" />
+          ดูประวัติเกม
+        </button>
+      )}
+    </>
+  );
+}
+/** The GM's controls, or a player's button to abstain from the vote. */
+function ControlPanel({ s, room, setChoice, setConfirmKind }: HostProps) {
+  const { lobby, end, actionable, act } = room;
+  return (
+    <>
+      {s.gm ? (
+        <div className="panel">
+          {lobby ? (
+            <LobbyControls room={room} />
+          ) : end ? (
+            <button
+              type="button"
+              className="gold"
+              onClick={() => act("reset")}
+            >
+              กลับห้องรอ
+            </button>
+          ) : (
+            <GameControls
+              s={s}
+              room={room}
+              setChoice={setChoice}
+              setConfirmKind={setConfirmKind}
+            />
+          )}
+        </div>
+      ) : lobby || !(actionable && s.targets.includes("abstain")) ? null : (
+        <section>
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmKind("");
+              setChoice("abstain");
+            }}
+          >
+            ข้ามโหวต
+          </button>
+        </section>
+      )}
+    </>
+  );
+}
+/** In the lobby: the seat picker, the bot filler and the start button. */
+function LobbyControls({ room }: { room: Room }) {
+  const { seats, humans, players, allPlayersReady, act } = room;
+  return (
+    <>
+          <div className="seatSizer">
+            <span>ที่นั่ง</span>
+            <div role="group" aria-label="จำนวนที่นั่ง">
+              {Array.from(
+                { length: MAX_PLAYERS - MIN_PLAYERS + 1 },
+                (_, i) => MIN_PLAYERS + i,
+              ).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className={seats === n ? "on" : undefined}
+                  aria-pressed={seats === n}
+                  aria-label={`${n} ที่นั่ง`}
+                  disabled={n < humans}
+                  onClick={() => act("size", undefined, n)}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+          {players.length < seats && (
+            <button type="button" onClick={() => act("bots")}>
+              <Plus aria-hidden="true" />
+              เติมบอตให้ครบ {seats} คน
+            </button>
+          )}
+          <button
+            type="button"
+            className="gold gmStart"
+            disabled={!allPlayersReady}
+            onClick={() => act("start")}
+          >
+            <Play aria-hidden="true" />
+            เริ่มเกม
+          </button>
+    </>
+  );
+}
+/** In play: pause, more time, the next phase and everyone's mic and camera. */
+function GameControls({
+  s,
+  room,
+  setChoice,
+  setConfirmKind,
+}: {
+  s: State;
+  room: Room;
+  setChoice: SetChoice;
+  setConfirmKind: SetConfirmKind;
+}) {
+  const { players, act } = room;
+  return (
+    <>
+          <div>
+            <button type="button" onClick={() => act("pause")}>
+              {s.paused ? (
+                <Play aria-hidden="true" />
+              ) : (
+                <Pause aria-hidden="true" />
+              )}
+              {s.paused ? "เล่นต่อ" : "พักเกม"}
+            </button>
+            <button type="button" onClick={() => act("extend")}>
+              +30 วิ
+            </button>
+          </div>
+          <button
+            type="button"
+            className="gold"
+            disabled={s.paused}
+            onClick={() => {
+              setChoice("");
+              setConfirmKind("next");
+            }}
+          >
+            {next[s.phase]}
+            <ChevronRight aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              act("mute", "all", !players.every((a) => a.mute))
+            }
+          >
+            {players.every((a) => a.mute)
+              ? "เปิดไมค์/กล้องทุกคน"
+              : "ปิดไมค์/กล้องทุกคน"}
+          </button>
+    </>
+  );
+}
+/** The side panel's chat: the village or wolf pack log and the message box. */
+function ChatPanel({
+  s,
+  room,
+  panels,
+  draft,
+  write,
+  countdown,
+}: {
+  s: State;
+  room: Room;
+  panels: ChatPanels;
+  draft: string;
+  write: React.Dispatch<React.SetStateAction<string>>;
+  countdown: Countdown;
+}) {
+  const { me, gm } = room;
+  const { log, closeChat } = panels;
+  return (
+    <>
+      <h2 className="chatHeading">
+        <Radio aria-hidden="true" />
+        {s.phase === "night" && (s.gm || me?.role === "wolf")
+          ? "แชตทีมหมาป่า"
+          : "แชตหมู่บ้าน"}
+        <button
+          type="button"
+          className="minimizeChat"
+          aria-label="ปิดแชต"
+          title="ปิดแชต"
+          onClick={closeChat}
+        >
+          <X aria-hidden="true" />
+        </button>
+      </h2>
+      <div
+        className="log"
+        ref={log}
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+      >
+        {s.chat.length === 0 ? (
+          <div className="chatEmpty">ยังไม่มีข้อความ…</div>
+        ) : (
+          s.chat.map((c, i) => {
+            const mine = !!c.from && c.from === s.id;
+            const prev = i > 0 ? s.chat[i - 1] : undefined;
+            const grouped =
+              !!prev &&
+              prev.from === c.from &&
+              prev.secret === c.secret &&
+              (c.at ?? 0) - (prev.at ?? 0) < 90_000;
+            const isGm = !!c.from && c.from === gm?.id;
+            return (
+              <div
+                key={c.id}
+                className={
+                  "chatRow " +
+                  (mine ? "mine" : "other") +
+                  (c.secret ? " secret" : "") +
+                  (grouped ? " grouped" : "")
+                }
+              >
+                {!grouped && (
+                  <div className="chatMeta">
+                    {c.secret && <span className="chatTag">ลับ</span>}
+                    <b className="chatAuthor">{mine ? "คุณ" : c.name}</b>
+                    {!mine && isGm && (
+                      <span className="chatGm">GM</span>
+                    )}
+                  </div>
+                )}
+                <div className="chatBubble">{c.text}</div>
+              </div>
+            );
+          })
+        )}
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const trimmed = draft.trim();
+          if (!trimmed || !s.canChat) return;
+          unlockChatAudio();
+          playChatSound("send", countdown.muted);
+          send({ type: "chat", text: trimmed, rev: s.rev });
+          write("");
+        }}
+      >
+        <input
+          disabled={!s.canChat}
+          onFocus={() => unlockChatAudio()}
+          aria-label={
+            s.phase === "night" && (s.gm || me?.role === "wolf")
+              ? "ข้อความแชตทีมหมาป่า"
+              : "ข้อความแชตหมู่บ้าน"
+          }
+          placeholder={s.canChat ? "พิมพ์ข้อความ…" : "แชตปิดชั่วคราว"}
+          maxLength={250}
+          value={draft}
+          onChange={(e) => write(e.target.value)}
+        />
+        <button
+          type="submit"
+          disabled={!s.canChat}
+          title="ส่ง"
+          aria-label="ส่งข้อความ"
+        >
+          <Send aria-hidden="true" />
+        </button>
+      </form>
+    </>
+  );
+}
+/** Everything on screen while a room is open: the name bar, the board, and the side panel. */
+function GameRoom({
+  s,
+  room,
+  online,
+  av,
+  countdown,
+  toast,
+  setInviteLink,
+  setModal,
+  season,
+  setChoice,
+  setConfirmKind,
+  flippedSeats,
+  toggleSeatFlip,
+  gmSeenVerdict,
+  setGmSeenVerdict,
+  setVerdictCard,
+  draft,
+  write,
+}: {
+  s: State;
+  room: Room;
+  online: boolean;
+  av: string;
+  countdown: Countdown;
+  toast: Toast;
+  setInviteLink: React.Dispatch<React.SetStateAction<string>>;
+  setModal: SetModal;
+  season: Season;
+  setChoice: SetChoice;
+  setConfirmKind: SetConfirmKind;
+  flippedSeats: Record<string, boolean>;
+  toggleSeatFlip: (id: string) => void;
+  gmSeenVerdict: number;
+  setGmSeenVerdict: React.Dispatch<React.SetStateAction<number>>;
+  setVerdictCard: SetVerdictCard;
+  draft: string;
+  write: React.Dispatch<React.SetStateAction<string>>;
+}) {
+  const panels = useChatSheet(s, countdown.muted);
+  const { mobileChatOpen, mobileInfoOpen, closeSheets } = panels;
+  return (
+    <div
+      className={"room " + s.phase}
+      inert={s.phase === "intro" || s.phase === "deal"}
+    >
+      <RoomHeader
+        s={s}
+        toast={toast}
+        setInviteLink={setInviteLink}
+        setModal={setModal}
+        season={season}
+      />
+      <div className="layout">
+        <div className="board">
+          <ConnectionBanner online={online} />
+          <PhaseBar
+            s={s}
+            room={room}
+            panels={panels}
+            setModal={setModal}
+            online={online}
+            countdown={countdown}
+          />
+          <SeatRing
+            s={s}
+            room={room}
+            flippedSeats={flippedSeats}
+            toggleSeatFlip={toggleSeatFlip}
+            setConfirmKind={setConfirmKind}
+            setChoice={setChoice}
+            countdown={countdown}
+          />
+          <BoardFooter
+            s={s}
+            room={room}
+            av={av}
+            online={online}
+            setChoice={setChoice}
+            setConfirmKind={setConfirmKind}
+          />
+        </div>
+        {(mobileChatOpen || mobileInfoOpen) && (
+          <div
+            className="chatBackdrop"
+            aria-hidden="true"
+            onClick={closeSheets}
+          />
+        )}
+        <aside
+          className="mobileChatSheet"
+          data-open={mobileChatOpen}
+          data-info={mobileInfoOpen}
+          data-gm={!!s.gm}
+        >
+        <GameMasterPanel
+          s={s}
+          room={room}
+          panels={panels}
+          online={online}
+          setModal={setModal}
+          gmSeenVerdict={gmSeenVerdict}
+          setGmSeenVerdict={setGmSeenVerdict}
+          setVerdictCard={setVerdictCard}
+          setChoice={setChoice}
+          setConfirmKind={setConfirmKind}
+        />
+        <ChatPanel
+          s={s}
+          room={room}
+          panels={panels}
+          draft={draft}
+          write={write}
+          countdown={countdown}
+        />
+        </aside>
+      </div>
+    </div>
+  );
+}
+/** What covers the room: the victory effect, the verdict card, the deal, the intro and the questions. */
+type LayerProps = {
+  s: State | undefined;
+  room: Room;
+  choice: string;
+  confirmKind: "" | "leave" | "next";
+  online: boolean;
+  sound: boolean;
+  verdictCard: VerdictCard;
+  setVerdictCard: SetVerdictCard;
+  countdown: Countdown;
+  setChoice: SetChoice;
+  setConfirmKind: SetConfirmKind;
+};
+function GameLayer(props: LayerProps) {
+  return (
+    <>
+      <StageEffects {...props} />
+      <DealAndIntro {...props} />
+      <ChoiceDialog {...props} />
+      <LeaveDialog {...props} />
+      <NextPhaseDialog {...props} />
+    </>
+  );
+}
+/** The effect at the game's end and the card that shows each verdict. */
+function StageEffects({ s, room, verdictCard, setVerdictCard, countdown }: LayerProps) {
+  const { end } = room;
+  return (
+    <>
       {s && end && (s.winner === "wolves" || s.winner === "villagers") && (
         <VictoryFx side={s.winner} intense={false} />
       )}
-      {s && verdictModal && s.phase !== "intro" && s.phase !== "deal" && (
+      {s?.verdict && verdictCard && s.phase !== "intro" && s.phase !== "deal" && (
         <VerdictReveal
-          key={
-            verdictModal.verdict.seq +
-            "-" +
-            (verdictModal.initialFlipped ? 1 : 0)
-          }
-          verdict={verdictModal.verdict}
-          initialFlipped={verdictModal.initialFlipped}
-          autoClose={!!verdictModal.auto}
+          key={s.verdict.seq}
+          verdict={s.verdict}
+          initialFlipped={false}
+          autoClose={verdictCard === "auto"}
           muted={countdown.muted}
-          onClose={() => setVerdictModal(null)}
+          onClose={() => setVerdictCard(null)}
         />
       )}
+    </>
+  );
+}
+/** The deal, then the intro that counts the players and the wolves. */
+function DealAndIntro({ s, room, online, sound, countdown }: LayerProps) {
+  const { me, players, act } = room;
+  return (
+    <>
       {s?.phase === "deal" && me && (
         <Deal
           key={s.rev}
@@ -1991,10 +2517,19 @@ function App() {
       {s?.phase === "intro" && (
         <Intro
           remaining={s.introRemaining ?? 7000}
+          players={players.length}
           audio={sound ? ctx : undefined}
           skip={s.gm && online ? () => act("skipIntro") : undefined}
         />
       )}
+    </>
+  );
+}
+/** Asks the player to confirm the seat or the abstention they tapped. */
+function ChoiceDialog({ s, room, choice, online, setChoice }: LayerProps) {
+  const { me, actionable, act, playerName } = room;
+  return (
+    <>
       {choice && actionable && s?.targets.includes(choice) && !s.paused && online && (
         <ChoiceModal
           title={
@@ -2016,6 +2551,14 @@ function App() {
           }}
         />
       )}
+    </>
+  );
+}
+/** Asks the GM or a player to confirm leaving, which closes the room for the GM. */
+function LeaveDialog({ s, room, confirmKind, setConfirmKind }: LayerProps) {
+  const { lobby, act } = room;
+  return (
+    <>
       {s && confirmKind === "leave" && (
         <ChoiceModal
           title={s.gm ? "ต้องการปิดห้อง?" : "ต้องการออกจากห้อง?"}
@@ -2033,6 +2576,14 @@ function App() {
           }}
         />
       )}
+    </>
+  );
+}
+/** Asks the GM to confirm ending the phase early. */
+function NextPhaseDialog({ s, room, confirmKind, online, setConfirmKind }: LayerProps) {
+  const { act } = room;
+  return (
+    <>
       {s && confirmKind === "next" && !s.paused && online && next[s.phase] && (
         <ChoiceModal
           title="จบช่วงนี้ก่อนเวลา?"
@@ -2044,272 +2595,673 @@ function App() {
           }}
         />
       )}
-      {s && inviteLink && (
-        <ModalDialog
-          key="invite"
-          className="modal"
-          labelledBy="inviteTitle"
-          onClose={() => setInviteLink("")}
+    </>
+  );
+}
+/** Shown when the clipboard is blocked: the invite link to copy by hand. */
+function InviteLinkModal({
+  inviteLink,
+  setInviteLink,
+  toast,
+}: {
+  inviteLink: string;
+  setInviteLink: React.Dispatch<React.SetStateAction<string>>;
+  toast: Toast;
+}) {
+  const inviteInputId = useId();
+  return (
+    <ModalDialog
+      key="invite"
+      className="modal"
+      labelledBy="inviteTitle"
+      onClose={() => setInviteLink("")}
+    >
+      <button
+        type="button"
+        className="close"
+        title="ปิด"
+        aria-label="ปิด"
+        onClick={() => setInviteLink("")}
+      >
+        <X aria-hidden="true" />
+      </button>
+      <h1 id="inviteTitle">ลิงก์เชิญเข้าห้อง</h1>
+      <p>คัดลอกลิงก์ด้านล่างเพื่อส่งให้ผู้เล่นเข้าร่วมห้อง</p>
+      <label htmlFor={inviteInputId}>
+        ลิงก์เชิญ
+        <input
+          id={inviteInputId}
+          type="url"
+          readOnly
+          value={inviteLink}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      </label>
+      <button
+        type="button"
+        className="gold"
+        data-autofocus=""
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(inviteLink);
+            toast("คัดลอกลิงก์เชิญแล้ว");
+            setInviteLink("");
+          } catch {
+            const input = document.getElementById(
+              inviteInputId,
+            ) as HTMLInputElement | null;
+            input?.focus();
+            input?.select();
+          }
+        }}
+      >
+        <Copy aria-hidden="true" />
+        คัดลอกลิงก์
+      </button>
+    </ModalDialog>
+  );
+}
+function RoleCardModal({ role, setModal }: { role: string; setModal: SetModal }) {
+  return (
+    <ModalDialog
+      key="role"
+      className="roleDialog"
+      ariaLabel="การ์ดบทบาทของคุณ"
+      onClose={() => setModal("")}
+    >
+      <div className="cardReview">
+        <RoleCard role={role} />
+        <button
+          type="button"
+          data-autofocus=""
+          onClick={() => setModal("")}
         >
-          <button
-            type="button"
-            className="close"
-            title="ปิด"
-            aria-label="ปิด"
-            onClick={() => setInviteLink("")}
-          >
-            <X aria-hidden="true" />
-          </button>
-          <h1 id="inviteTitle">ลิงก์เชิญเข้าห้อง</h1>
-          <p>คัดลอกลิงก์ด้านล่างเพื่อส่งให้ผู้เล่นเข้าร่วมห้อง</p>
-          <label htmlFor={inviteInputId}>
-            ลิงก์เชิญ
+          ปิดการ์ด
+        </button>
+      </div>
+    </ModalDialog>
+  );
+}
+function RulesModal({ setModal }: { setModal: SetModal }) {
+  return (
+    <ModalDialog
+      key="rules"
+      className="modal"
+      labelledBy="rulesTitle"
+      onClose={() => setModal("")}
+    >
+      <button
+        type="button"
+        className="close"
+        title="ปิด"
+        aria-label="ปิด"
+        onClick={() => setModal("")}
+      >
+        <X aria-hidden="true" />
+      </button>
+      <h1 id="rulesTitle">วิธีเล่น</h1>
+      <p>
+        GM (ผู้ดำเนินเกม) สร้างห้อง เลือกจำนวนที่นั่ง {MIN_PLAYERS}–{MAX_PLAYERS} ได้ ส่งลิงก์ให้ผู้เล่น หรือเติมบอต
+        แล้วเริ่มเมื่อทุกที่นั่งพร้อม
+      </p>
+      <h2>เริ่มเกม</h2>
+      <p>
+        หลังแจกบท เกมเริ่มด้วยช่วงกลางวัน 180 วินาทีขึ้นไปให้ทุกคนพูดคุยกัน แล้วลงคะแนน 30 วินาที จากนั้นเข้าสู่คืนที่ 1
+      </p>
+      <h2>กลางคืน</h2>
+      <p>
+        คืนแรกเป็นคืนทำความรู้จัก หมาป่าได้รู้จักพวกกันและคุยกันได้ แต่ยังไม่มีใครลงมือและไม่มีใครตาย
+        ตั้งแต่คืนที่สอง หมาป่าปรึกษากันในแชตลับเพื่อเลือกเหยื่อ (ห้อง 6–8 คนมี 2 ตัว ตั้งแต่ 9 คนขึ้นไปมี 3 ตัว) หมอช่วยได้ 1 คน
+        (ห้ามเลือกตัวเอง และห้ามเลือกคนเดิมสองคืนติดกัน) ผู้หยั่งรู้ตรวจได้ 1 คน ส่วนชาวบ้านที่เหลือรอรุ่งเช้า
+      </p>
+      <h2>กลางวัน</h2>
+      <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อโหวต ผู้ที่ได้คะแนนเกินครึ่งของบัตรที่ลงคะแนนจะถูกขับออก ถ้าเสมอหรือเสียงไม่ถึงครึ่งจะไม่มีใครถูกขับออก คนที่ตายจะถูกเปิดบทบาททันที</p>
+      <p>
+        ชาวบ้านชนะเมื่อกำจัดหมาป่าหมด หมาป่าชนะเมื่อเหลือจำนวนเท่ากับหรือมากกว่าฝ่ายชาวบ้าน
+      </p>
+      <button
+        type="button"
+        className="gold"
+        data-autofocus=""
+        onClick={() => setModal("")}
+      >
+        เข้าใจแล้ว
+      </button>
+    </ModalDialog>
+  );
+}
+function HistoryModal({ history, setModal }: { history: GmRound[]; setModal: SetModal }) {
+  return (
+    <ModalDialog
+      key="history"
+      className="modal historyModal"
+      ariaLabel="ประวัติเกมทั้งหมด"
+      onClose={() => setModal("")}
+    >
+      {/* Focusing the X keeps a long log at its first round; the button at the end would scroll it to the bottom. */}
+      <button
+        type="button"
+        className="close"
+        data-autofocus=""
+        title="ปิด"
+        aria-label="ปิด"
+        onClick={() => setModal("")}
+      >
+        <X aria-hidden="true" />
+      </button>
+      <History rounds={history} ended reveal />
+      <button
+        type="button"
+        className="gold"
+        onClick={() => setModal("")}
+      >
+        กลับไปที่ห้อง
+      </button>
+    </ModalDialog>
+  );
+}
+/** Create a room as the GM, or join one by code. */
+function RoomFormModal({
+  modal,
+  liveRooms,
+  code,
+  name,
+  setName,
+  setCode,
+  formError,
+  setFormError,
+  online,
+  resumeRoom,
+  setModal,
+}: {
+  modal: string;
+  liveRooms: LiveRoomSummary[];
+  code: string;
+  name: string;
+  setName: React.Dispatch<React.SetStateAction<string>>;
+  setCode: React.Dispatch<React.SetStateAction<string>>;
+  formError: string;
+  setFormError: React.Dispatch<React.SetStateAction<string>>;
+  online: boolean;
+  resumeRoom: (code: string) => void;
+  setModal: SetModal;
+}) {
+  const nameId = useId(),
+    codeId = useId(),
+    formErrorId = useId();
+  const matchingSaved = liveRooms.find(
+    (r) => r.code === code.trim().toUpperCase(),
+  );
+  return (
+    <ModalDialog
+      key={modal}
+      className="modal"
+      labelledBy="roomModalTitle"
+      onClose={() => setModal("")}
+    >
+      <button
+        type="button"
+        className="close"
+        title="ปิด"
+        aria-label="ปิด"
+        onClick={() => setModal("")}
+      >
+        <X aria-hidden="true" />
+      </button>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          setFormError("");
+          send({ type: modal, name, code: code.toUpperCase() });
+        }}
+      >
+        <h1 id="roomModalTitle">
+          {modal === "create" ? "สร้างห้อง" : "เข้าร่วมห้อง"}
+        </h1>
+      <ResumePrompt
+        modal={modal}
+        matchingSaved={matchingSaved}
+        resumeRoom={resumeRoom}
+        online={online}
+      />
+        <label htmlFor={nameId}>
+          ชื่อ{modal === "create" ? " GM" : "ผู้เล่น"}
+          <input
+            id={nameId}
+            name="name"
+            autoComplete="nickname"
+            data-autofocus=""
+            required
+            value={name}
+            maxLength={20}
+            placeholder="ชื่อของคุณ"
+            aria-invalid={formError ? true : undefined}
+            aria-describedby={formError ? formErrorId : undefined}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        {modal === "join" && (
+          <label htmlFor={codeId}>
+            รหัสห้อง
             <input
-              id={inviteInputId}
-              type="url"
-              readOnly
-              value={inviteLink}
-              onFocus={(e) => e.currentTarget.select()}
+              id={codeId}
+              name="roomCode"
+              autoComplete="one-time-code"
+              required
+              maxLength={6}
+              minLength={6}
+              value={code}
+              aria-invalid={formError ? true : undefined}
+              aria-describedby={formError ? formErrorId : undefined}
+              onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
             />
           </label>
+        )}
+        {formError && (
+          <p id={formErrorId} className="formError" role="alert">
+            {formError}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={!online || !name.trim()}
+          className="gold"
+        >
+          {modal === "create" ? "สร้างห้องเป็น Game Master" : "เข้าห้อง"}
+          <ChevronRight aria-hidden="true" />
+        </button>
+      </form>
+    </ModalDialog>
+  );
+}
+/** In the join form: a session this browser already has in the room typed. */
+function ResumePrompt({
+  modal,
+  matchingSaved,
+  resumeRoom,
+  online,
+}: {
+  modal: string;
+  matchingSaved: LiveRoomSummary | undefined;
+  resumeRoom: (code: string) => void;
+  online: boolean;
+}) {
+  return (
+    <>
+      {modal === "join" && matchingSaved && (
+        <div className="modalResume">
+          <strong>พบเซสชันเดิมในห้องนี้</strong>
+          <small>
+            {matchingSaved.name}
+            {matchingSaved.gm ? " · GM" : ""} ·{" "}
+            {phases[matchingSaved.phase] ?? matchingSaved.phase}
+            {matchingSaved.round ? ` · รอบ ${matchingSaved.round}` : ""}
+          </small>
           <button
             type="button"
             className="gold"
-            data-autofocus=""
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(inviteLink);
-                toast("คัดลอกลิงก์เชิญแล้ว");
-                setInviteLink("");
-              } catch {
-                const input = document.getElementById(
-                  inviteInputId,
-                ) as HTMLInputElement | null;
-                input?.focus();
-                input?.select();
-              }
-            }}
+            disabled={!online}
+            onClick={() => resumeRoom(matchingSaved.code)}
           >
-            <Copy aria-hidden="true" />
-            คัดลอกลิงก์
+            <RotateCcw aria-hidden="true" />
+            กลับเข้าห้องเดิม
           </button>
-        </ModalDialog>
+        </div>
       )}
-      {modal === "role" && me?.role && (
-        <ModalDialog
-          key="role"
-          className="roleDialog"
-          ariaLabel="การ์ดบทบาทของคุณ"
-          onClose={() => setModal("")}
+    </>
+  );
+}
+function ToastRegion({
+  notice,
+  liveNotice,
+  toastRef,
+  timer,
+  dismissToast,
+  scheduleDismiss,
+}: {
+  notice: string;
+  liveNotice: string;
+  toastRef: React.RefObject<HTMLDivElement | null>;
+  timer: React.RefObject<number>;
+  dismissToast: (manual?: boolean) => void;
+  scheduleDismiss: () => void;
+}) {
+  return (
+    <div className="toastRegion" role="region" aria-label="การแจ้งเตือน">
+      <p className="visually-hidden">การแจ้งเตือน</p>
+      <div className="visually-hidden" aria-live="polite" aria-atomic="true">
+        {liveNotice}
+      </div>
+      {notice && (
+        <div
+          ref={toastRef}
+          className="toast"
+          {...(supportsPopover
+            ? ({ popover: "manual" } as Record<string, string>)
+            : {})}
+          onFocus={() => clearTimeout(timer.current)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+              scheduleDismiss();
+          }}
         >
-          <div className="cardReview">
-            <RoleCard role={me.role} />
-            <button
-              type="button"
-              data-autofocus=""
-              onClick={() => setModal("")}
-            >
-              ปิดการ์ด
-            </button>
-          </div>
-        </ModalDialog>
-      )}
-      {modal === "rules" && (
-        <ModalDialog
-          key="rules"
-          className="modal"
-          labelledBy="rulesTitle"
-          onClose={() => setModal("")}
-        >
+          <span>{notice}</span>
           <button
             type="button"
-            className="close"
-            title="ปิด"
-            aria-label="ปิด"
-            onClick={() => setModal("")}
+            className="toastClose"
+            aria-label="ปิดการแจ้งเตือน"
+            onClick={() => dismissToast(true)}
           >
             <X aria-hidden="true" />
           </button>
-          <h1 id="rulesTitle">วิธีเล่น</h1>
-          <p>GM (ผู้ดำเนินเกม) สร้างห้อง ส่งลิงก์ให้ผู้เล่น 8 คน หรือเติมบอต แล้วเริ่มเมื่อทุกคนพร้อม</p>
-          <h2>เริ่มเกม</h2>
-          <p>
-            หลังแจกบท เกมเริ่มด้วยช่วงกลางวัน 180 วินาทีให้ทุกคนพูดคุยกัน แล้วลงคะแนน 30 วินาที จากนั้นเข้าสู่คืนที่ 1
-          </p>
-          <h2>กลางคืน</h2>
-          <p>
-            คืนแรกเป็นคืนทำความรู้จัก หมาป่าได้รู้จักพวกกันและคุยกันได้ แต่ยังไม่มีใครลงมือและไม่มีใครตาย
-            ตั้งแต่คืนที่สอง หมาป่า 2 คนปรึกษากันในแชตลับเพื่อเลือกเหยื่อ หมอช่วยได้ 1 คน (ห้ามเลือกตัวเอง และห้ามเลือกคนเดิมสองคืนติดกัน) ผู้หยั่งรู้ตรวจได้ 1 คน
-            ส่วนชาวบ้าน 4 คนรอรุ่งเช้า
-          </p>
-          <h2>กลางวัน</h2>
-          <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อโหวต ผู้ที่ได้คะแนนเกินครึ่งของบัตรที่ลงคะแนนจะถูกขับออก ถ้าเสมอหรือเสียงไม่ถึงครึ่งจะไม่มีใครถูกขับออก คนที่ตายจะถูกเปิดบทบาททันที</p>
-          <p>
-            ชาวบ้านชนะเมื่อกำจัดหมาป่าหมด หมาป่าชนะเมื่อเหลือจำนวนเท่ากับหรือมากกว่าฝ่ายชาวบ้าน
-          </p>
-          <button
-            type="button"
-            className="gold"
-            data-autofocus=""
-            onClick={() => setModal("")}
-          >
-            เข้าใจแล้ว
-          </button>
-        </ModalDialog>
+        </div>
       )}
+    </div>
+  );
+}
+
+/** The dialogs reached from the name bar and the menu buttons. */
+function MenuDialogs({
+  s,
+  room,
+  modal,
+  setModal,
+  inviteLink,
+  setInviteLink,
+  toast,
+  liveRooms,
+  code,
+  name,
+  setName,
+  setCode,
+  formError,
+  setFormError,
+  online,
+  resumeRoom,
+}: {
+  s: State | undefined;
+  room: Room;
+  modal: string;
+  setModal: SetModal;
+  inviteLink: string;
+  setInviteLink: React.Dispatch<React.SetStateAction<string>>;
+  toast: Toast;
+  liveRooms: LiveRoomSummary[];
+  code: string;
+  name: string;
+  setName: React.Dispatch<React.SetStateAction<string>>;
+  setCode: React.Dispatch<React.SetStateAction<string>>;
+  formError: string;
+  setFormError: React.Dispatch<React.SetStateAction<string>>;
+  online: boolean;
+  resumeRoom: (code: string) => void;
+}) {
+  return (
+    <>
+      {inviteLink && (
+        <InviteLinkModal
+          inviteLink={inviteLink}
+          setInviteLink={setInviteLink}
+          toast={toast}
+        />
+      )}
+      {modal === "role" && room.me?.role && (
+        <RoleCardModal role={room.me.role} setModal={setModal} />
+      )}
+      {modal === "rules" && <RulesModal setModal={setModal} />}
       {modal === "history" && s?.history && (
-        <ModalDialog
-          key="history"
-          className="modal historyModal"
-          ariaLabel="ประวัติเกมทั้งหมด"
-          onClose={() => setModal("")}
-        >
-          {/* Focusing the X keeps a long log at its first round; the button at the end would scroll it to the bottom. */}
-          <button
-            type="button"
-            className="close"
-            data-autofocus=""
-            title="ปิด"
-            aria-label="ปิด"
-            onClick={() => setModal("")}
-          >
-            <X aria-hidden="true" />
-          </button>
-          <History rounds={s.history} ended reveal />
-          <button
-            type="button"
-            className="gold"
-            onClick={() => setModal("")}
-          >
-            กลับไปที่ห้อง
-          </button>
-        </ModalDialog>
+        <HistoryModal history={s.history} setModal={setModal} />
       )}
       {(modal === "create" || modal === "join") && (
-        <ModalDialog
-          key={modal}
-          className="modal"
-          labelledBy="roomModalTitle"
-          onClose={() => setModal("")}
-        >
-          <button
-            type="button"
-            className="close"
-            title="ปิด"
-            aria-label="ปิด"
-            onClick={() => setModal("")}
-          >
-            <X aria-hidden="true" />
-          </button>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setFormError("");
-              send({ type: modal, name, code: code.toUpperCase() });
-            }}
-          >
-            <h1 id="roomModalTitle">
-              {modal === "create" ? "สร้างห้อง" : "เข้าร่วมห้อง"}
-            </h1>
-            {modal === "join" && matchingSaved && (
-              <div className="modalResume">
-                <strong>พบเซสชันเดิมในห้องนี้</strong>
-                <small>
-                  {matchingSaved.name}
-                  {matchingSaved.gm ? " · GM" : ""} ·{" "}
-                  {phases[matchingSaved.phase] ?? matchingSaved.phase}
-                  {matchingSaved.round ? ` · รอบ ${matchingSaved.round}` : ""}
-                </small>
-                <button
-                  type="button"
-                  className="gold"
-                  disabled={!online}
-                  onClick={() => resumeRoom(matchingSaved.code)}
-                >
-                  <RotateCcw aria-hidden="true" />
-                  กลับเข้าห้องเดิม
-                </button>
-              </div>
-            )}
-            <label htmlFor={nameId}>
-              ชื่อ{modal === "create" ? " GM" : "ผู้เล่น"}
-              <input
-                id={nameId}
-                name="name"
-                autoComplete="nickname"
-                data-autofocus=""
-                required
-                value={name}
-                maxLength={20}
-                placeholder="ชื่อของคุณ"
-                aria-invalid={formError ? true : undefined}
-                aria-describedby={formError ? formErrorId : undefined}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            {modal === "join" && (
-              <label htmlFor={codeId}>
-                รหัสห้อง
-                <input
-                  id={codeId}
-                  name="roomCode"
-                  autoComplete="one-time-code"
-                  required
-                  maxLength={6}
-                  minLength={6}
-                  value={code}
-                  aria-invalid={formError ? true : undefined}
-                  aria-describedby={formError ? formErrorId : undefined}
-                  onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
-                />
-              </label>
-            )}
-            {formError && (
-              <p id={formErrorId} className="formError" role="alert">
-                {formError}
-              </p>
-            )}
-            <button
-              type="submit"
-              disabled={!online || !name.trim()}
-              className="gold"
-            >
-              {modal === "create" ? "สร้างห้องเป็น Game Master" : "เข้าห้อง"}
-              <ChevronRight aria-hidden="true" />
-            </button>
-          </form>
-        </ModalDialog>
+        <RoomFormModal
+          modal={modal}
+          liveRooms={liveRooms}
+          code={code}
+          name={name}
+          setName={setName}
+          setCode={setCode}
+          formError={formError}
+          setFormError={setFormError}
+          online={online}
+          resumeRoom={resumeRoom}
+          setModal={setModal}
+        />
       )}
-      <div className="toastRegion" role="region" aria-label="การแจ้งเตือน">
-        <p className="visually-hidden">การแจ้งเตือน</p>
-        <div className="visually-hidden" aria-live="polite" aria-atomic="true">
-          {liveNotice}
-        </div>
-        {notice && (
-          <div
-            ref={toastRef}
-            className="toast"
-            {...(supportsPopover
-              ? ({ popover: "manual" } as Record<string, string>)
-              : {})}
-            onFocus={() => clearTimeout(timer.current)}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-                scheduleDismiss();
-            }}
-          >
-            <span>{notice}</span>
-            <button
-              type="button"
-              className="toastClose"
-              aria-label="ปิดการแจ้งเตือน"
-              onClick={() => dismissToast(true)}
-            >
-              <X aria-hidden="true" />
-            </button>
-          </div>
-        )}
-      </div>
+    </>
+  );
+}
+function App() {
+  const [choice, setChoice] = useState(""),
+    [confirmKind, setConfirmKind] = useState<"" | "leave" | "next">(""),
+    [inviteLink, setInviteLink] = useState("");
+  const [s, state] = useState<State>(),
+    [modal, setModal] = useState(invite ? "join" : ""),
+    [name, setName] = useState(""),
+    [code, setCode] = useState(invite),
+    [formError, setFormError] = useState(""),
+    [sound, audio] = useState(false),
+    [full, fullscreen] = useState(false),
+    season = useSeason(),
+    [online, status] = useState(false),
+    [av, setAv] = useState("connecting"),
+    [draft, write] = useState(""),
+    [gmSeenVerdict, setGmSeenVerdict] = useState(0),
+    [verdictCard, setVerdictCard] = useState<VerdictCard>(null),
+    [flippedSeats, setFlippedSeats] = useState<Record<string, boolean>>({}),
+    [, refresh] = useState(0);
+  const lastVerdictSeqRef = useRef<number | null>(null),
+    verdictRoomRef = useRef("");
+  useEffect(() => {
+    setChoice("");
+    setConfirmKind((v) => (v === "next" ? "" : v));
+  }, [s?.rev, s?.id, online, s?.paused]);
+  useEffect(() => {
+    if (!s) {
+      setConfirmKind("");
+      setInviteLink("");
+    }
+  }, [s]);
+  useEffect(() => setFormError(""), [modal, name, code]);
+  const modalRef = useRef(modal);
+  const readyCountId = useId();
+  const { notice, liveNotice, toastRef, timer, toast, dismissToast, scheduleDismiss } =
+    useToast();
+  const {
+    liveRooms,
+    setLiveRooms,
+    resumeRoom,
+    dismissSavedRoom,
+    inRoomRef,
+    resumingRef,
+  } = useSavedRooms(toast, setFormError);
+  // The latest room and modal for socket and window listeners, written after
+  // commit so render stays pure.
+  useEffect(() => {
+    modalRef.current = modal;
+    inRoomRef.current = !!s;
+  });
+  useDocumentTitle(s);
+  useEffect(() => {
+    document.onfullscreenchange = () =>
+      fullscreen(!!document.fullscreenElement);
+    return () => {
+      document.onfullscreenchange = null;
+    };
+  }, []);
+  // Opened once: the socket reconnects by itself and closes for good when the page goes away.
+  useEffect(
+    () =>
+      openGameSocket({
+        setStatus: status,
+        setAv,
+        refresh,
+        toast,
+        setLiveRooms,
+        setState: state,
+        setFormError,
+        setModal,
+        modalRef,
+        resumingRef,
+      }),
+    [toast, setLiveRooms, resumingRef],
+  );
+  const room = roomFacts(s);
+  const { lobby, end } = room;
+  const countdown = useCountdown(
+    s?.left ?? 0,
+    s?.rev ?? 0,
+    !!s && online && !s.paused,
+    s?.phase ?? "",
+    s?.winner ?? "",
+    s?.remainingMs,
+  );
+  useReadyCue(s, room, countdown.muted);
+  useCameraSync(s, room, online);
+  useEffect(() => write(""), [s?.phase]);
+  // Tell the table when someone drops or comes back. A tab that was offline itself missed
+  // those changes, so it starts again from the next one it sees live.
+  const presence = useRef(new Map<string, { name: string; online: boolean }>());
+  const presenceRoom = useRef("");
+  useEffect(() => {
+    if (online) presence.current.clear();
+  }, [online]);
+  useEffect(() => {
+    const before = presence.current,
+      sameRoom = presenceRoom.current === s?.code;
+    presence.current = new Map(
+      (s?.people ?? [])
+        .filter((a) => !a.bot && a.id !== s?.id && a.fate !== "left")
+        .map((a) => [a.id, { name: a.name, online: a.online }]),
+    );
+    presenceRoom.current = s?.code ?? "";
+    // Joining and leaving show on the seats already; only a drop or a return is news.
+    if (!s || !sameRoom || !before.size) return;
+    for (const [id, now] of presence.current) {
+      const was = before.get(id);
+      if (!was || was.online === now.online) continue;
+      toast(now.name + (now.online ? " กลับมาแล้ว" : " หลุดการเชื่อมต่อ"));
+    }
+  }, [s?.code, s?.id, s?.people, toast]);
+  useEffect(() => {
+    setFlippedSeats({});
+  }, [s?.code, lobby, end]);
+  function toggleSeatFlip(id: string) {
+    setFlippedSeats((prev) => ({ ...prev, [id]: !prev[id] }));
+    playSeatFlip(countdown.muted);
+  }
+  useEffect(() => {
+    if (!s) {
+      verdictRoomRef.current = "";
+      lastVerdictSeqRef.current = null;
+      setVerdictCard(null);
+      return;
+    }
+    if (verdictRoomRef.current !== s.code) {
+      verdictRoomRef.current = s.code;
+      lastVerdictSeqRef.current = s.verdict?.seq ?? 0;
+      setVerdictCard(null);
+      return;
+    }
+    if (!s.verdict) {
+      lastVerdictSeqRef.current = 0;
+      setVerdictCard(null);
+      return;
+    }
+    if (lastVerdictSeqRef.current === null) {
+      lastVerdictSeqRef.current = s.verdict.seq;
+      return;
+    }
+    if (s.verdict.seq > lastVerdictSeqRef.current) {
+      lastVerdictSeqRef.current = s.verdict.seq;
+      // The GM runs the game, so a card that locks the screen for ~20s would block the controls.
+      // The GM gets a highlighted replay button instead, and the card only when the game ends.
+      if (s.gm && s.phase !== "end") return;
+      if (s.phase !== "intro" && s.phase !== "deal") {
+        setChoice("");
+        setConfirmKind("");
+        setVerdictCard("auto");
+      }
+    }
+  }, [s?.code, s?.phase, s?.verdict, s?.gm]);
+  return (
+    <>
+      {season.active && <SeasonCanvas kind={season.active} calm={!!s} />}
+      <Tools
+        season={season}
+        sound={sound}
+        onToggleSound={() => audio(ambient())}
+        full={full}
+      />
+      {!s ? (
+        <HomeMenu
+          liveRooms={liveRooms}
+          online={online}
+          resumeRoom={resumeRoom}
+          dismissSavedRoom={dismissSavedRoom}
+          setModal={setModal}
+        />
+      ) : (
+        <GameRoom
+          s={s}
+          room={room}
+          key={s.code}
+          online={online}
+          av={av}
+          countdown={countdown}
+          toast={toast}
+          setInviteLink={setInviteLink}
+          setModal={setModal}
+          season={season}
+          setChoice={setChoice}
+          setConfirmKind={setConfirmKind}
+          flippedSeats={flippedSeats}
+          toggleSeatFlip={toggleSeatFlip}
+          gmSeenVerdict={gmSeenVerdict}
+          setGmSeenVerdict={setGmSeenVerdict}
+          setVerdictCard={setVerdictCard}
+          draft={draft}
+          write={write}
+        />
+      )}
+      <GameLayer
+        s={s}
+        room={room}
+        choice={choice}
+        confirmKind={confirmKind}
+        online={online}
+        sound={sound}
+        verdictCard={verdictCard}
+        setVerdictCard={setVerdictCard}
+        countdown={countdown}
+        setChoice={setChoice}
+        setConfirmKind={setConfirmKind}
+      />
+      <MenuDialogs
+        s={s}
+        room={room}
+        modal={modal}
+        setModal={setModal}
+        inviteLink={inviteLink}
+        setInviteLink={setInviteLink}
+        toast={toast}
+        liveRooms={liveRooms}
+        code={code}
+        name={name}
+        setName={setName}
+        setCode={setCode}
+        formError={formError}
+        setFormError={setFormError}
+        online={online}
+        resumeRoom={resumeRoom}
+      />
+      <ToastRegion
+        notice={notice}
+        liveNotice={liveNotice}
+        toastRef={toastRef}
+        timer={timer}
+        dismissToast={dismissToast}
+        scheduleDismiss={scheduleDismiss}
+      />
     </>
   );
 }

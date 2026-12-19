@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Flame, Moon, Scale, Shield, Skull, X } from "lucide-react";
 import type { VerdictKind } from "../shared/game";
 import {
@@ -124,6 +124,11 @@ export function VictoryFx({
   );
 }
 
+/** Which side won on this verdict, when the verdict ended the game. */
+function verdictSide(winner: string | undefined): VictorySide | null {
+  return winner === "wolves" || winner === "villagers" ? winner : null;
+}
+
 export function VerdictReveal({
   verdict,
   open = true,
@@ -141,18 +146,20 @@ export function VerdictReveal({
 }) {
   const [flipped, setFlipped] = useState(initialFlipped);
   const [secondsLeft, setSecondsLeft] = useState(0);
-  const winSide: VictorySide | null =
-    verdict.winner === "wolves" || verdict.winner === "villagers"
-      ? verdict.winner
-      : null;
+  const winSide = verdictSide(verdict.winner);
   const mutedRef = useRef(muted);
-  mutedRef.current = muted;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const arrivedRef = useRef(false);
   const titleId = useId();
+
+  // The latest muted flag and close callback for timers and listeners, written
+  // after commit so render stays pure.
+  useEffect(() => {
+    mutedRef.current = muted;
+    onCloseRef.current = onClose;
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -223,13 +230,6 @@ export function VerdictReveal({
   if (!open) return null;
 
   const isDawn = verdict.kind.startsWith("dawn_");
-  const isDawnKill = verdict.kind === "dawn_kill";
-  const meta = describeVerdict(verdict);
-  const { Icon } = meta;
-  const topTally = verdict.tally ?? [];
-  const showTally =
-    !isDawn && (topTally.length > 0 || (verdict.abstainCount ?? 0) > 0);
-
   return (
     <dialog
       ref={dialogRef}
@@ -255,118 +255,215 @@ export function VerdictReveal({
       {flipped && winSide && <VictoryFx side={winSide} intense />}
       <div className="dealView">
         {!flipped ? (
-          <button
-            type="button"
-            className="deckBack full verdictBack holoCard"
-            data-autofocus=""
-            aria-label={isDawn ? "แตะเพื่อพลิกดูผล" : "แตะเพื่อพลิกดูผลโหวต"}
-            onClick={() => {
+          <VerdictBack
+            isDawn={isDawn}
+            onFlip={() => {
               playVerdictFlip(verdict.kind, muted);
               setFlipped(true);
             }}
-          >
-            <HoloLayers />
-            {isDawn ? "แตะเพื่อพลิกดูผล" : "แตะเพื่อพลิกดูผลโหวต"}
-          </button>
+          />
         ) : (
-          <div className={"tarot holoCard verdictCard " + meta.tone + (winSide ? " victory " + winSide : "")}>
-            <HoloLayers />
-            <div className="aura" aria-hidden>
-              {Array.from({ length: 14 }, (_, i) => (
-                <i
-                  key={i}
-                  style={{
-                    left: ((i * 37) % 97) + "%",
-                    animationDelay: -i * 0.31 + "s",
-                  }}
-                >
-                  {meta.tone === "safe" ? "✦" : "•"}
-                </i>
-              ))}
-            </div>
-            <div className="verdictBody">
-              <div className="verdictCrest" aria-hidden="true">
-                <Icon />
-                {isDawnKill && (
-                  <ClawMarks className="verdictClawOverlay" />
-                )}
-              </div>
-              <small>✦　{meta.tag}　✦</small>
-              <h3>{meta.headline}</h3>
-              <p>{meta.sub}</p>
-              {verdict.winner &&
-                verdict.targetRole &&
-                roleLabels[verdict.targetRole] && (
-                  <div
-                    className={
-                      "verdictRole seatRole " +
-                      verdict.targetRole +
-                      (isDawnKill ? " dawnKilled" : "")
-                    }
-                    role="img"
-                    aria-label={`บทบาทที่เปิดเผย: ${roleLabels[verdict.targetRole]}`}
-                  >
-                    <div className="seatRoleQuad" aria-hidden="true" />
-                    <span>บทบาท · {roleLabels[verdict.targetRole]}</span>
-                    {isDawnKill && (
-                      <ClawMarks className="verdictClawOverlay" />
-                    )}
-                  </div>
-                )}
-              {winSide && (
-                <div className={"verdictRibbon win " + winSide}>
-                  {winSide === "wolves" ? "หมาป่าชนะ" : "ชาวบ้านชนะ"}
-                </div>
-              )}
-              {showTally && (
-                <div className="verdictTally" aria-label="ผลคะแนนโหวต">
-                  {topTally.map((item) => (
-                    <div key={item.name} className="verdictTallyRow">
-                      <span>{item.name}</span>
-                      <b>{item.votes}</b>
-                    </div>
-                  ))}
-                  {(verdict.abstainCount ?? 0) > 0 && (
-                    <div className="verdictTallyRow abstain">
-                      <span>ข้ามโหวต</span>
-                      <b>{verdict.abstainCount}</b>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+          <VerdictCardFace
+            verdict={verdict}
+            meta={describeVerdict(verdict)}
+            isDawnKill={verdict.kind === "dawn_kill"}
+            winSide={winSide}
+          />
         )}
       </div>
 
-      <div className="dealFoot">
-        {!flipped ? (
-          <small>
-            {isDawn
-              ? "แตะการ์ดด้านบนเพื่อเปิดผลยามเช้า"
-              : "แตะการ์ดด้านบนเพื่อเปิดผลคะแนน"}
-            {autoClose && secondsLeft > 0 && ` · เปิดอัตโนมัติใน ${secondsLeft} วิ`}
-          </small>
-        ) : (
-          <button
-            ref={confirmRef}
-            type="button"
-            className={"gold" + (autoClose && !winSide ? " autoClosing" : "")}
-            style={
-              autoClose && !winSide
-                ? ({ "--auto-ms": AUTO_CLOSE_MS + "ms" } as React.CSSProperties)
-                : undefined
-            }
-            data-autofocus=""
-            onClick={onClose}
-          >
-            รับทราบ
-            {autoClose && !winSide && secondsLeft > 0
-              ? ` (${secondsLeft})`
-              : ""}
-          </button>
-        )}
-      </div>
+      <VerdictFoot
+        isDawn={isDawn}
+        flipped={flipped}
+        winSide={winSide}
+        autoClose={autoClose}
+        secondsLeft={secondsLeft}
+        onConfirm={onClose}
+        confirmRef={confirmRef}
+      />
     </dialog>
+  );
+}
+
+/** The card before it is turned: tap it to see the verdict. */
+function VerdictBack({
+  isDawn,
+  onFlip,
+}: {
+  isDawn: boolean;
+  onFlip: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="deckBack full verdictBack holoCard"
+      data-autofocus=""
+      aria-label={isDawn ? "แตะเพื่อพลิกดูผล" : "แตะเพื่อพลิกดูผลโหวต"}
+      onClick={onFlip}
+    >
+      <HoloLayers />
+      {isDawn ? "แตะเพื่อพลิกดูผล" : "แตะเพื่อพลิกดูผลโหวต"}
+    </button>
+  );
+}
+
+/** The turned card: the crest, the verdict, the fallen player's role, the winner and the tally. */
+function VerdictCardFace({
+  verdict,
+  meta,
+  isDawnKill,
+  winSide,
+}: {
+  verdict: ClientVerdict;
+  meta: VerdictMeta;
+  isDawnKill: boolean;
+  winSide: VictorySide | null;
+}) {
+  const { Icon } = meta;
+  return (
+    <div
+      className={
+        "tarot holoCard verdictCard " +
+        meta.tone +
+        (winSide ? " victory " + winSide : "")
+      }
+    >
+      <HoloLayers />
+      <div className="aura" aria-hidden>
+        {Array.from({ length: 14 }, (_, i) => (
+          <i
+            key={i}
+            style={{
+              left: ((i * 37) % 97) + "%",
+              animationDelay: -i * 0.31 + "s",
+            }}
+          >
+            {meta.tone === "safe" ? "✦" : "•"}
+          </i>
+        ))}
+      </div>
+      <div className="verdictBody">
+        <div className="verdictCrest" aria-hidden="true">
+          <Icon />
+          {isDawnKill && <ClawMarks className="verdictClawOverlay" />}
+        </div>
+        <small>✦　{meta.tag}　✦</small>
+        <h3>{meta.headline}</h3>
+        <p>{meta.sub}</p>
+        <VerdictRole verdict={verdict} isDawnKill={isDawnKill} />
+        {winSide && (
+          <div className={"verdictRibbon win " + winSide}>
+            {winSide === "wolves" ? "หมาป่าชนะ" : "ชาวบ้านชนะ"}
+          </div>
+        )}
+        <VerdictTally verdict={verdict} isDawn={verdict.kind.startsWith("dawn_")} />
+      </div>
+    </div>
+  );
+}
+
+/** The role of whoever fell or was exiled, which the rules show with the verdict. */
+function VerdictRole({
+  verdict,
+  isDawnKill,
+}: {
+  verdict: ClientVerdict;
+  isDawnKill: boolean;
+}) {
+  const role = roleLabels[verdict.targetRole ?? ""];
+  if (!(verdict.winner && role)) return null;
+  return (
+    <div
+      className={
+        "verdictRole seatRole " +
+        verdict.targetRole +
+        (isDawnKill ? " dawnKilled" : "")
+      }
+      role="img"
+      aria-label={`บทบาทที่เปิดเผย: ${role}`}
+    >
+      <div className="seatRoleQuad" aria-hidden="true" />
+      <span>บทบาท · {role}</span>
+      {isDawnKill && <ClawMarks className="verdictClawOverlay" />}
+    </div>
+  );
+}
+
+/** The vote count, under a verdict that came from a vote. */
+function VerdictTally({
+  verdict,
+  isDawn,
+}: {
+  verdict: ClientVerdict;
+  isDawn: boolean;
+}) {
+  const tally = verdict.tally ?? [];
+  if (isDawn || !(tally.length > 0 || (verdict.abstainCount ?? 0) > 0))
+    return null;
+  return (
+    <div className="verdictTally" aria-label="ผลคะแนนโหวต">
+      {tally.map((item) => (
+        <div key={item.name} className="verdictTallyRow">
+          <span>{item.name}</span>
+          <b>{item.votes}</b>
+        </div>
+      ))}
+      {(verdict.abstainCount ?? 0) > 0 && (
+        <div className="verdictTallyRow abstain">
+          <span>ข้ามโหวต</span>
+          <b>{verdict.abstainCount}</b>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Under the card: how to go on, and the button that closes it. */
+function VerdictFoot({
+  isDawn,
+  flipped,
+  winSide,
+  autoClose,
+  secondsLeft,
+  onConfirm,
+  confirmRef,
+}: {
+  isDawn: boolean;
+  flipped: boolean;
+  winSide: VictorySide | null;
+  autoClose: boolean;
+  secondsLeft: number;
+  onConfirm: () => void;
+  confirmRef: RefObject<HTMLButtonElement | null>;
+}) {
+  return (
+    <div className="dealFoot">
+      {!flipped ? (
+        <small>
+          {isDawn
+            ? "แตะการ์ดด้านบนเพื่อเปิดผลยามเช้า"
+            : "แตะการ์ดด้านบนเพื่อเปิดผลคะแนน"}
+          {autoClose && secondsLeft > 0 && ` · เปิดอัตโนมัติใน ${secondsLeft} วิ`}
+        </small>
+      ) : (
+        <button
+          ref={confirmRef}
+          type="button"
+          className={"gold" + (autoClose && !winSide ? " autoClosing" : "")}
+          style={
+            autoClose && !winSide
+              ? ({ "--auto-ms": AUTO_CLOSE_MS + "ms" } as CSSProperties)
+              : undefined
+          }
+          data-autofocus=""
+          onClick={onConfirm}
+        >
+          รับทราบ
+          {autoClose && !winSide && secondsLeft > 0
+            ? ` (${secondsLeft})`
+            : ""}
+        </button>
+      )}
+    </div>
   );
 }
