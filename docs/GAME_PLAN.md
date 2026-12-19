@@ -167,4 +167,5 @@
 - React Doctor 0.9.23 ให้ 0 errors 0 warnings คะแนน 100 จาก 100 ทั้งเวอร์ชันที่ล็อกไว้ใน `bun.lock` และเวอร์ชันล่าสุดผ่าน `bunx react-doctor@latest`
 - ขั้น smoke ของ [ci.yml](../.github/workflows/ci.yml) รันในเครื่องจากสคริปต์ของขั้นนั้นเอง บนเครื่องที่ไม่มี LiveKit server ผ่านทั้ง 8 ตัว รวม mobile-chat ที่ตั้งพอร์ตเริ่มต้นเป็น 3240 ต่างจากเซิร์ฟเวอร์ของ CI CI จึงส่ง `ORIGIN` ให้ทุกเทสต์
 - ขั้น image ของ `ci.yml` รันในเครื่องด้วยสคริปต์ของขั้นนั้นเองบน colima หลังแก้ React Doctor build ผ่าน `/health` ตอบ และ `--health` ใน container ผ่าน
-- ยังไม่ได้ทดสอบ กล้องและเสียงของ 13 คนพร้อมกันผ่าน LiveKit, เครื่องจริง 9–12 เครื่อง และ workflow ของ GitHub Actions ยังไม่เคยรันบน GitHub
+- workflow ทั้งสองรันบน GitHub ที่ PR #2 ผ่านทั้ง 5 checks คือ typecheck, unit tests และ build, smoke tests, Docker image และ React Doctor โดยไม่มี annotation จาก Actions
+- ยังไม่ได้ทดสอบ กล้องและเสียงของ 13 คนพร้อมกันผ่าน LiveKit และเครื่องจริง 9–12 เครื่อง
