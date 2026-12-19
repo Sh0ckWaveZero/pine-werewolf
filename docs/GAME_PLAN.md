@@ -148,8 +148,6 @@
 - ผู้เล่นที่หลุดการเชื่อมต่อเห็นแถบ "ขาดการเชื่อมต่อ · กำลังเชื่อมใหม่" บนกระดาน และทั้งโต๊ะได้รับแจ้งเมื่อใครหลุดหรือกลับมา ผู้ที่ออกจากเกมถาวรไม่นับ
 - `GET /health` ตอบ `{"ok":true}` และ `--health` ของ container ใช้ endpoint นี้
 - แถวใน SQLite ที่เวอร์ชันนี้อ่านไม่ได้ถูกข้ามและเก็บไว้ พร้อมบันทึกเหตุการณ์ `persistence.row_*` และ `rooms.restore_failed` เดิมทำให้เซิร์ฟเวอร์เริ่มไม่ได้ทั้งเซิร์ฟเวอร์
-- [ci.yml](../.github/workflows/ci.yml) ตรวจชนิดข้อมูล รัน unit tests สร้างเว็บ รัน smoke tests ของเซิร์ฟเวอร์และเบราว์เซอร์ และสร้าง Docker image แล้วตรวจ `/health` ใน container ทุกครั้งที่ push ถึง `main` หรือเปิด pull request
-- [react-doctor.yml](../.github/workflows/react-doctor.yml) ให้ React Doctor สแกนไฟล์ที่เปลี่ยนในทุก pull request แล้วรายงานเป็นคอมเมนต์บน PR และ commit status โดยไม่ทำให้ check ล้ม
 - [pre-commit](../.githooks/pre-commit) รัน typecheck, unit tests และ React Doctor เวอร์ชันที่ล็อกไว้เฉพาะไฟล์ที่ stage ก่อนทุก commit แล้วหยุดเมื่อเกิด error โดยปิด telemetry ผลรวมคือ errors ของ React Doctor ลดจาก 9 เหลือ 0 และ warnings จาก 26 เหลือ 0
 - React Doctor ปฏิเสธ `--staged` ทันทีเมื่อไฟล์ค่าตั้งอย่าง `package.json` มีการแก้ที่ยังไม่ได้ stage แม้จะไม่มีไฟล์โค้ดที่ stage เลย hook จึงเคยบล็อก commit เฉพาะ workflow ตอนนี้ hook ข้าม React Doctor เมื่อไม่มีไฟล์โค้ดที่ stage และสแกนไฟล์ที่ stage จาก working tree ในกรณีที่ไฟล์ค่าตั้งยังไม่ได้ stage
 - `App` ใน [main.tsx](../src/client/main.tsx) แยกเป็น hook, ฟังก์ชันล้วนและ component ย่อยในไฟล์เดียวกัน จาก 1,786 บรรทัดเหลือ 235 บรรทัดตามกฎ `no-giant-component` ของ React Doctor โค้ดเดิมย้ายไปตามหน้าที่ ไม่แก้ตรรกะ
@@ -165,7 +163,7 @@
 - Docker image ที่ build จากชุดนี้ตอบ `/health`, ผ่าน `--health` ใน container จนสถานะเป็น healthy และเปิดห้อง 6 และ 12 ที่นั่งผ่านตัว image ได้
 - pre-commit hook ผ่านการทดสอบในที่เก็บชั่วคราว 9 กรณี ขณะที่ `package.json` มีการแก้ที่ยังไม่ได้ stage commit ผ่านเมื่อ stage เฉพาะ workflow เฉพาะเอกสาร หรือเฉพาะ `index.html` กับ workflow ผ่านด้วยการสแกนจาก working tree เมื่อ stage โค้ด และผ่านเมื่อ stage ทั้งหมด ถูกบล็อกเมื่อไฟล์ที่ stage มี error ของ React Doctor ทั้งที่ `package.json` stage และไม่ได้ stage ถูกบล็อกที่ typecheck เมื่อมี type error และ `--no-verify` ข้ามได้
 - React Doctor 0.9.23 ให้ 0 errors 0 warnings คะแนน 100 จาก 100 ทั้งเวอร์ชันที่ล็อกไว้ใน `bun.lock` และเวอร์ชันล่าสุดผ่าน `bunx react-doctor@latest`
-- ขั้น smoke ของ [ci.yml](../.github/workflows/ci.yml) รันในเครื่องจากสคริปต์ของขั้นนั้นเอง บนเครื่องที่ไม่มี LiveKit server ผ่านทั้ง 8 ตัว รวม mobile-chat ที่ตั้งพอร์ตเริ่มต้นเป็น 3240 ต่างจากเซิร์ฟเวอร์ของ CI CI จึงส่ง `ORIGIN` ให้ทุกเทสต์
-- ขั้น image ของ `ci.yml` รันในเครื่องด้วยสคริปต์ของขั้นนั้นเองบน colima หลังแก้ React Doctor build ผ่าน `/health` ตอบ และ `--health` ใน container ผ่าน
-- workflow ทั้งสองรันบน GitHub ที่ PR #2 ผ่านทั้ง 5 checks คือ typecheck, unit tests และ build, smoke tests, Docker image และ React Doctor โดยไม่มี annotation จาก Actions
+- smoke tests ที่ไม่เปิดกล้อง 8 ตัวผ่านแบบรันทีละตัวบนเซิร์ฟเวอร์ที่เพิ่งเปิดโดยไม่มี LiveKit server และส่ง `ORIGIN` ให้ทุกตัว เพราะ mobile-chat ตั้งพอร์ตเริ่มต้นเป็น 3240 ต่างจากพอร์ต 3210 ของเซิร์ฟเวอร์
+- Docker image สร้างซ้ำหลังแก้ React Doctor บน colima ก็ตอบ `/health` และผ่าน `--health` ใน container
+- GitHub Actions เคยมี workflow สองไฟล์รันผ่านบน GitHub ที่ PR #2 แล้วถอดออกตามที่เจ้าของ repo ต้องการ repo นี้จึงไม่มี CI การตรวจรันด้วยมือหรือผ่าน pre-commit hook
 - ยังไม่ได้ทดสอบ กล้องและเสียงของ 13 คนพร้อมกันผ่าน LiveKit และเครื่องจริง 9–12 เครื่อง
