@@ -25,6 +25,8 @@ export type SavedChatMessage = {
 export type RoomSnapshot = {
   version: 1;
   code: string;
+  /** Seats at the table. Absent in snapshots written before seats became adjustable. */
+  size?: number;
   phase: string;
   gm: SavedPlayer;
   players: SavedPlayer[];
@@ -76,6 +78,7 @@ export class RoomPersistence {
       .run(snapshot.code, JSON.stringify(snapshot), Date.now());
   }
 
+  /** Every readable room. A row this build cannot parse is left on disk and reported, never deleted. */
   loadAll(): RoomSnapshot[] {
     const rows = this.db
       .query("SELECT code, snapshot FROM rooms ORDER BY updated_at")
@@ -86,10 +89,17 @@ export class RoomPersistence {
       try {
         snapshot = JSON.parse(row.snapshot) as RoomSnapshot;
       } catch {
-        throw new Error("Invalid saved room snapshot");
+        console.warn(
+          JSON.stringify({ event: "persistence.row_unreadable" }),
+        );
+        continue;
       }
-      if (snapshot.version !== 1 || snapshot.code !== row.code)
-        throw new Error("Unsupported saved room snapshot version");
+      if (snapshot.version !== 1 || snapshot.code !== row.code) {
+        console.warn(
+          JSON.stringify({ event: "persistence.row_unsupported" }),
+        );
+        continue;
+      }
       snapshots.push(snapshot);
     }
     return snapshots;

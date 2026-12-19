@@ -9,6 +9,7 @@ const dbPath = join(dir, "rooms.sqlite");
 const port = 20000 + Math.floor(Math.random() * 20000);
 const origin = "http://127.0.0.1:" + port;
 let child;
+const logs = [];
 
 async function wait(test, label) {
   for (let i = 0; i < 250; i++) {
@@ -37,8 +38,9 @@ async function start() {
   const proc = child;
   void (async () => {
     for await (const chunk of proc.stdout) {
-      if (new TextDecoder().decode(chunk).includes("server.listening"))
-        listening = true;
+      const text = new TextDecoder().decode(chunk);
+      logs.push(...text.split("\n").filter(Boolean));
+      if (text.includes("server.listening")) listening = true;
     }
   })();
   await wait(() => listening, "server startup");
@@ -184,8 +186,50 @@ try {
     (await open({ type: "resume", code: stale.s.code, token: stale.s.token }))
       .error,
   );
+  // A changed seat count survives a restart.
+  const sized = await open({ type: "create", name: "sized" });
+  sized.send("size", { value: 11 });
+  await wait(() => sized.s.size === 11, "seat count");
+  await restart();
+  const back = await open({
+    type: "resume",
+    code: sized.s.code,
+    token: sized.s.token,
+  });
+  assert.equal(back.s.size, 11);
+  back.send("leave");
+  await wait(() => back.closed === 4001, "delete sized room");
+  // A room this build cannot read is skipped, kept and reported. It never keeps
+  // the server from starting, which used to be a crash on every boot.
+  {
+    const db = new Database(dbPath);
+    try {
+      const insert = db.query(
+        "INSERT OR REPLACE INTO rooms (code, snapshot, updated_at) VALUES (?, ?, 0)",
+      );
+      insert.run(
+        "BAD001",
+        JSON.stringify({ version: 1, code: "BAD001", gm: null, players: [] }),
+      );
+      insert.run("BAD002", "{not json");
+    } finally {
+      db.close();
+    }
+  }
+  const logged = logs.length;
+  await restart();
+  const events = logs.slice(logged);
+  assert.ok(events.some((line) => line.includes('"event":"rooms.restore_failed"')));
+  assert.ok(events.some((line) => line.includes('"failed":1')));
+  assert.ok((await open({ type: "resume", code: "BAD001", token: "any" })).error);
+  const kept = new Database(dbPath);
+  try {
+    assert.equal(kept.query("SELECT count(*) AS n FROM rooms").get().n, 2);
+  } finally {
+    kept.close();
+  }
   console.log(
-    "PASS lobby, intro, deal, SIGKILL recovery, votes, roles, chat, history, deletion, expiry",
+    "PASS lobby, intro, deal, SIGKILL recovery, votes, roles, chat, history, deletion, expiry, seat count, unreadable rows",
   );
 } finally {
   if (child) {

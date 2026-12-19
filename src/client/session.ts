@@ -13,6 +13,8 @@ export type LiveRoomSummary = {
   phase: string;
   round: number;
   players: number;
+  /** Seats in the room; absent when the server still runs fixed eight-seat rooms. */
+  size?: number;
   activeHere: boolean;
 };
 

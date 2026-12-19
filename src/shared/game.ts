@@ -1,4 +1,4 @@
-import { roleCounts, type Role } from './roles';
+import { MAX_PLAYERS, MIN_PLAYERS, ROLES, roleCountsFor, type Role } from './roles';
 export type { Role } from './roles';
 export type Phase = 'night' | 'dawn' | 'day' | 'vote' | 'end';
 
@@ -100,7 +100,7 @@ export type GmRound = {
 
 const ABSTAIN = 'abstain';
 
-/** Server-authoritative rules for the fixed eight-player prototype. */
+/** Server-authoritative rules for a table of six to twelve players. */
 export class Game {
   readonly roles: Record<string, Role>;
   phase: Phase = 'night';
@@ -126,17 +126,16 @@ export class Game {
   private lastProtected: string | undefined;
 
   constructor(ids: string[], options: { openingDay?: boolean; quietFirstNight?: boolean } = {}) {
-    if (ids.length !== 8) {
-      throw new Error('เกมนี้ต้องมีผู้เล่น 8 คนพอดี');
+    if (ids.length < MIN_PLAYERS || ids.length > MAX_PLAYERS) {
+      throw new Error(`เกมนี้เล่นได้ ${MIN_PLAYERS}–${MAX_PLAYERS} คน`);
     }
     if (ids.some((id) => typeof id !== 'string' || id.trim() === '') || new Set(ids).size !== ids.length) {
       throw new Error('รหัสผู้เล่นต้องไม่ว่างและห้ามซ้ำกัน');
     }
 
     this.playerIds = [...ids];
-    const rolePool = (Object.keys(roleCounts) as Role[]).flatMap(role =>
-      Array<Role>(roleCounts[role]).fill(role),
-    );
+    const counts = roleCountsFor(ids.length);
+    const rolePool = ROLES.flatMap(role => Array<Role>(counts[role]).fill(role));
     this.shuffle(rolePool);
     this.roles = Object.fromEntries(ids.map((id, index) => [id, rolePool[index]])) as Record<string, Role>;
     this.openingDay = options.openingDay ?? false;
@@ -195,7 +194,7 @@ export class Game {
     if (
       Object.keys(snapshot.roles).length !== ids.size ||
       Object.keys(snapshot.roles).some(
-        (id) => !ids.has(id) || !Object.keys(roleCounts).includes(snapshot.roles[id]),
+        (id) => !ids.has(id) || !ROLES.includes(snapshot.roles[id]),
       )
     ) {
       throw new Error('Invalid saved roles');
@@ -321,10 +320,11 @@ export class Game {
 
   private resolveNight(): void {
     const alive = this.alivePlayers();
+    const living = new Set(alive);
     const wolfVotes = alive
       .filter((id) => this.roles[id] === 'wolf')
       .map((id) => this.choices[id])
-      .filter((target): target is string => Boolean(target) && alive.includes(target) && this.roles[target] !== 'wolf');
+      .filter((target): target is string => Boolean(target) && living.has(target) && this.roles[target] !== 'wolf');
     const killTarget = this.uniqueTopTarget(wolfVotes);
 
     const doctorId = alive.find((id) => this.roles[id] === 'doctor');
@@ -402,8 +402,9 @@ export class Game {
   private resolveVote(): void {
     const alive = this.alivePlayers();
     const abstainCount = alive.filter((id) => this.choices[id] === ABSTAIN).length;
+    const living = new Set(alive);
     const votes = Object.entries(this.choices)
-      .filter(([voter, target]) => alive.includes(voter) && target !== ABSTAIN && alive.includes(target));
+      .filter(([voter, target]) => living.has(voter) && target !== ABSTAIN && living.has(target));
     const tallyMap = new Map<string, number>();
     for (const [, target] of votes) tallyMap.set(target, (tallyMap.get(target) ?? 0) + 1);
     const tally = [...tallyMap.entries()]
@@ -499,7 +500,8 @@ export class Game {
   }
 
   private alivePlayers(): string[] {
-    return this.playerIds.filter((id) => !this.dead.includes(id));
+    const dead = new Set(this.dead);
+    return this.playerIds.filter((id) => !dead.has(id));
   }
 
   private uniqueTopTarget(targets: string[]): string | undefined {

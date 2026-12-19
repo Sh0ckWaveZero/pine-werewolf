@@ -10,7 +10,8 @@ const api = new RoomServiceClient(url!.replace(/^ws/, "http"), key, secret);
 const verifier = new TokenVerifier(key!, secret!);
 const conference = new Conference();
 try {
-  const identities = Array.from({ length: 9 }, () => crypto.randomUUID());
+  // The largest table plus its GM.
+  const identities = Array.from({ length: 13 }, () => crypto.randomUUID());
   const tickets = await Promise.all(
     identities.map((id) => conference.ticket(id)),
   );
@@ -26,9 +27,9 @@ try {
   }
   const rooms = await api.listRooms([conference.name]);
   assert.equal(rooms.length, 1);
-  assert.equal(rooms[0].maxParticipants, 9);
+  assert.equal(rooms[0].maxParticipants, 13);
   console.log(
-    "PASS: 9 scoped LiveKit tickets, default deny and SFU room capacity",
+    "PASS: 13 scoped LiveKit tickets, default deny and SFU room capacity",
   );
 } finally {
   await api.deleteRoom(conference.name);

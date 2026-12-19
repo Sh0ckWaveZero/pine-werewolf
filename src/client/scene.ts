@@ -16,7 +16,8 @@ void main() {
   vec2 d = gl_PointCoord - vec2(0.5);
   float dist = length(d) * 2.0;
   if (dist > 1.0) discard;
-  float glow = pow(1.0 - dist, 2.0);
+  float falloff = 1.0 - dist;
+  float glow = falloff * falloff;
   gl_FragColor = vec4(1.0, 0.84, 0.61, glow * 0.72);
 }
 `;

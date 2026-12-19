@@ -1,8 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronsRight } from "lucide-react";
+import { roleCountsFor } from "../shared/roles";
 import "./intro.css";
 
 const duration = 7000;
+const thaiNumbers = [
+  "",
+  "หนึ่ง",
+  "สอง",
+  "สาม",
+  "สี่",
+  "ห้า",
+  "หก",
+  "เจ็ด",
+  "แปด",
+  "เก้า",
+  "สิบ",
+  "สิบเอ็ด",
+  "สิบสอง",
+];
 function drawForest(canvas: HTMLCanvasElement, started: number) {
   const c = canvas.getContext("2d")!;
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -155,16 +171,20 @@ function drawForest(canvas: HTMLCanvasElement, started: number) {
 
 export function Intro({
   remaining,
+  players,
   skip,
   audio,
 }: {
   remaining: number;
+  /** Seats in the room, the GM not included. */
+  players: number;
   skip?: () => void;
   audio?: AudioContext;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const wolves = roleCountsFor(players).wolf;
   const [started] = useState(() => performance.now() - duration + remaining);
-  const [second, setSecond] = useState(Math.ceil(remaining / 1000));
+  const [second, setSecond] = useState(() => Math.ceil(remaining / 1000));
   useEffect(() => drawForest(canvas.current!, started), [started]);
   useEffect(() => {
     const id = setInterval(
@@ -203,8 +223,8 @@ export function Intro({
       }
     }
     return () => {
-      if (audio.state !== "closed")
-        master.gain.setTargetAtTime(0, audio.currentTime, 0.035);
+      const { state, currentTime } = audio;
+      if (state !== "closed") master.gain.setTargetAtTime(0, currentTime, 0.035);
     };
   }, [audio, started]);
   return (
@@ -225,8 +245,8 @@ export function Intro({
           key={second > 4 ? "village" : "wolves"}
         >
           {second > 4
-            ? "คืนนี้ คนแปดคนมารวมตัวกันรอบกองไฟ"
-            : "แต่สองคนในวงนี้… เป็นหมาป่า"}
+            ? `คืนนี้ คน${thaiNumbers[players]}คนมารวมตัวกันรอบกองไฟ`
+            : `แต่${thaiNumbers[wolves]}คนในวงนี้… เป็นหมาป่า`}
         </div>
       </div>
       <div className="introTime">เริ่มแจกบทใน {second} วินาที</div>

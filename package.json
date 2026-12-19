@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "bun run build && bun src/server/server.ts",
     "build": "bun build.ts",
+    "doctor": "react-doctor",
     "check": "tsc --noEmit",
     "test": "bun test",
     "sfu": "bun src/server/local-livekit.ts",
@@ -30,6 +31,7 @@
     "@types/three": "^0.187.0",
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3",
+    "react-doctor": "^0.9.23",
     "typescript": "^7.1.2"
   }
 }
