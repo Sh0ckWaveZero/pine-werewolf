@@ -4,11 +4,11 @@ Prototype เว็บภาษาไทยสำหรับผู้คุม�
 
 ## เริ่มเล่น
 
-ติดตั้ง Bun และ LiveKit Server แล้วรันในโฟลเดอร์นี้
+ใช้ Bun 1.5.0 ตาม `packageManager` ใน `package.json` ตัวอย่างนี้ใช้ Homebrew ติดตั้ง LiveKit Server บน macOS
 
 ```sh
 brew install livekit
-bun install
+bun install --frozen-lockfile
 bun run sfu
 # เปิด terminal อีกหน้าต่างในโฟลเดอร์เดียวกัน
 bun run dev
@@ -21,7 +21,21 @@ bun run dev
 - ผู้คุมสั่งจบช่วงก่อนเวลาได้ หรือรอให้ระบบเปลี่ยนช่วงอัตโนมัติ เมื่อต้องการทดสอบเกมเร็วให้กดปุ่มสีทองในแผงผู้คุม
 - ผู้เล่นเลือกที่นั่งเป้าหมายและกดยืนยัน สามารถเปลี่ยนใจก่อนหมดเวลาได้ ตอนกลางคืนกล้องและไมค์ผู้เล่นจะปิด ยกเว้นหมาป่าที่เปิดคุยกันเองได้ โดยภาพและเสียงส่งถึงหมาป่าด้วยกันและ GM เท่านั้น ต้องกดเปิดใหม่ตอนกลางวัน
 - รีโหลดแท็บเดิมเพื่อกลับห้อง ผู้คุมหลุดแล้วเกมจะพัก ให้กดเล่นต่อเมื่อกลับมา การออกจากห้องโดยผู้คุมจะปิดห้องทั้งหมด
-- เมื่อแก้โค้ดให้หยุดแล้วรัน bun run dev อีกครั้ง ห้องอยู่ในหน่วยความจำและจะหายเมื่อหยุดเซิร์ฟเวอร์
+- เมื่อแก้โค้ดฝั่งเซิร์ฟเวอร์ให้หยุดแล้วรัน `bun run dev` อีกครั้ง ห้องอยู่ในหน่วยความจำและจะหายเมื่อหยุดเซิร์ฟเวอร์
+
+## Build ด้วย Bun 1.5.0
+
+ถ้าต้องการสร้างไฟล์เว็บอย่างเดียว ให้รันจากโฟลเดอร์โปรเจกต์ได้โดยไม่ต้องเปิด LiveKit
+
+```sh
+bun install --frozen-lockfile
+bun run check
+bun run build
+```
+
+- `bun run check` ตรวจชนิดข้อมูลด้วย TypeScript แยกจากขั้นตอน build
+- `bun run build` เรียก [build.ts](build.ts) เพื่อสร้าง `dist/index.html` และ `dist/assets/` ใหม่ทุกครั้ง อย่าเก็บไฟล์ที่แก้เองใน `dist/`
+- `bun run dev` สร้างไฟล์เว็บหนึ่งครั้งแล้วเปิดเซิร์ฟเวอร์เกม หากแก้เฉพาะ frontend ให้รัน `bun run build` ในอีก terminal แล้วรีโหลดหน้าเว็บเพื่อรักษาห้องเดิมไว้
 
 ## เล่นผ่านอินเทอร์เน็ตด้วย LiveKit Cloud
 
@@ -40,6 +54,8 @@ bun run internet
 ห้องละ 9 ที่นั่งรวมผู้คุม บอตไม่เชื่อมต่อ SFU เซิร์ฟเวอร์ออกตั๋วอายุ 90 วินาทีให้แต่ละคนหลังรับเข้าห้องเท่านั้น จากนั้นเปิดสิทธิ์รับสื่อและส่งกล้องกับไมค์ตามช่วงเกม ไม่เปิดสิทธิ์แชร์หน้าจอหรือส่งข้อมูลผ่าน LiveKit ติดตามโควตานาทีและข้อมูลส่งออกในหน้า Usage ของโปรเจกต์
 
 ## Docker Compose
+
+Dockerfile ใช้ Bun 1.5.0 ทั้งสาม stage และ build เว็บใน image ได้เลย ไม่ต้องสร้าง `dist/` บนเครื่องก่อน
 
 ```sh
 cp docker.env.example .env   # ใส่ LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
@@ -80,16 +96,24 @@ docker compose up --build -d
 ```sh
 bun run check
 bun test
-bun run test:livekit
 bun run build
-# เปิดเซิร์ฟเวอร์ไว้ในอีก terminal สำหรับคำสั่งต่อไป
+```
+
+เปิดเกมตามขั้นตอน [เริ่มเล่น](#เริ่มเล่น) แล้วรันในอีก terminal ตัวอย่างนี้ใช้พอร์ต 3210 และไวยากรณ์ของ Bash หรือ Zsh
+
+```sh
 bun tests/smoke/room-smoke.mjs
 ORIGIN=http://127.0.0.1:3210/werewolf bun tests/smoke/room-smoke.mjs
+ORIGIN=http://127.0.0.1:3210 node tests/smoke/intro-smoke.mjs
+ORIGIN=http://127.0.0.1:3210/werewolf/ node tests/smoke/reveal-smoke.mjs
+
+# ชุดทดสอบต่อไปนี้ต้องเชื่อมต่อ LiveKit ได้
+bun run test:livekit
 node tests/smoke/smoke.mjs
 ORIGIN=http://127.0.0.1:3210 bun run test:nine
 ```
 
-room-smoke จำลองเก้าเซสชันผ่าน WebSocket และตรวจการจำกัดที่นั่ง การแยกข้อมูล การโหวต และผลแพ้ชนะ ส่วน smoke ต้องใช้ Google Chrome และ Node.js โดยจำลองอุปกรณ์ภาพและเสียงในสองบริบทเบราว์เซอร์
+room-smoke จำลองเก้าเซสชันผ่าน WebSocket และตรวจการจำกัดที่นั่ง การแยกข้อมูล การโหวต และผลแพ้ชนะ ชุดทดสอบเบราว์เซอร์ใช้ Google Chrome และ Node.js ส่วน `smoke.mjs` ทดสอบสื่อ โดยจำลองอุปกรณ์ภาพและเสียงในสองบริบทเบราว์เซอร์
 
 ## ข้อจำกัดสำหรับการเล่นข้ามเครื่อง
 
