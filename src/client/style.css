@@ -21,7 +21,7 @@ p {
 body {
   background:
     linear-gradient(90deg, #04091344, transparent 68%),
-    url(/forest.webp) 65% center/cover fixed;
+    url(../forest.webp) 65% center/cover fixed;
   min-height: 100dvh;
 }
 button,
@@ -730,7 +730,7 @@ header strong {
   --tone: #d4a868;
   overflow: hidden;
   background:
-    url(/assets/wolf-moon.svg) center 34% / auto 40% no-repeat,
+    url(./wolf-moon.svg) center 34% / auto 40% no-repeat,
     repeating-conic-gradient(
       from 0deg at 50% 34%,
       #c8a27014 0deg 1.5deg,
@@ -748,7 +748,7 @@ header strong {
   width: max(100cqw, 150cqh);
   height: max(100cqh, 66.6667cqw);
   transform: translateX(-50%);
-  background: url(/assets/roles.webp) var(--rx) var(--ry) / 200% 200% no-repeat;
+  background: url(./roles.webp) var(--rx) var(--ry) / 200% 200% no-repeat;
 }
 .seatRole.wolf {
   --rx: 0%;
@@ -1110,7 +1110,7 @@ aside input {
   body {
     background:
       linear-gradient(0deg, #050b17 2%, #060e1ec9 43%, transparent 69%),
-      url(/forest.webp) 90% top/auto 65dvh no-repeat fixed,
+      url(../forest.webp) 90% top/auto 65dvh no-repeat fixed,
       #050b17;
   }
   main {
@@ -1233,7 +1233,7 @@ aside input {
   body {
     background-image:
       linear-gradient(0deg, #050b17 35%, #060e1ec9 43%, transparent 69%),
-      url(/forest.webp);
+      url(../forest.webp);
   }
 }
 .seat button:first-child:has(video[style*="opacity: 1"])::after {

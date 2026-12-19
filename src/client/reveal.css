@@ -12,7 +12,7 @@ section.deal {
   text-align: center;
   background:
     radial-gradient(ellipse, #19274399, #020713ee 78%),
-    url(/forest.webp) center/cover;
+    url(../forest.webp) center/cover;
 }
 .dealTitle small,
 .tarotText small {
@@ -47,7 +47,7 @@ section.deal {
     inset 0 0 0 6px #d4a86899,
     0 12px 32px #01030b99;
   background:
-    url(/assets/wolf-moon.svg) center/39% auto no-repeat,
+    url(./wolf-moon.svg) center/39% auto no-repeat,
     repeating-conic-gradient(
       from 0deg,
       #c8a27015 0deg 1deg,
@@ -141,7 +141,7 @@ section.deal {
 .portrait {
   position: absolute;
   inset: 0 0 26%;
-  background: url(/assets/roles.webp) var(--pos) / auto 200% no-repeat;
+  background: url(./roles.webp) var(--pos) / auto 200% no-repeat;
   mask-image: linear-gradient(black 72%, transparent);
   z-index: -1;
 }
@@ -330,5 +330,5 @@ section.deal {
   flex: none;
   border: 1px solid var(--tone);
   border-radius: 6px;
-  background: url(/assets/roles.webp) var(--pos) / auto 200% no-repeat;
+  background: url(./roles.webp) var(--pos) / auto 200% no-repeat;
 }

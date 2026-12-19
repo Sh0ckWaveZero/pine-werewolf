@@ -1,19 +1,19 @@
 # syntax=docker/dockerfile:1
-FROM oven/bun:1 AS build
+FROM oven/bun:1.5.0 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
-COPY tsconfig.json vite.config.ts index.html ./
+COPY tsconfig.json build.ts index.html ./
 COPY public ./public
 COPY src ./src
 RUN bun run build
 
-FROM oven/bun:1 AS deps
+FROM oven/bun:1.5.0 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 
-FROM oven/bun:1-slim
+FROM oven/bun:1.5.0-slim
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3210
 COPY --from=deps /app/node_modules ./node_modules
