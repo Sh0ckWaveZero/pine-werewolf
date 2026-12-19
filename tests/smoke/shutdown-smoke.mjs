@@ -8,6 +8,7 @@ const child = Bun.spawn(["bun", "src/server/server.ts"], {
     ...process.env,
     HOST: "127.0.0.1",
     PORT: String(port),
+    ROOM_DB_PATH: ":memory:",
     LIVEKIT_URL: "ws://127.0.0.1:7880",
     LIVEKIT_API_KEY: "shutdown-smoke",
     LIVEKIT_API_SECRET: "shutdown-smoke-secret",

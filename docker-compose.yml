@@ -11,9 +11,12 @@ services:
       - "${PORT:-3210}:3210"
     env_file: .env
     environment:
-      # Passed through only when set in .env or the shell. An empty value would break the Origin check.
+      - ROOM_DB_PATH=${ROOM_DB_PATH:-/app/data/rooms.sqlite}
+      # Pass through only when set; empty PUBLIC_ORIGIN changes the server fallback.
       - PUBLIC_ORIGIN
       - LIVEKIT_INTERNAL_URL
+    volumes:
+      - werewolf-data:/app/data
 
   livekit:
     profiles: ["local"]
@@ -26,3 +29,6 @@ services:
       - "7880:7880"
       - "7881:7881"
       - "7882:7882/udp"
+
+volumes:
+  werewolf-data:
