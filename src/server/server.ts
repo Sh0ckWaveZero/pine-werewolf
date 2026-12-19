@@ -1,7 +1,15 @@
 import { Conference } from "./live-server";
+import { parseTrustedProxyIPs, resolveClientIP } from "./client-ip";
+import { CreationQuota } from "./creation-quota";
 import { Game, type GmRound } from "../shared/game";
 import type { ServerWebSocket } from "bun";
-type Socket = ServerWebSocket<{ external?: boolean; room?: Room; p?: Player }>;
+type SocketData = {
+  external?: boolean;
+  clientIP?: string;
+  room?: Room;
+  p?: Player;
+};
+type Socket = ServerWebSocket<SocketData>;
 type Player = {
   camera?: boolean;
   joined?: boolean;
@@ -17,7 +25,11 @@ type Player = {
   left?: boolean;
 };
 const rooms = new Map<string, Room>();
+const sockets = new Set<Socket>();
 const rates = new WeakMap<Socket, { start: number; count: number }>();
+const creationQuota = new CreationQuota();
+const trustedProxies = parseTrustedProxyIPs(process.env.TRUSTED_PROXY_IPS);
+let shuttingDown = false;
 const publicOrigin = process.env.PUBLIC_ORIGIN || undefined;
 if (
   publicOrigin &&
@@ -525,13 +537,13 @@ class Room {
     this.broadcast();
   }
 }
-setInterval(() => {
+const roomTicker = setInterval(() => {
   const now = Date.now();
   for (const r of rooms.values()) {
     if (!r.all.some((a) => a.ws)) {
       if (!r.emptySince) r.emptySince = now;
       else if (now - r.emptySince > 1_800_000) {
-        r.conference.close();
+        void r.conference.close();
         rooms.delete(r.code);
       }
       continue;
@@ -566,10 +578,19 @@ setInterval(() => {
     }
   }
 }, 100);
-const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
+const server = Bun.serve<SocketData>({
   port: Number(process.env.PORT || 3210),
   hostname: process.env.HOST || "127.0.0.1",
   async fetch(req, s) {
+    if (shuttingDown)
+      return new Response("Server shutting down", {
+        status: 503,
+        headers: {
+          "Cache-Control": "no-store",
+          "Connection": "close",
+          "Retry-After": "5",
+        },
+      });
     const u = new URL(req.url);
     if (u.pathname === "/werewolf") {
       return new Response(null, {
@@ -587,20 +608,29 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
       path === "/ws" &&
       origin === expectedOrigin &&
       s.upgrade(req, {
-        data: { external: expectedOrigin.startsWith("https:") },
+        data: {
+          external: expectedOrigin.startsWith("https:"),
+          clientIP: resolveClientIP(
+            s.requestIP(req)?.address,
+            req.headers.get("x-forwarded-for"),
+            trustedProxies,
+          ),
+        },
       })
     )
       return;
     if (path === "/" || /^\/(assets\/[\w.-]+|forest\.webp)$/.test(path)) {
       const file = Bun.file("dist" + (path === "/" ? "/index.html" : path));
       if (await file.exists()) {
+        const immutableBundle =
+          /^\/assets\/(?:main|chunk)-[a-z0-9]+\.(?:js|css)$/i.test(path);
         const headers = {
           "Cache-Control":
             path === "/"
               ? "no-cache, no-store, must-revalidate"
-              : path.startsWith("/assets/")
+              : immutableBundle
                 ? "public, max-age=31536000, immutable"
-                : "public, max-age=3600",
+                : "public, max-age=0, must-revalidate",
         };
         if (path !== "/") return new Response(file, { headers });
         // Link previews need absolute URLs, so the page learns its own address here.
@@ -619,7 +649,15 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
   websocket: {
     maxPayloadLength: 4096,
     idleTimeout: 120,
+    open(ws) {
+      sockets.add(ws);
+      if (shuttingDown) ws.close(1012, "Service restart");
+    },
     message(ws, raw) {
+      if (shuttingDown) {
+        ws.close(1012, "Service restart");
+        return;
+      }
       const fail = (error: string) => {
         ws.send(JSON.stringify({ type: "error", error }));
       };
@@ -668,6 +706,7 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
             .trim()
             .slice(0, 20);
           if (m.type === "create" && name) {
+            let evict: [string, Room] | undefined;
             if (rooms.size >= 32) {
               for (const [code, old] of rooms) {
                 if (
@@ -675,13 +714,25 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
                   old.emptySince &&
                   now - old.emptySince > 60_000
                 ) {
-                  old.conference.close();
-                  rooms.delete(code);
+                  evict = [code, old];
                   break;
                 }
               }
             }
-            if (rooms.size >= 32) return fail("ห้องเต็ม กรุณาลองอีกครั้ง");
+            if (rooms.size >= 32 && !evict)
+              return fail("ห้องเต็ม กรุณาลองอีกครั้ง");
+            if (!creationQuota.consume(ws.data.clientIP ?? "unknown", now))
+              return fail("สร้างห้องถี่เกินไป กรุณาลองใหม่ภายหลัง");
+            if (evict) {
+              const [code, old] = evict;
+              if (
+                rooms.get(code) !== old ||
+                old.all.some((player) => player.ws)
+              )
+                return fail("ห้องเต็ม กรุณาลองอีกครั้ง");
+              void old.conference.close();
+              rooms.delete(code);
+            }
             let code;
             do {
               code = crypto.randomUUID().slice(0, 6).toUpperCase();
@@ -710,9 +761,15 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
               r.players.push(p);
             } else return fail("กรุณาใส่ชื่อ");
           }
-          ws.data = { room: r, p };
+          ws.data = { ...ws.data, room: r, p };
           p.ws = ws;
           p.lastTicket = 0;
+          if (m.type === "create")
+            lifecycleLog("room.created", { players: r.players.length });
+          else if (m.type === "join")
+            lifecycleLog("room.joined", { players: r.players.length });
+          else if (m.type === "resume")
+            lifecycleLog("room.resumed", { players: r.players.length });
           r.broadcast();
           return;
         }
@@ -750,7 +807,7 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
         if (m.type === "leave") {
           if (p === r.gm) {
             clearTimeout(r.introTimer);
-            r.conference.close();
+            void r.conference.close();
             rooms.delete(r.code);
             for (const a of r.all) a.ws?.close(4001);
           } else {
@@ -785,7 +842,10 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
         fail("ทำรายการไม่ได้");
       }
     },
-    close(ws) {
+    close(ws, code) {
+      sockets.delete(ws);
+      lifecycleLog("socket.disconnected", { code });
+      if (shuttingDown) return;
       const { room: r, p } = ws.data;
       if (r && p && p.ws === ws) {
         r.drop(p);
@@ -797,4 +857,69 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
     },
   },
 });
-console.log(server.url.href);
+const SHUTDOWN_TIMEOUT_MS = 8000;
+function lifecycleLog(
+  event: string,
+  fields: Record<string, string | number | boolean> = {},
+) {
+  console.log(JSON.stringify({ event, ...fields }));
+}
+
+async function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearInterval(roomTicker);
+  const activeRooms = [...rooms.values()];
+  for (const room of activeRooms) clearTimeout(room.introTimer);
+
+  lifecycleLog("server.shutdown_started", {
+    signal,
+    rooms: activeRooms.length,
+    sockets: sockets.size,
+    timeoutMs: SHUTDOWN_TIMEOUT_MS,
+  });
+
+  const stopAccepting = server.stop(false);
+  const closeConferences = activeRooms.map((room) => room.conference.close());
+  for (const socket of sockets) socket.close(1012, "Service restart");
+  const drain = Promise.allSettled([stopAccepting, ...closeConferences]);
+  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+  const outcome = await Promise.race([
+    drain.then((results) => ({ timedOut: false as const, results })),
+    new Promise<{ timedOut: true }>((resolve) => {
+      timeoutHandle = setTimeout(
+        () => resolve({ timedOut: true }),
+        SHUTDOWN_TIMEOUT_MS,
+      );
+    }),
+  ]);
+  if (timeoutHandle) clearTimeout(timeoutHandle);
+
+  if (outcome.timedOut) {
+    lifecycleLog("server.shutdown_timeout", {
+      signal,
+      pendingSockets: sockets.size,
+      rooms: activeRooms.length,
+    });
+    for (const socket of sockets) socket.terminate();
+    await Promise.race([
+      server.stop(true),
+      new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+    ]);
+  }
+
+  const failedDrains = outcome.timedOut
+    ? undefined
+    : outcome.results.filter((result) => result.status === "rejected").length;
+  rooms.clear();
+  lifecycleLog("server.shutdown_complete", {
+    signal,
+    forced: outcome.timedOut,
+    failedDrains: failedDrains ?? 0,
+  });
+  process.exit(0);
+}
+
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+lifecycleLog("server.listening", { port: Number(process.env.PORT || 3210) });

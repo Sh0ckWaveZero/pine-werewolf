@@ -51,6 +51,8 @@ bun run internet
 
 หากใช้ reverse proxy ที่มีอยู่แล้ว ให้รัน bun run build ตามด้วย bun --env-file=.env.cloud src/server/server.ts แล้วส่ง HTTPS และ WSS เข้า loopback พอร์ต 3210 ห้ามใส่ path ต่อท้าย PUBLIC_ORIGIN สามารถใช้ /werewolf/ เป็น path ของหน้าเกมได้
 
+เซิร์ฟเวอร์จำกัดการสร้างห้องไว้ 5 ห้องต่อนาทีต่อ IP ที่เชื่อมต่อโดยตรง หากมี reverse proxy ให้ตั้ง `TRUSTED_PROXY_IPS` เป็นรายการ IP ของ proxy ที่ต่อเข้า Bun โดยตรง คั่นด้วยจุลภาค เช่น `127.0.0.1,::1` เซิร์ฟเวอร์จะอ่าน `X-Forwarded-For` เฉพาะเมื่อ peer ตรงกับรายการนี้ และเดิน chain จาก proxy ที่ใกล้เซิร์ฟเวอร์ออกไปหา client หากไม่ตั้งค่า จะใช้ IP จาก TCP connection และไม่เชื่อ header จากผู้ใช้ Proxy ต้องเขียนทับหรือ append IP ของ client จริงลงใน `X-Forwarded-For`; ทุกคนที่ใช้ IP เดียวกันยังแชร์โควตาเดียวกัน
+
 ห้องละ 9 ที่นั่งรวมผู้คุม บอตไม่เชื่อมต่อ SFU เซิร์ฟเวอร์ออกตั๋วอายุ 90 วินาทีให้แต่ละคนหลังรับเข้าห้องเท่านั้น จากนั้นเปิดสิทธิ์รับสื่อและส่งกล้องกับไมค์ตามช่วงเกม ไม่เปิดสิทธิ์แชร์หน้าจอหรือส่งข้อมูลผ่าน LiveKit ติดตามโควตานาทีและข้อมูลส่งออกในหน้า Usage ของโปรเจกต์
 
 ## Docker Compose
@@ -69,8 +71,11 @@ docker compose up --build -d
 - LiveKit Cloud: ใช้ URL แบบ `wss://` ตามตัวอย่างในไฟล์ `docker.env.example` (ตัวเลือก A)
 - SFU ในเครื่อง: ตั้งค่าตัวเลือก B ใน `.env` แล้วรัน `docker compose --profile local up --build -d` ถ้าให้เครื่องอื่นในวง LAN เข้าร่วม ให้ตั้ง `LIVEKIT_NODE_IP` เป็น IP ของเครื่องแม่ข่าย
 - ใช้ reverse proxy แบบ HTTPS: ให้ proxy คง Host เดิมและเขียนทับ `X-Forwarded-Proto` เป็น `https` หาก proxy เปลี่ยน Host หรือต้องการจำกัดโดเมน ให้ตั้ง `PUBLIC_ORIGIN=https://ชื่อโฮสต์` ใน `.env` โดยไม่ใส่ path หรือ / ท้ายชื่อ
+- โควตาสร้างห้องใช้ client IP และจำกัด 5 ครั้งต่อนาที; ตั้ง `TRUSTED_PROXY_IPS` ตามหัวข้อ reverse proxy เพื่อแยกผู้เล่นหลัง proxy เดียวกัน ค่าที่ตั้งผิดหรือขาดหายจะทำให้ทุกคนหลัง proxy ใช้โควตาร่วมกัน
 - `LIVEKIT_INTERNAL_URL` ใช้เมื่อเซิร์ฟเวอร์เกมเรียก SFU ผ่านชื่อ service ใน Docker network ส่วนเบราว์เซอร์ใช้ `LIVEKIT_URL`
 - ห้องเก็บในหน่วยความจำ รีสตาร์ท container แล้วห้องหายตามปกติ
+- เมื่อรับ `SIGTERM` หรือ `SIGINT` เซิร์ฟเวอร์หยุดรับ connection ใหม่ ส่ง close code สำหรับการ restart ให้ WebSocket และขอปิดห้อง LiveKit ทั้งหมด รอได้สูงสุด 8 วินาทีก่อนบังคับปิด บันทึก lifecycle เป็น JSON โดยไม่ใส่ IP, room code, ชื่อผู้เล่น หรือตั๋ว
+- ไฟล์ JS/CSS ที่มี hash ในชื่อ cache แบบ immutable; HTML และไฟล์ public ที่ชื่อคงที่ต้อง revalidate เพื่อรับไฟล์ใหม่หลัง deploy
 
 ### Windows (Docker Desktop)
 
@@ -99,7 +104,10 @@ docker compose up --build -d
 bun run check
 bun test
 bun run build
+bun tests/smoke/shutdown-smoke.mjs
 ```
+
+ทดสอบโควตาสร้างห้องได้ด้วย TEST_CREATION_QUOTA=1 bun tests/smoke/room-smoke.mjs คำสั่งนี้ต้องใช้เซิร์ฟเวอร์ loopback ที่ยังไม่มีการสร้างห้องใน 60 วินาทีล่าสุด เพราะจะใช้โควตาของ IP นั้นจนเต็ม
 
 เปิดเกมตามขั้นตอน [เริ่มเล่น](#เริ่มเล่น) แล้วรันในอีก terminal ตัวอย่างนี้ใช้พอร์ต 3210 และไวยากรณ์ของ Bash หรือ Zsh
 

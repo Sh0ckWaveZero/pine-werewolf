@@ -51,6 +51,7 @@ import { playSeatFlip } from "./verdict-audio";
 import { Intro } from "./intro";
 import { SeasonCanvas, SeasonPicker, useSeason } from "./season-picker";
 import { phaseGuide } from "./phase-guide";
+import { reconnectDelay } from "./reconnect";
 import { installAudioUnlock, sharedAudio } from "./audio-core";
 import { playDealCue } from "./reveal-audio";
 import {
@@ -771,7 +772,26 @@ function App() {
   useEffect(() => {
     document.onfullscreenchange = () =>
       fullscreen(!!document.fullscreenElement);
+    let stopped = false;
+    let reconnectAttempt = 0;
+    let reconnectTimer: number | undefined;
+    let stableTimer: number | undefined;
+    function clearStableTimer() {
+      if (stableTimer !== undefined) {
+        window.clearTimeout(stableTimer);
+        stableTimer = undefined;
+      }
+    }
+    function scheduleReconnect(delay: number) {
+      if (stopped) return;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = undefined;
+        connect();
+      }, delay);
+    }
     function connect() {
+      if (stopped) return;
       const endpoint = new URL("ws", gameRoot);
       endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const socket = (ws = new WebSocket(endpoint));
@@ -783,7 +803,17 @@ function App() {
       ));
       setAv("connecting");
       socket.onopen = () => {
+        if (stopped) {
+          socket.close(1000, "Page closed");
+          return;
+        }
         status(true);
+        clearStableTimer();
+        stableTimer = window.setTimeout(() => {
+          stableTimer = undefined;
+          if (!stopped && ws === socket && socket.readyState === WebSocket.OPEN)
+            reconnectAttempt = 0;
+        }, 10_000);
         const currentInvite =
           new URLSearchParams(location.search).get("room") || "";
         const tabSaved = loadTabSession();
@@ -795,7 +825,12 @@ function App() {
         }
       };
       socket.onmessage = (e) => {
+        if (stopped || ws !== socket) return;
         const m = JSON.parse(e.data);
+        if (m.type === "state" || m.type === "probeResult") {
+          reconnectAttempt = 0;
+          clearStableTimer();
+        }
         if (m.type === "probeResult") {
           const list = Array.isArray(m.rooms)
             ? (m.rooms as LiveRoomSummary[])
@@ -917,8 +952,14 @@ function App() {
         );
       };
       socket.onclose = (e) => {
+        clearStableTimer();
+        if (ws !== socket) {
+          current.close();
+          return;
+        }
         status(false);
-        media.close();
+        current.close();
+        if (stopped) return;
         if (e.code === 4001) {
           clearTabSession();
           if (activeCodeRef.current) removeSavedRoom(activeCodeRef.current);
@@ -935,13 +976,22 @@ function App() {
           state(undefined);
           history.replaceState(null, "", gameRoot);
           toast("เปิดห้องนี้ในแท็บอื่นแล้ว");
-          setTimeout(connect, 250);
+          scheduleReconnect(250);
           return;
         }
-        setTimeout(connect, 1500);
+        scheduleReconnect(reconnectDelay(reconnectAttempt++));
       };
     }
     connect();
+    return () => {
+      stopped = true;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+      clearStableTimer();
+      if (ws && ws.readyState < WebSocket.CLOSING)
+        ws.close(1000, "Page closed");
+      media?.close();
+      document.onfullscreenchange = null;
+    };
   }, []);
   useEffect(() => {
     const refreshRooms = () => {

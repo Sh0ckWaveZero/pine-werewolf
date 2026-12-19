@@ -5,9 +5,9 @@ const origin = (process.env.ORIGIN || "http://127.0.0.1:3210").replace(
 );
 const base = new URL(origin + "/");
 const clients = [];
-async function open(msg) {
+async function open(msg, extraHeaders = {}) {
   const ws = new WebSocket(origin.replace("http", "ws") + "/ws", {
-    headers: { Origin: base.origin },
+    headers: { Origin: base.origin, ...extraHeaders },
   });
   const client = {
     ws,
@@ -37,13 +37,32 @@ try {
   const page = await fetch(origin + "?room=ABC123");
   assert.equal(page.url, base.href + "?room=ABC123");
   assert.equal(page.status, 200);
+  assert.match(page.headers.get("cache-control") || "", /no-store/);
   const assets = [...(await page.text()).matchAll(/(?:href|src)="([^"]+)"/g)];
   assert.ok(assets.length > 0);
+  const rootPrefix = base.pathname.endsWith("/")
+    ? base.pathname
+    : base.pathname + "/";
   for (const [, src] of assets) {
     const asset = new URL(src, page.url);
+    const assetPath = asset.pathname.startsWith(rootPrefix)
+      ? "/" + asset.pathname.slice(rootPrefix.length)
+      : asset.pathname;
     assert.ok(asset.href.startsWith(base.href), asset.href);
     const response = await fetch(asset);
     assert.equal(response.status, 200, asset.href);
+    const cache = response.headers.get("cache-control") || "";
+    if (/^\/assets\/(?:main|chunk)-[a-z0-9]+\.(?:js|css)$/i.test(assetPath)) {
+      assert.match(cache, /max-age=31536000/);
+      assert.match(cache, /immutable/);
+    } else if (
+      assetPath === "/forest.webp" ||
+      assetPath.startsWith("/assets/")
+    ) {
+      assert.match(cache, /max-age=0/);
+      assert.match(cache, /must-revalidate/);
+      assert.doesNotMatch(cache, /immutable/);
+    }
     await response.body?.cancel();
   }
   if (["127.0.0.1", "localhost"].includes(base.hostname)) {
@@ -82,6 +101,24 @@ try {
   }
   const gm = await open({ type: "create", name: "host" });
   const code = gm.s.code;
+  if (
+    process.env.TEST_CREATION_QUOTA === "1" &&
+    !process.env.TRUSTED_PROXY_IPS &&
+    ["127.0.0.1", "localhost", "::1", "[::1]"].includes(base.hostname)
+  ) {
+    for (let i = 0; i < 4; i++) {
+      const extra = await open(
+        { type: "create", name: "quota" + i },
+        { "X-Forwarded-For": "198.51.100." + (i + 1) },
+      );
+      assert.ok(extra.s.code);
+    }
+    const blocked = await open(
+      { type: "create", name: "blocked" },
+      { "X-Forwarded-For": "203.0.113.8" },
+    );
+    assert.match(blocked.error, /สร้างห้องถี่เกินไป/);
+  }
   const players = [];
   for (let i = 1; i <= 8; i++) {
     const p = await open({ type: "join", name: "p" + i, code });

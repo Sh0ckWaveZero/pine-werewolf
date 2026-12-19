@@ -29,6 +29,7 @@ export class Conference {
   private queues = new Map<string, Promise<void>>();
   private access = new Map<string, boolean>();
   private closed = false;
+  private closeTask?: Promise<void>;
   async ticket(identity: string) {
     this.setup ??= service
       .createRoom({
@@ -60,7 +61,7 @@ export class Conference {
     const next = (this.queues.get(id) ?? Promise.resolve())
       .then(action)
       .catch(() => {
-        console.warn("LiveKit operation failed");
+        console.warn(JSON.stringify({ event: "livekit.operation_failed" }));
       });
     this.queues.set(id, next);
     void next.then(() => {
@@ -109,9 +110,21 @@ export class Conference {
           .catch(() => {});
       });
   }
-  close() {
+  close(): Promise<void> {
+    if (this.closeTask) return this.closeTask;
     this.closed = true;
-    if (this.setup)
-      void this.setup.then(() => service.deleteRoom(this.name)).catch(() => {});
+    const setup = this.setup;
+    if (!setup) return (this.closeTask = Promise.resolve());
+    this.closeTask = (async () => {
+      await setup.catch(() => undefined);
+      if (this.setup !== setup) return;
+      await Promise.all(this.queues.values());
+      try {
+        await service.deleteRoom(this.name);
+      } catch {
+        console.warn(JSON.stringify({ event: "livekit.room_delete_failed" }));
+      }
+    })();
+    return this.closeTask;
   }
 }
