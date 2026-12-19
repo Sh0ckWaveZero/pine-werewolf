@@ -55,7 +55,7 @@ bun run internet
 
 ## Docker Compose
 
-Dockerfile ใช้ Bun 1.5.0 ทั้งสาม stage และ build เว็บใน image ได้เลย ไม่ต้องสร้าง `dist/` บนเครื่องก่อน
+Dockerfile ใช้ Bun 1.5.0 สร้างเว็บและรวมโค้ดเซิร์ฟเวอร์พร้อม dependencies เป็น `server.js` จากนั้นคัดลอกเฉพาะไฟล์นี้กับ `dist/` ไปยัง Bun distroless ที่รันด้วย UID 1000 โดยไม่มี shell หรือ `node_modules` ไม่ต้อง build เว็บบนเครื่องก่อน
 
 ```sh
 cp docker.env.example .env   # ใส่ LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
