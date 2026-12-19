@@ -55,7 +55,9 @@ bun run internet
 
 ## Docker Compose
 
-Dockerfile ใช้ Bun 1.5.0 สร้างเว็บและรวมโค้ดเซิร์ฟเวอร์พร้อม dependencies เป็น `server.js` จากนั้นคัดลอกเฉพาะไฟล์นี้กับ `dist/` ไปยัง Bun distroless ที่รันด้วย UID 1000 โดยไม่มี shell หรือ `node_modules` ไม่ต้อง build เว็บบนเครื่องก่อน
+Dockerfile ใช้ Bun 1.5.0 สร้างเว็บและคอมไพล์เซิร์ฟเวอร์ด้วย `--compile --trim` เป็นไฟล์ `/app/werewolf` ที่รันได้ในตัวเอง โดยคัดลอกเฉพาะไฟล์นี้กับ `dist/` ไปยัง Distroless CC Debian 12 และรันด้วย UID 1000 ไม่ต้อง build บนเครื่องก่อน
+
+ตรวจสุขภาพด้วย `docker compose exec werewolf /app/werewolf --health` คำสั่งนี้จะคืนรหัส 0 เมื่อหน้าเว็บตอบสำเร็จ ตัวเลือก `--trim` ยังเป็น experimental จึงควรทดสอบ WebSocket และ LiveKit ใน container เมื่ออัปเดต Bun หรือ SDK
 
 ```sh
 cp docker.env.example .env   # ใส่ LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
