@@ -7,6 +7,8 @@ export type PhaseGuideInput = {
   paused: boolean;
   choiceName: string;
   playerCount: number;
+  /** Seats in the room, the GM not included. */
+  seats: number;
   quietNight?: boolean;
 };
 
@@ -38,13 +40,13 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
   }
   if (i.phase === "lobby") {
     if (i.gm) {
+      const full = i.playerCount === i.seats;
       return {
-        tone: i.playerCount === 8 ? "act" : "wait",
-        title: i.playerCount === 8 ? "ครบ 8 คนแล้ว" : "รอผู้เล่นเข้าห้อง",
-        hint:
-          i.playerCount === 8
-            ? "ตรวจว่าทุกคนพร้อม แล้วกดเริ่มเกม"
-            : `ตอนนี้ ${i.playerCount}/8 คน เติมบอตให้ครบได้`,
+        tone: full ? "act" : "wait",
+        title: full ? `ครบ ${i.seats} คนแล้ว` : "รอผู้เล่นเข้าห้อง",
+        hint: full
+          ? "ตรวจว่าทุกคนพร้อม แล้วกดเริ่มเกม"
+          : `ตอนนี้ ${i.playerCount}/${i.seats} คน เติมบอตหรือลดจำนวนที่นั่งได้`,
       };
     }
     return i.ready

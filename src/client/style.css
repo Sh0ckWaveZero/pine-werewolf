@@ -587,9 +587,10 @@ header strong {
   gap: 12px;
 }
 .circle {
+  /* --rows and --columns follow the room's seat count; each seat names its own grid area. */
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
+  grid-template-columns: repeat(var(--cols, 3), 1fr);
+  grid-template-rows: repeat(var(--rows, 3), 1fr);
   gap: 16px;
   position: relative;
   height: clamp(480px, 66dvh, 780px);
@@ -603,21 +604,6 @@ header strong {
     #ff4d1414 44%,
     transparent 72%
   );
-}
-.pos3 {
-  grid-area: 2/3;
-}
-.pos4 {
-  grid-area: 3/3;
-}
-.pos5 {
-  grid-area: 3/2;
-}
-.pos6 {
-  grid-area: 3/1;
-}
-.pos7 {
-  grid-area: 2/1;
 }
 .seat,
 .host > div {
@@ -1361,6 +1347,16 @@ aside input {
 .lobbyReady .readyGold { color: #261b12; background: linear-gradient(115deg,#f9dfab,#eac07c); border-color: #ffe6b7; }
 .board .lobbyReady button.readyOn { color: #d9ffeb; background: linear-gradient(115deg,#176443,#104b36); border-color: #72e0a9; box-shadow: 0 0 18px #38c87966, inset 0 0 0 2px #baffd133; }
 .gmStart:enabled { box-shadow: 0 0 22px #efca8780, inset 0 0 0 2px #fff4dc66; }
+/* The GM's seat picker in the lobby. */
+.panel > .seatSizer { flex-direction: column; align-items: stretch; gap: 6px; }
+.seatSizer > span { font-size: 13px; font-weight: 600; color: #dbe5f4; }
+.seatSizer > div { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.seatSizer button { min-width: 0; min-height: 38px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.seatSizer button.on { color: #261b12; background: linear-gradient(115deg, #f9dfab, #eac07c); border-color: #ffe6b7; }
+/* Ballots in so far, the same for the whole table. */
+.voteProgress { color: #fff4dc; border-color: #efca8766; font-variant-numeric: tabular-nums; }
+.connBanner { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; border: 1px solid #f08a7a66; border-radius: 12px; background: #3a1512d9; color: #ffd9d2; font-weight: 600; }
+.connBanner svg { width: 18px; height: 18px; }
 @media (prefers-reduced-motion: no-preference) { .lobbyReady .readyGold { animation: guidePulse 2.2s ease-in-out infinite; } }
 .phaseGuide strong {
   font-size: 18px;

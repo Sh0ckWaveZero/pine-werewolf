@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflow only needs to read the repository.
+permissions:
+  contents: read
+
+# A new push to the same branch or pull request replaces the run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, unit tests, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Installs the Bun version named in package.json.
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun test
+      - run: bun run build
+
+  smoke:
+    name: Server and browser smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      # Each of these starts and restarts a server of its own.
+      - name: Rooms survive a restart, and the server shuts down cleanly
+        run: |
+          bun tests/smoke/persistence-smoke.mjs
+          bun tests/smoke/shutdown-smoke.mjs
+      # Each test gets a fresh server, because one address may open five rooms a minute.
+      # No LiveKit server is needed: these tests never open a camera.
+      - name: Rooms of every size, a full game, leaving and reconnecting
+        run: |
+          smoke() {
+            PORT=3210 HOST=127.0.0.1 ROOM_DB_PATH=:memory: \
+              LIVEKIT_URL=ws://127.0.0.1:7880 LIVEKIT_API_KEY=ci LIVEKIT_API_SECRET=ci-only-local-key \
+              bun src/server/server.ts > "$1.log" 2>&1 &
+            server=$!
+            for i in $(seq 1 30); do
+              if curl --fail --silent http://127.0.0.1:3210/health; then break; fi
+              sleep 1
+            done
+            curl --fail --silent http://127.0.0.1:3210/health
+            echo
+            ORIGIN=http://127.0.0.1:3210 bun "tests/smoke/$1.mjs"
+            kill "$server"
+            wait "$server" 2>/dev/null
+          }
+          smoke room-smoke
+          smoke seats-smoke
+          smoke leave-smoke
+          smoke seats-layout-smoke
+          smoke verdict-card-smoke
+          smoke mobile-chat
+      - name: Server logs
+        if: always()
+        run: cat ./*.log
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --tag werewolf:ci .
+      - name: The image serves the game and passes its own health check
+        run: |
+          docker run --detach --name werewolf-ci \
+            --env LIVEKIT_URL=ws://127.0.0.1:7880 \
+            --env LIVEKIT_API_KEY=ci \
+            --env LIVEKIT_API_SECRET=ci-only-local-key \
+            --publish 127.0.0.1:3210:3210 \
+            werewolf:ci
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3210/health; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3210/health
+          echo
+          curl --fail --silent http://127.0.0.1:3210/ | grep --quiet '<title>Werewolf'
+          docker exec werewolf-ci /app/werewolf --health
+      - name: Container log
+        if: always()
+        run: docker logs werewolf-ci

@@ -2,9 +2,14 @@ import { describe, expect, it } from 'bun:test';
 import { Game } from '../src/shared/game';
 
 const IDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const table = (size: number) => Array.from({ length: size }, (_, index) => 'p' + index);
 
 function playersWithRole(game: Game, role: string): string[] {
   return IDS.filter((id) => game.roles[id] === role);
+}
+
+function withRole(game: Game, ids: string[], role: string): string[] {
+  return ids.filter((id) => game.roles[id] === role);
 }
 
 function townTargets(game: Game): string[] {
@@ -24,9 +29,9 @@ function everyoneVotesFor(game: Game, target: string): void {
 }
 
 describe('Game', () => {
-  it('requires exactly eight unique player IDs and deals the planned roles', () => {
-    expect(() => new Game(IDS.slice(0, 7))).toThrow();
+  it('requires unique, non-empty player IDs and deals the planned roles for eight', () => {
     expect(() => new Game([...IDS.slice(0, 7), IDS[0]])).toThrow();
+    expect(() => new Game([...IDS.slice(0, 7), ''])).toThrow();
 
     const game = new Game(IDS);
     expect(game.phase).toBe('night');
@@ -36,6 +41,54 @@ describe('Game', () => {
     expect(playersWithRole(game, 'seer')).toHaveLength(1);
     expect(playersWithRole(game, 'doctor')).toHaveLength(1);
     expect(playersWithRole(game, 'villager')).toHaveLength(4);
+  });
+
+  it('seats six to twelve players, with two wolves up to eight and three from nine', () => {
+    for (let size = 6; size <= 12; size += 1) {
+      const ids = table(size);
+      const game = new Game(ids, { openingDay: true, quietFirstNight: true });
+      const wolves = size >= 9 ? 3 : 2;
+      expect(Object.keys(game.roles)).toHaveLength(size);
+      expect(withRole(game, ids, 'wolf')).toHaveLength(wolves);
+      expect(withRole(game, ids, 'seer')).toHaveLength(1);
+      expect(withRole(game, ids, 'doctor')).toHaveLength(1);
+      expect(withRole(game, ids, 'villager')).toHaveLength(size - wolves - 2);
+      // A saved game of any size comes back with its own roles.
+      expect(Game.restore(game.snapshot()).snapshot()).toEqual(game.snapshot());
+    }
+    expect(() => new Game(table(5))).toThrow();
+    expect(() => new Game(table(13))).toThrow();
+  });
+
+  it('plays to a villager win at both ends of the table', () => {
+    for (const size of [6, 12]) {
+      const ids = table(size);
+      const game = new Game(ids, { openingDay: true, quietFirstNight: true });
+      const wolves = ids.filter((id) => game.roles[id] === 'wolf');
+      const exiled: string[] = [];
+      // The village exiles one wolf per day; the nights stay quiet because nobody acts.
+      for (const wolf of wolves) {
+        expect(game.phase).toBe('day');
+        game.next(); // day -> vote
+        for (const voter of ids) {
+          if (voter !== wolf && !game.dead.includes(voter)) game.choose(voter, wolf);
+        }
+        game.next(); // the vote
+        exiled.push(wolf);
+        if (game.phase === 'end') break;
+        game.next(); // night -> dawn: nobody chose, so nobody else dies
+        expect(game.dead).toEqual(exiled);
+        game.next(); // dawn -> day
+      }
+      expect(game.phase).toBe('end');
+      expect(game.winner).toBe('villagers');
+      expect(game.dead).toEqual(wolves);
+      expect(game.history).toHaveLength(wolves.length);
+      // Nobody acts or advances past the end.
+      expect(game.targets(ids[0])).toEqual([]);
+      game.next();
+      expect(game.phase).toBe('end');
+    }
   });
 
   it('starts at night 1 by default', () => {

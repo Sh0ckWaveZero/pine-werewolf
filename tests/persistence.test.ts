@@ -1,4 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Game } from "../src/shared/game";
 import { RoomPersistence, type RoomSnapshot } from "../src/server/persistence";
 
@@ -82,6 +86,59 @@ describe("room persistence", () => {
     } finally {
       first.close();
       second.close();
+    }
+  });
+
+  it("stores the seat count of a room", () => {
+    const store = new RoomPersistence(":memory:");
+    try {
+      store.save({ ...sample(), size: 11 });
+      expect(store.loadAll()[0].size).toBe(11);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("skips rows it cannot read, keeps them on disk and reports them", () => {
+    const dir = mkdtempSync(join(tmpdir(), "werewolf-rooms-"));
+    const store = new RoomPersistence(join(dir, "rooms.sqlite"));
+    const warnings: unknown[] = [];
+    const warn = console.warn;
+    console.warn = (line: unknown) => warnings.push(line);
+    try {
+      store.save(sample());
+      const raw = new Database(store.path);
+      try {
+        const insert = raw.query(
+          "INSERT INTO rooms (code, snapshot, updated_at) VALUES (?, ?, 0)",
+        );
+        insert.run("BAD001", "{not json");
+        insert.run(
+          "BAD002",
+          JSON.stringify({ version: 2, code: "BAD002" }),
+        );
+      } finally {
+        raw.close();
+      }
+      expect(store.loadAll().map((room) => room.code)).toEqual(["ABC123"]);
+      expect(warnings.map((line) => JSON.parse(String(line)).event)).toEqual([
+        "persistence.row_unreadable",
+        "persistence.row_unsupported",
+      ]);
+      // Nothing was deleted: an operator or a newer build can still look at them.
+      const check = new Database(store.path);
+      try {
+        expect(
+          (check.query("SELECT count(*) AS n FROM rooms").get() as { n: number })
+            .n,
+        ).toBe(3);
+      } finally {
+        check.close();
+      }
+    } finally {
+      console.warn = warn;
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
