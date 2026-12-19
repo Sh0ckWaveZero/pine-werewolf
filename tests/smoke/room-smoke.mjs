@@ -46,19 +46,21 @@ try {
     assert.equal(response.status, 200, asset.href);
     await response.body?.cancel();
   }
-  if (
-    base.pathname === "/werewolf/" &&
-    ["127.0.0.1", "localhost"].includes(base.hostname)
-  ) {
+  if (["127.0.0.1", "localhost"].includes(base.hostname)) {
+    const host = base.pathname === "/" ? "play.example" : "games.example";
+    const headers = { Host: host, "X-Forwarded-Proto": "https" };
+    const preview = await fetch(base, { headers });
+    assert.ok((await preview.text()).includes(`content="https://${host}${base.pathname}"`));
     for (const originHeader of [
-      "https://game.midseelee.com",
+      `https://${host}`,
+      `http://${host}`,
       "https://other.example",
     ]) {
       const accepted = await new Promise((resolve, reject) => {
         const socket = new WebSocket(
           new URL("ws", base).href.replace(/^http/, "ws"),
           {
-            headers: { Host: "game.midseelee.com", Origin: originHeader },
+            headers: { ...headers, Origin: originHeader },
           },
         );
         const timeout = setTimeout(
@@ -75,7 +77,7 @@ try {
           resolve(false);
         };
       });
-      assert.equal(accepted, originHeader === "https://game.midseelee.com");
+      assert.equal(accepted, originHeader === `https://${host}`);
     }
   }
   const gm = await open({ type: "create", name: "host" });

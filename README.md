@@ -35,7 +35,7 @@ brew install cloudflared
 bun run internet
 ```
 
-หากใช้ reverse proxy ที่มีอยู่แล้ว ให้รัน bun run build ตามด้วย PUBLIC_ORIGIN=https://ชื่อโฮสต์ bun --env-file=.env.cloud src/server/server.ts แล้วส่ง HTTPS และ WSS เข้า loopback พอร์ต 3210 ห้ามใส่ path ต่อท้าย PUBLIC_ORIGIN สามารถใช้ /werewolf/ เป็น path ของหน้าเกมได้
+หากใช้ reverse proxy ที่มีอยู่แล้ว ให้รัน bun run build ตามด้วย bun --env-file=.env.cloud src/server/server.ts แล้วส่ง HTTPS และ WSS เข้า loopback พอร์ต 3210 ห้ามใส่ path ต่อท้าย PUBLIC_ORIGIN สามารถใช้ /werewolf/ เป็น path ของหน้าเกมได้
 
 ห้องละ 9 ที่นั่งรวมผู้คุม บอตไม่เชื่อมต่อ SFU เซิร์ฟเวอร์ออกตั๋วอายุ 90 วินาทีให้แต่ละคนหลังรับเข้าห้องเท่านั้น จากนั้นเปิดสิทธิ์รับสื่อและส่งกล้องกับไมค์ตามช่วงเกม ไม่เปิดสิทธิ์แชร์หน้าจอหรือส่งข้อมูลผ่าน LiveKit ติดตามโควตานาทีและข้อมูลส่งออกในหน้า Usage ของโปรเจกต์
 
@@ -50,7 +50,7 @@ docker compose up --build -d
 
 - LiveKit Cloud: ใช้ URL แบบ `wss://` ตามตัวอย่างในไฟล์ `docker.env.example` (ตัวเลือก A)
 - SFU ในเครื่อง: ตั้งค่าตัวเลือก B ใน `.env` แล้วรัน `docker compose --profile local up --build -d` ถ้าให้เครื่องอื่นในวง LAN เข้าร่วม ให้ตั้ง `LIVEKIT_NODE_IP` เป็น IP ของเครื่องแม่ข่าย
-- ใช้ reverse proxy แบบ HTTPS: ตั้ง `PUBLIC_ORIGIN=https://ชื่อโฮสต์` ใน `.env` ห้ามใส่ path ต่อท้าย
+- ใช้ reverse proxy แบบ HTTPS: ให้ proxy คง Host เดิมและเขียนทับ `X-Forwarded-Proto` เป็น `https` หาก proxy เปลี่ยน Host หรือต้องการจำกัดโดเมน ให้ตั้ง `PUBLIC_ORIGIN=https://ชื่อโฮสต์` ใน `.env` โดยไม่ใส่ path หรือ / ท้ายชื่อ
 - `LIVEKIT_INTERNAL_URL` ใช้เมื่อเซิร์ฟเวอร์เกมเรียก SFU ผ่านชื่อ service ใน Docker network ส่วนเบราว์เซอร์ใช้ `LIVEKIT_URL`
 - ห้องเก็บในหน่วยความจำ รีสตาร์ท container แล้วห้องหายตามปกติ
 
@@ -71,7 +71,7 @@ docker compose up --build -d
 
 ## Cloudflare Tunnel
 
-สำหรับ [หน้าเกม](https://game.midseelee.com/werewolf) ตั้ง hostname เป็น `game.midseelee.com` และ Path เป็น `^/werewolf(/.*)?$` ให้ชี้ไปที่ `http://127.0.0.1:3210` เมื่อ cloudflared รันบนเครื่องเดียวกับเกม วางกฎนี้ก่อนกฎที่รับทุก path ของ hostname เดียวกัน คง Host เดิมและส่ง path เต็มไปยัง Bun เพื่อให้ WebSocket ที่ `/werewolf/ws` ตรวจสอบ Origin ได้
+ถ้าใช้โดเมนย่อยสำหรับเกม ให้ส่งทุก path รวมถึง `/ws` ไปที่ `http://127.0.0.1:3210` เมื่อ cloudflared รันบนเครื่องเดียวกับเกม คง Host เดิมและส่ง `X-Forwarded-Proto: https` ให้ Bun หากใช้โดเมนร่วมกับบริการอื่น ให้ตั้ง Path เป็น `^/werewolf(/.*)?$` ก่อนกฎที่รับทุก path และส่ง path เต็มรวมถึง `/werewolf/ws`
 
 ทดสอบในเครื่องที่ `http://127.0.0.1:3210/werewolf` ระบบจะเติม / ท้าย URL และเก็บรหัสห้องใน query ไว้
 

@@ -580,9 +580,9 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
     const mounted = u.pathname.startsWith("/werewolf/");
     const path = mounted ? u.pathname.slice("/werewolf".length) : u.pathname;
     const origin = req.headers.get("origin");
-    const publicGame = mounted && u.host === "game.midseelee.com";
-    const expectedOrigin =
-      publicOrigin ?? (publicGame ? "https://game.midseelee.com" : u.origin);
+    // TLS terminates at the proxy. Keep the request host for same-origin checks.
+    if (req.headers.get("x-forwarded-proto") === "https") u.protocol = "https:";
+    const expectedOrigin = publicOrigin ?? u.origin;
     if (
       path === "/ws" &&
       origin === expectedOrigin &&
@@ -604,10 +604,7 @@ const server = Bun.serve<{ external?: boolean; room?: Room; p?: Player }>({
         };
         if (path !== "/") return new Response(file, { headers });
         // Link previews need absolute URLs, so the page learns its own address here.
-        const site =
-          (publicOrigin ??
-            (publicGame ? "https://game.midseelee.com" : u.origin)) +
-          (mounted ? "/werewolf/" : "/");
+        const site = expectedOrigin + (mounted ? "/werewolf/" : "/");
         const html = (await file.text()).replaceAll(
           "__SITE_URL__",
           site.replace(/[&"<>]/g, ""),
