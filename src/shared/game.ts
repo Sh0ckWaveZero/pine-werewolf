@@ -54,6 +54,26 @@ export type RoundRecord = {
   left?: string[];
 };
 
+export type GameSnapshot = {
+  version: 1;
+  playerIds: string[];
+  roles: Record<string, Role>;
+  phase: Phase;
+  round: number;
+  dead: string[];
+  fate: Record<string, 'wolf' | 'vote' | 'left'>;
+  choices: Record<string, string>;
+  news: string;
+  winner: string;
+  lastVerdict?: Verdict;
+  history: RoundRecord[];
+  seerInfo: Record<string, string>;
+  verdictSeq: number;
+  openingDay: boolean;
+  quietFirstNight: boolean;
+  lastProtected?: string;
+};
+
 /** One round of `Game.history` with player ids resolved to names, for the GM during a game and for everybody once it ends. */
 export type GmRound = {
   round: number;
@@ -127,6 +147,76 @@ export class Game {
       this.news = 'เกมเริ่มแล้ว ช่วงกลางวันแรกเริ่มขึ้น';
     }
     this.history = this.openingDay ? [{ round: 1, opening: true }] : [{ round: 1 }];
+  }
+
+  snapshot(): GameSnapshot {
+    return structuredClone({
+      version: 1 as const,
+      playerIds: this.playerIds,
+      roles: this.roles,
+      phase: this.phase,
+      round: this.round,
+      dead: this.dead,
+      fate: this.fate,
+      choices: this.choices,
+      news: this.news,
+      winner: this.winner,
+      lastVerdict: this.lastVerdict,
+      history: this.history,
+      seerInfo: this.seerInfo,
+      verdictSeq: this.verdictSeq,
+      openingDay: this.openingDay,
+      quietFirstNight: this.quietFirstNight,
+      lastProtected: this.lastProtected,
+    });
+  }
+
+  static restore(snapshot: GameSnapshot): Game {
+    if (
+      snapshot.version !== 1 ||
+      !Array.isArray(snapshot.playerIds) ||
+      !Array.isArray(snapshot.dead) ||
+      !Array.isArray(snapshot.history) ||
+      !snapshot.roles ||
+      !snapshot.choices ||
+      !snapshot.fate ||
+      !snapshot.seerInfo ||
+      !['night', 'dawn', 'day', 'vote', 'end'].includes(snapshot.phase) ||
+      !Number.isInteger(snapshot.round) ||
+      snapshot.round < 1
+    ) {
+      throw new Error('Invalid saved game');
+    }
+    const game = new Game(snapshot.playerIds, {
+      openingDay: snapshot.openingDay,
+      quietFirstNight: snapshot.quietFirstNight,
+    });
+    const ids = new Set(snapshot.playerIds);
+    if (
+      Object.keys(snapshot.roles).length !== ids.size ||
+      Object.keys(snapshot.roles).some(
+        (id) => !ids.has(id) || !Object.keys(roleCounts).includes(snapshot.roles[id]),
+      )
+    ) {
+      throw new Error('Invalid saved roles');
+    }
+    Object.assign(game.roles, snapshot.roles);
+    game.phase = snapshot.phase;
+    game.round = snapshot.round;
+    game.dead = [...snapshot.dead];
+    game.fate = { ...snapshot.fate };
+    game.choices = { ...snapshot.choices };
+    game.news = snapshot.news;
+    game.winner = snapshot.winner;
+    game.lastVerdict = snapshot.lastVerdict
+      ? structuredClone(snapshot.lastVerdict)
+      : undefined;
+    game.history = structuredClone(snapshot.history);
+    Object.assign(game.seerInfo, snapshot.seerInfo);
+    game.verdictSeq = snapshot.verdictSeq;
+    game.openingDay = snapshot.openingDay;
+    game.lastProtected = snapshot.lastProtected;
+    return game;
   }
 
   /** True during the first night when the introduction rule is on. */
