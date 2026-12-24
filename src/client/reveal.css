@@ -141,7 +141,7 @@ section.deal {
 .portrait {
   position: absolute;
   inset: 0 0 26%;
-  background: url(./roles.webp) var(--pos) / auto 200% no-repeat;
+  background: var(--art, url(./roles.webp)) var(--pos) / auto 200% no-repeat;
   mask-image: linear-gradient(black 72%, transparent);
   z-index: -1;
 }
@@ -330,5 +330,32 @@ section.deal {
   flex: none;
   border: 1px solid var(--tone);
   border-radius: 6px;
-  background: url(./roles.webp) var(--pos) / auto 200% no-repeat;
+  background: var(--art, url(./roles.webp)) var(--pos) / auto 200% no-repeat;
 }
+
+.tough { --art: url(./expansion.webp); --art-x: 0%; --art-y: 0%; --pos: 14% var(--art-y); --tone: #ffd28e; }
+.mystic { --art: url(./expansion.webp); --art-x: 100%; --art-y: 0%; --pos: 86% var(--art-y); --tone: #c8a6ff; }
+.mayor { --art: url(./expansion.webp); --art-x: 0%; --art-y: 100%; --pos: 14% var(--art-y); --tone: #ffd28e; }
+.lycan { --art: url(./expansion.webp); --art-x: 100%; --art-y: 100%; --pos: 86% var(--art-y); --tone: #ffd28e; }
+.apprentice { --art: url(./roles-a.webp); --art-x: 0%; --art-y: 0%; --pos: 14% var(--art-y); --tone: #c8a6ff; }
+.witch { --art: url(./roles-a.webp); --art-x: 100%; --art-y: 0%; --pos: 86% var(--art-y); --tone: #c8a6ff; }
+.hunter { --art: url(./roles-a.webp); --art-x: 0%; --art-y: 100%; --pos: 14% var(--art-y); --tone: #ffd28e; }
+.mason { --art: url(./roles-a.webp); --art-x: 100%; --art-y: 100%; --pos: 86% var(--art-y); --tone: #ffd28e; }
+.diseased { --art: url(./roles-b.webp); --art-x: 0%; --art-y: 0%; --pos: 14% var(--art-y); --tone: #ffd28e; }
+.prince { --art: url(./roles-b.webp); --art-x: 100%; --art-y: 0%; --pos: 86% var(--art-y); --tone: #ffd28e; }
+.idiot { --art: url(./roles-b.webp); --art-x: 0%; --art-y: 100%; --pos: 14% var(--art-y); --tone: #ffd28e; }
+.spellcaster { --art: url(./roles-b.webp); --art-x: 100%; --art-y: 100%; --pos: 86% var(--art-y); --tone: #c8a6ff; }
+.cub { --art: url(./roles-c.webp); --art-x: 0%; --art-y: 0%; --pos: 14% var(--art-y); --tone: #ff8478; }
+.wolfman { --art: url(./roles-c.webp); --art-x: 100%; --art-y: 0%; --pos: 86% var(--art-y); --tone: #ff8478; }
+.minion { --art: url(./roles-c.webp); --art-x: 0%; --art-y: 100%; --pos: 14% var(--art-y); --tone: #ff8478; }
+.tanner { --art: url(./roles-c.webp); --art-x: 100%; --art-y: 100%; --pos: 86% var(--art-y); --tone: #ffd28e; }
+.roleGuide { display: flex; gap: 12px; align-items: center; margin: 14px 0; }
+
+.cursed { --art: url(./roles-d.webp); --art-x: 0%; --art-y: 0%; --pos: 14% var(--art-y); --tone: #ffc182; }
+.cupid { --art: url(./roles-d.webp); --art-x: 100%; --art-y: 0%; --pos: 86% var(--art-y); --tone: #ffa1cf; }
+.hag { --art: url(./roles-d.webp); --art-x: 0%; --art-y: 100%; --pos: 14% var(--art-y); --tone: #aee593; }
+.doppel { --art: url(./roles-d.webp); --art-x: 100%; --art-y: 100%; --pos: 86% var(--art-y); --tone: #cdb9ff; }
+.drunk { --art: url(./roles-e.webp); --art-x: 0%; --art-y: 0%; --pos: 14% var(--art-y); --tone: #ffe495; }
+.ghost { --art: url(./roles-e.webp); --art-x: 100%; --art-y: 0%; --pos: 86% var(--art-y); --tone: #a1e1ff; }
+.vampire { --art: url(./roles-e.webp); --art-x: 0%; --art-y: 100%; --pos: 14% var(--art-y); --tone: #ff767f; }
+.cult { --art: url(./roles-e.webp); --art-x: 100%; --art-y: 100%; --pos: 86% var(--art-y); --tone: #fed788; }

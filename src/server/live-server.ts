@@ -28,7 +28,7 @@ export class Conference {
   readonly name = "ww-" + crypto.randomUUID();
   private setup?: Promise<unknown>;
   private queues = new Map<string, Promise<void>>();
-  private access = new Map<string, boolean>();
+  private access = new Map<string, string>();
   private closed = false;
   private closeTask?: Promise<void>;
   async ticket(identity: string) {
@@ -75,25 +75,27 @@ export class Conference {
     allowed: boolean,
     ack: (ok: boolean) => void,
     joined = false,
+    subscribe = true,
   ) {
+    const access = [allowed, subscribe].join("/");
     if (
       this.closed ||
-      (!joined && (!this.access.has(id) || this.access.get(id) === allowed))
+      (!joined && (!this.access.has(id) || this.access.get(id) === access))
     )
       return;
-    this.access.set(id, allowed);
+    this.access.set(id, access);
     this.enqueue(id, async () => {
-      if (this.closed || this.access.get(id) !== allowed) return;
+      if (this.closed || this.access.get(id) !== access) return;
       try {
         await service.updateParticipant(this.name, id, {
           permission: {
             canPublish: allowed,
-            canSubscribe: true,
+            canSubscribe: subscribe,
             canPublishData: false,
             canPublishSources: allowed ? sources : [],
           },
         });
-        if (this.access.get(id) === allowed) ack(true);
+        if (this.access.get(id) === access) ack(true);
       } catch {
         this.access.delete(id);
         await service.removeParticipant(this.name, id).catch(() => {});

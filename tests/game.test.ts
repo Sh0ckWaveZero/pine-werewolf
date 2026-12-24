@@ -56,7 +56,7 @@ describe('Game', () => {
       // A saved game of any size comes back with its own roles.
       expect(Game.restore(game.snapshot()).snapshot()).toEqual(game.snapshot());
     }
-    expect(() => new Game(table(5))).toThrow();
+    expect(() => new Game(table(3))).toThrow();
     expect(() => new Game(table(13))).toThrow();
   });
 

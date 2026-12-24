@@ -1,0 +1,629 @@
+/* Daylight keeps the same forest and dark glass panels as every other phase: only the light changes.
+   --light tints the forest, --shade settles the top and bottom so the header and panels stay readable. */
+.room:is(.day, .dawn, .hunt, .vote) {
+  --light: #f0a850;
+  --shade: #2a1d2c;
+  --panel-tint: #1d1a29;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--shade) 88%, transparent),
+      color-mix(in srgb, var(--shade) 62%, transparent) 64px,
+      transparent 200px 30%,
+      color-mix(in srgb, var(--shade) 78%, transparent)
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--light) 62%, transparent),
+      color-mix(in srgb, var(--light) 26%, transparent) 70%
+    ),
+    url(../forest.webp) 65% center/cover fixed;
+  background-blend-mode: normal, screen, normal;
+}
+.room.dawn {
+  --light: #e58a78;
+  --shade: #1d1a38;
+  --panel-tint: #1b1a30;
+}
+.room.hunt {
+  --light: #c2502f;
+  --shade: #240f16;
+  --panel-tint: #211520;
+}
+/* Sunset: a violet sky over a burning horizon, so the light sits low instead of high. */
+.room.vote {
+  --light: #f0703a;
+  --shade: #2b1236;
+  --panel-tint: #24142c;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--shade) 88%, transparent),
+      color-mix(in srgb, var(--shade) 55%, transparent) 40%,
+      transparent 72%,
+      color-mix(in srgb, var(--shade) 45%, transparent)
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, #8a4a9c 45%, transparent),
+      color-mix(in srgb, var(--light) 72%, transparent) 78%
+    ),
+    url(../forest.webp) 65% center/cover fixed;
+  background-blend-mode: normal, screen, normal;
+}
+.room:is(.day, .dawn, .hunt, .vote) .board {
+  background:
+    radial-gradient(ellipse, color-mix(in srgb, var(--light) 20%, transparent), transparent 60%),
+    color-mix(in srgb, var(--panel-tint) 82%, transparent);
+}
+/* On phones the side panel is a plain wrapper or a sheet, and each brings its own background. */
+@media (min-width: 901px) {
+  .room:is(.day, .dawn, .hunt, .vote) aside {
+    background: color-mix(in srgb, var(--panel-tint) 90%, transparent);
+  }
+}
+.room.night {
+  background: radial-gradient(ellipse at top, #142242, #040710 75%);
+}
+.room .gold,
+.room .panel button:not(.seatSizer button, .roleCount button, .teamTabs button),
+.room .lockBtn,
+.room .lobbyReady button,
+.roleNotice button {
+  min-height: 48px;
+  font-weight: 700;
+}
+.room .gold,
+.roleNotice .gold {
+  background: #f4c572;
+  color: #221705;
+}
+.room button:disabled,
+.room button:disabled:hover {
+  background: #383e49 !important;
+  color: #c2c6cf !important;
+  opacity: 1;
+  border: 1px dashed #959da9 !important;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.teamEditor {
+  border: 1px solid #726143;
+  border-radius: 14px;
+  background: #0a1324;
+  padding: 12px;
+  color: #f2eada;
+}
+.teamEditor summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.balance,
+.teamTabs,
+.roleCount,
+.ritualTools,
+.morningReport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.balance {
+  justify-content: space-between;
+  margin: 10px 0;
+  flex-wrap: wrap;
+  color: #ffd58e;
+}
+.teamTabs,
+.ritualTools {
+  flex-wrap: wrap;
+}
+.teamTabs button,
+.motionToggle,
+.ritualTools button {
+  padding: 8px 10px;
+  min-height: 40px;
+  font-size: 14px;
+  border-radius: 10px;
+  background: #23314a;
+  color: #fff;
+  border: 1px solid #52637d;
+}
+.teamTabs [aria-selected="true"],
+.motionToggle[aria-pressed="true"],
+.ritualTools [aria-pressed="true"] {
+  background: #f6d391;
+  color: #2b200f;
+}
+.roleChoices {
+  max-height: 280px;
+  overflow-y: auto;
+  margin: 10px 0;
+  overscroll-behavior: contain;
+}
+.roleCount {
+  border-top: 1px solid #2b3649;
+  padding: 7px 0;
+  font-size: 14px;
+}
+.roleCount span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.roleCount b {
+  color: #ffda90;
+}
+.roleCount .dealThumb {
+  width: 32px;
+  height: 42px;
+}
+.roleCount button {
+  width: 36px;
+  height: 38px;
+  padding: 0;
+  font-size: 20px;
+}
+.ritualTools {
+  font-size: 14px;
+}
+.morningReport {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 18px;
+  border-radius: 16px;
+  font-size: clamp(18px, 2.2vw, 26px);
+  color: white;
+  overflow-wrap: anywhere;
+}
+.morningReport.fatal {
+  background: #932836;
+}
+.morningReport.safe {
+  background: #126345;
+}
+.roleNotice {
+  inset: 0;
+  margin: auto;
+  padding: 8vw;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  color: #fff4dc;
+  background: radial-gradient(#28304c, #080e1d);
+  border: 0;
+  text-align: center;
+}
+.roleNotice[open] {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 20px;
+}
+.roleNotice button {
+  min-width: 180px;
+}
+.skyChange:not([open]) {
+  display: none;
+}
+.skyChange {
+  margin: 0;
+  border: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 20px;
+  z-index: 10000;
+  color: white;
+  background: linear-gradient(#121a39, #57354e, #d87b4a);
+  overflow: hidden;
+}
+.skyChange.night {
+  background: linear-gradient(#030818, #192950, #62446a);
+}
+.skyChange i {
+  width: min(30vw, 220px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #ffdf88;
+  box-shadow: 0 0 80px #ffd679b0;
+  animation: riseOrb 2.2s ease-out both;
+}
+.skyChange.night i {
+  background: #e6f2ff;
+  box-shadow:
+    0 0 100px #9cc6ff90,
+    inset -30px -15px 25px #7382ac;
+}
+.skyChange strong,
+.skyChange button {
+  position: relative;
+  text-shadow: 0 1px 5px #000;
+}
+@keyframes riseOrb {
+  from {
+    transform: translateY(65vh);
+    opacity: 0.15;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@media (max-width: 600px) {
+  .roleCount {
+    gap: 5px;
+  }
+  .teamEditor {
+    padding: 8px;
+  }
+}
+
+.room.lobby .layout {
+  align-items: start;
+}
+.room.lobby .board {
+  gap: 14px;
+}
+.room.lobby .deckPicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.room.lobby .deckPicker > span {
+  flex: 0 0 64px;
+}
+.room.lobby .deckPicker .dropdown {
+  flex: 1;
+  min-width: 0;
+}
+.room .teamTabs button {
+  flex: 1 1 auto;
+  padding-inline: 8px;
+  min-height: 42px;
+}
+.room .roleCount button {
+  min-width: 38px;
+}
+.room .ritualTools:empty {
+  display: none;
+}
+.room .ritualTools button {
+  min-height: 46px;
+}
+.morningReport button {
+  min-height: 48px;
+  color: white;
+  background: #13233b;
+}
+.motionToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.motionToggle svg {
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 1100px) {
+  .motionToggle {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .motionToggle span {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .room .phaseTools {
+    gap: 4px;
+  }
+  .room .phaseTools .clock {
+    padding-inline: 10px;
+  }
+}
+
+/* Desktop: the room is exactly one screen. The seats take what the other rows leave, and the side
+   panel scrolls inside itself. Shorter windows keep the scrolling page. */
+@media (min-width: 901px) and (min-height: 640px) {
+  .room {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding: 16px clamp(16px, 2vw, 48px);
+  }
+  .room > header {
+    flex: none;
+    margin-bottom: 14px;
+  }
+  /* Level with the header. */
+  body:has(.room) .tools {
+    top: 17px;
+  }
+  .room .layout,
+  .room.lobby .layout {
+    flex: 1;
+    align-items: stretch;
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 25vw, 460px);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .room .board,
+  .room.lobby .board {
+    min-height: 0;
+    padding: clamp(12px, 2dvh, 24px);
+    gap: clamp(8px, 1.4dvh, 16px);
+    overflow-y: auto;
+  }
+  .room .board > * {
+    flex: none;
+  }
+  .room .board > .circle {
+    flex: 1 0 0;
+    height: auto;
+    min-height: calc(var(--rows, 3) * 72px);
+    gap: clamp(8px, 1.4dvh, 16px);
+    grid-template-rows: repeat(var(--rows, 3), minmax(0, 1fr));
+  }
+  .room aside {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #efca8744 transparent;
+  }
+  .room aside > * {
+    flex-shrink: 0;
+  }
+  .room aside .log {
+    flex: 1 0 140px;
+    height: auto;
+  }
+}
+
+/* Phones: a player's board shrinks to leave room for the skip button and results under it. The GM's
+   controls are too long for one screen, so that page still scrolls. */
+@media (max-width: 900px) and (min-height: 640px) {
+  .room:has(.mobileInfoToggle) {
+    display: flex;
+    flex-direction: column;
+  }
+  .room:has(.mobileInfoToggle) > header {
+    flex: none;
+  }
+  .room:has(.mobileInfoToggle) .layout {
+    flex: 1;
+    align-items: stretch;
+    width: 100%;
+    margin: 0;
+    gap: 0;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .room:has(.mobileInfoToggle) .board > .circle {
+    flex: 1 0 0;
+    height: auto;
+    min-height: calc(var(--rows, 3) * 72px);
+  }
+}
+
+/* Wide screens: mic, camera and leave share the header with the round sound and full screen buttons. */
+@media (min-width: 901px) {
+  .room > header > .controls.controls {
+    width: auto;
+    margin-left: auto;
+    margin-right: 164px;
+    padding: 0;
+    background: none;
+  }
+  .room > header .controls button {
+    min-height: 44px;
+  }
+  body:has(.room) .tools {
+    right: clamp(16px, 2vw, 48px);
+  }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  .room > header .leaveBtn span {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .room:is(.lobby, .day, .dawn, .night, .vote, .hunt, .end)
+    .mobileChatSheet[data-gm="false"][data-open="false"][data-info="false"]:not(
+      :has(> :not(.gmInfo, .chatGrip, .chatHeading, .log, form))
+    ) {
+    padding: 0;
+  }
+  .room > header > button:first-of-type {
+    margin-left: auto;
+  }
+  .room .motionToggle[aria-pressed="true"] {
+    background: #23314a;
+    color: #f6d391;
+    border-color: #f6d39199;
+  }
+}
+@media (max-width: 680px) {
+  .room > header {
+    gap: 8px;
+  }
+  /* Buttons on the left, clock and bell on the right, instead of a gap at the end of the row. */
+  .room .phaseTools {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .room .phaseTools > .motionToggle {
+    margin-right: auto;
+  }
+}
+/* Small phones: keep the header and the tools on one row each. */
+@media (max-width: 389px) {
+  .room > header {
+    gap: 5px;
+  }
+  .room > header strong {
+    font-size: 15px;
+  }
+  .room > header > button {
+    white-space: nowrap;
+    gap: 6px;
+  }
+  .room .phaseTools > button:not(.countSound) {
+    min-width: 40px;
+    padding-inline: 6px;
+  }
+  .room .phaseTools .clock {
+    font-size: 17px;
+    min-width: 0;
+    padding-inline: 8px;
+    gap: 5px;
+  }
+}
+
+/* The end screen: the result reads first, then every role. The dead are lit again, because nothing is
+   secret any more; the winners carry the gold and the losers step back a little. */
+.endBanner {
+  --win: #f4c572;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 22px;
+  border: 1px solid color-mix(in srgb, var(--win) 65%, transparent);
+  border-radius: 14px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--win) 34%, transparent), transparent 75%),
+    #0d1424e6;
+  box-shadow: 0 0 34px color-mix(in srgb, var(--win) 28%, transparent);
+}
+.endBanner.wolves {
+  --win: #ff6a58;
+}
+.endBanner.vampires {
+  --win: #d9476b;
+}
+.endBanner.lovers {
+  --win: #ff8fb4;
+}
+.endBanner.cult {
+  --win: #b58cff;
+}
+.endBanner.tanner {
+  --win: #d99a5b;
+}
+.endBanner > svg {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  color: color-mix(in srgb, var(--win) 80%, white);
+}
+.endBanner > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.endBanner strong {
+  font-size: clamp(26px, 2.6vw, 38px);
+  line-height: 1.3;
+  color: color-mix(in srgb, var(--win) 55%, white);
+}
+.endBanner span {
+  font-size: 15px;
+  color: #e5e7ef;
+  overflow-wrap: anywhere;
+}
+.endBanner > b {
+  flex: none;
+  margin-left: auto;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 17px;
+}
+.endBanner > b.won {
+  background: #f4c572;
+  color: #221705;
+}
+.endBanner > b.lost {
+  background: #2a3346;
+  color: #e5e7ef;
+}
+.room.end .seat.dead {
+  opacity: 1;
+}
+.room.end .seatRole.deadCard .seatCardFace.front .seatRoleQuad {
+  filter: none;
+}
+.room.end .seat.lost .seatCardFace.front .seatRoleQuad {
+  filter: grayscale(0.35) brightness(0.72);
+}
+.room.end .seat.won > button:first-child {
+  border-color: #f4c572;
+  box-shadow:
+    0 0 0 2px #f4c572,
+    0 0 22px #f4c57266;
+}
+.room.end .seat small {
+  font-size: 14px;
+}
+.room.end .seat span {
+  bottom: 26px;
+}
+.winTag {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 52px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f4c572;
+  color: #221705;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.winTag svg {
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 680px) {
+  .endBanner {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 10px 12px;
+  }
+  .endBanner > div {
+    flex: 1;
+  }
+  .endBanner > svg {
+    width: 32px;
+    height: 32px;
+  }
+  .endBanner span {
+    font-size: 13px;
+  }
+  .endBanner > b {
+    padding: 5px 11px;
+    font-size: 14px;
+  }
+  .room.end .seat small {
+    font-size: 12px;
+  }
+  .winTag {
+    bottom: 46px;
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+}
