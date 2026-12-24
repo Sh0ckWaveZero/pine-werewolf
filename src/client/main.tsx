@@ -72,6 +72,7 @@ import { Intro } from "./intro";
 import { SeasonCanvas, SeasonPicker, useSeason } from "./season-picker";
 import { phaseGuide } from "./phase-guide";
 import { releases } from "./releases";
+import { RoleGuideItem, RoleReview } from "./role-voice";
 import { reconnectDelay } from "./reconnect";
 import { installAudioUnlock, sharedAudio } from "./audio-core";
 import { playDealCue } from "./reveal-audio";
@@ -2859,7 +2860,9 @@ function RoleCardModal({ role, rules, setModal }: { role: string; rules: Rules; 
       onClose={() => setModal("")}
     >
       <div className="cardReview">
-        <RoleCard role={role} rules={rules} />
+        <RoleReview role={role as Role} rules={rules}>
+          <RoleCard role={role} rules={rules} />
+        </RoleReview>
         <button
           type="button"
           data-autofocus=""
@@ -2956,11 +2959,16 @@ function RulesModal({ rules, setModal }: { rules: Rules; setModal: SetModal }) {
         {original && " ทั้งฝูงต้องเลือกเหยื่อคนเดียวกัน ถ้าเลือกไม่ตรงกันจะไม่มีใครตาย จากนั้นแม่มดตื่น 20 วินาทีเพื่อเลือกใช้ยา ช่วงนี้มีทุกคืนถ้าชุดไพ่มีแม่มดหรือคนเมา แม้แม่มดจะตายแล้ว "}
         หากลูกหมาป่าตาย ให้ฝูงเลือกเหยื่อต่างกันเพื่อโจมตีได้สองคนในคืนถัดไป หากเหลือหมาป่าตัวเดียวให้เลือกสองที่นั่งต่อกัน
       </p>
-      <h2>บทบาททั้ง 28 บท</h2>
-      {ROLES.map(key => <div className="roleGuide" key={key}>
-        <span className={"dealThumb " + key} aria-hidden="true" />
-        <span><strong>{role[key]} · {teams[teamOf(key)]}</strong><br/>{roleText(key, rules)}</span>
-      </div>)}
+      <h2>บทบาททั้ง {ROLES.length} บท</h2>
+      <p>แตะบทเพื่อดูวิธีเล่นและฟังเสียงพากย์</p>
+      {teams.map((name, team) => (
+        <section key={name} aria-label={"ฝ่าย" + name}>
+          <h3>ฝ่าย{name}</h3>
+          {ROLES.filter((r) => teamOf(r) === team).map((r) => (
+            <RoleGuideItem key={r} role={r} rules={rules} />
+          ))}
+        </section>
+      ))}
       <p>{original ? "ห้ามทุกคนบอกใบ้หรือพูดถึงสมาคมลับ" : "สมาชิกสมาคมลับห้ามบอกใบ้หรือเปิดเผยตัว"} เมื่อ Moderator ระบุผู้ละเมิด สมาชิกที่เหลือจะลงมติลับในคืนถัดไป ต้องมีเสียงลงโทษเกินครึ่งของผู้มีสิทธิ์ ผู้ถูกลงโทษตายและแพ้ทันที</p>
       <h2>กลางวัน</h2>
       <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อโหวต ผู้ที่ได้คะแนนเกินครึ่งของ{original ? "ผู้มีสิทธิ์โหวตทั้งหมด" : "น้ำหนักคะแนนที่ลง"}จะถูกขับออก{original && " การข้ามโหวตจึงนับเป็นการไว้ชีวิต"} ถ้าเสมอจะโหวตใหม่ 1 รอบ เลือกได้เฉพาะคนที่คะแนนเสมอกัน ถ้ายังเสมออีกหรือเสียงไม่ถึงครึ่งจะไม่มีใครถูกขับออก คนที่ถูกขับออกหรือถูกฆ่าจะไม่ถูกเปิดเผยบทบาทจนกว่าจะจบเกม ยกเว้นเจ้าชายที่รอดครั้งแรก</p>

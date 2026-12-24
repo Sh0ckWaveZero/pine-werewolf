@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from "react";
 import "./reveal.css";
+import { RoleReview } from "./role-voice";
 import { HoloLayers, startGyro } from "./holo";
 import {
   playDealCue,
@@ -227,7 +228,9 @@ function PlayerDeal({
           {me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
         </button>
       ) : (
-        <RoleCard role={me.role} rules={rules} />
+        <RoleReview role={me.role as Role} rules={rules}>
+          <RoleCard role={me.role} rules={rules} />
+        </RoleReview>
       )}
     </div>
   );
