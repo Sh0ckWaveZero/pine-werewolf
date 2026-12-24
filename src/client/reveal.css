@@ -349,7 +349,30 @@ section.deal {
 .wolfman { --art: url(./roles-c.webp); --art-x: 100%; --art-y: 0%; --pos: 86% var(--art-y); --tone: #ff8478; }
 .minion { --art: url(./roles-c.webp); --art-x: 0%; --art-y: 100%; --pos: 14% var(--art-y); --tone: #ff8478; }
 .tanner { --art: url(./roles-c.webp); --art-x: 100%; --art-y: 100%; --pos: 86% var(--art-y); --tone: #ffd28e; }
-.roleGuide { display: flex; gap: 12px; align-items: center; margin: 14px 0; }
+.roleGuide { margin: 6px 0; border: 1px solid #ffffff1f; border-radius: 12px; }
+.roleGuide summary { display: flex; gap: 12px; align-items: center; padding: 10px 12px; cursor: pointer; list-style: none; }
+.roleGuide summary::-webkit-details-marker { display: none; }
+.roleGuide summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 0 auto; border: solid var(--gold); border-width: 0 2px 2px 0; rotate: 45deg; }
+.roleGuide[open] summary::after { rotate: 225deg; }
+.guideBody { padding: 0 14px 14px; }
+.guideBody blockquote,
+.cardGuide blockquote { margin: 4px 0 12px; padding-left: 12px; border-left: 3px solid var(--gold); color: #f1ddb8; font-style: italic; line-height: 1.6; }
+.guideBody p,
+.cardGuide p { margin: 8px 0; line-height: 1.6; }
+.guideBody ul,
+.cardGuide ul { display: grid; gap: 6px; margin: 8px 0 14px; padding-left: 20px; line-height: 1.6; }
+.voiceButton,
+.reviewTools button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; border-radius: 999px; }
+.voiceButton svg,
+.reviewTools svg { width: 18px; height: 18px; }
+.voiceProblem:empty { display: none; }
+.voiceProblem { display: block; margin-top: 6px; }
+.roleReview { display: grid; gap: 10px; justify-items: center; }
+.reviewTools { position: relative; z-index: 5; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.reviewTools .voiceProblem { order: 1; width: 100%; margin: 0; text-align: center; }
+.voiceHint { max-width: 330px; color: #d7c9af; text-align: center; }
+.cardGuide { box-sizing: border-box; width: min(78vw, 40dvh, 355px); min-width: 280px; height: min(117vw, 60dvh, 532px); overflow-y: auto; padding: 20px; border: 2px solid var(--tone); border-radius: 18px; background: #0b1424; text-align: left; }
+.cardGuide h2 { margin: 0; color: var(--gold); }
 
 .cursed { --art: url(./roles-d.webp); --art-x: 0%; --art-y: 0%; --pos: 14% var(--art-y); --tone: #ffc182; }
 .cupid { --art: url(./roles-d.webp); --art-x: 100%; --art-y: 0%; --pos: 86% var(--art-y); --tone: #ffa1cf; }

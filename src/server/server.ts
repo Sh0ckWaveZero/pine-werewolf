@@ -1032,7 +1032,7 @@ const server = Bun.serve<SocketData>({
       })
     )
       return;
-    if (path === "/" || /^\/(assets\/[\w.-]+|forest\.webp)$/.test(path)) {
+    if (path === "/" || /^\/(assets\/(?:voices\/)?[\w.-]+|forest\.webp)$/.test(path)) {
       const file = Bun.file("dist" + (path === "/" ? "/index.html" : path));
       if (await file.exists()) {
         const immutableBundle =

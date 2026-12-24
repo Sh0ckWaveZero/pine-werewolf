@@ -1,3 +1,5 @@
+import type { Role } from "../shared/roles";
+import { roleGuides } from "./role-guide";
 export type DealCueKind =
   | "summon"
   | "riffle"
@@ -60,8 +62,9 @@ function routePan(
   return panner;
 }
 
-export function createRevealBus(ctx: AudioContext) {
+export function createRevealBus(ctx: AudioContext, volume = 1) {
   const master = ctx.createGain();
+  master.gain.value = Math.max(0, Math.min(1, volume));
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -14;
   comp.knee.value = 12;
@@ -313,9 +316,13 @@ export function playDealCue(
   }
 }
 
-export function playRoleReveal(ctx: AudioContext, role: string): () => void {
+export function playRoleReveal(
+  ctx: AudioContext,
+  role: string,
+  volume = 1,
+): () => void {
   if (!ensureRunning(ctx)) return () => {};
-  const bus = createRevealBus(ctx);
+  const bus = createRevealBus(ctx, volume);
   const at = ctx.currentTime;
   const stoppables: AudioScheduledSourceNode[] = [];
 
@@ -324,7 +331,35 @@ export function playRoleReveal(ctx: AudioContext, role: string): () => void {
     return node;
   };
 
-  if (role === "wolf") {
+  const cue = roleGuides[role as Role]?.cue;
+  if (cue) {
+    for (const [wave, from, to, delay, len, gain] of cue) {
+      const t = at + delay;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(gain, t + Math.min(0.03, len / 4));
+      env.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      env.connect(bus.dry);
+      env.connect(bus.wet);
+      if (wave === "noise") {
+        const src = track(ctx.createBufferSource());
+        src.buffer = createNoiseBuffer(ctx, len);
+        const band = ctx.createBiquadFilter();
+        band.type = "bandpass";
+        band.frequency.value = from;
+        src.connect(band).connect(env);
+        src.start(t);
+      } else {
+        const osc = track(ctx.createOscillator());
+        osc.type = wave;
+        osc.frequency.setValueAtTime(from, t);
+        osc.frequency.exponentialRampToValueAtTime(to, t + len);
+        osc.connect(env);
+        osc.start(t);
+        osc.stop(t + len + 0.03);
+      }
+    }
+  } else if (role === "wolf") {
     // 1) Dark sub-impact + sharp claw-slash wind tear matching .wolf .aura:after
     for (const [type, startHz, endHz, gainVal] of [
       ["sine", 96, 35, 0.18],
