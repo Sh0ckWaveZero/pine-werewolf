@@ -1,3 +1,4 @@
+import { closeRunoff } from "./close-runoff.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 const b = await chromium.launch({
@@ -32,10 +33,12 @@ try {
     "ยืนยัน",
     "เปิดผลโหวต",
     "ยืนยัน",
-    "ประกาศผล",
-    "ยืนยัน",
   ])
     await click(text);
+  // The bots vote at random, so the first vote can tie and open a runoff.
+  await closeRunoff(p);
+  await click("ประกาศผล");
+  await click("ยืนยัน");
   // The GM gets no pop-up card, only a highlighted replay button.
   await p.locator(".verdictReplay.fresh").waitFor();
   await p.locator(".clock.urgent").waitFor();

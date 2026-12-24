@@ -1,0 +1,348 @@
+import { useEffect, useState, useRef } from "react";
+import { Sparkles } from "lucide-react";
+import {
+  ROLES,
+  teamOf,
+  teams,
+  roleLabels,
+  deckError,
+  type Role,
+} from "../shared/roles";
+import type { Room, State } from "./main";
+import { Dropdown } from "./dropdown";
+import "./expansion.css";
+
+type Props = { s: State; room: Room };
+export function TeamEditor({ room }: { room: Room }) {
+  const [team, setTeam] = useState(0);
+  const { counts, seats, act, power } = room;
+  if (!power) return null;
+  const total = ROLES.reduce((sum, r) => sum + counts[r], 0);
+  const strength = ROLES.reduce((sum, r) => sum + counts[r] * power[r], 0);
+  return (
+    <details className="teamEditor" open>
+      <summary>
+        จัดบทบาท · {total}/{seats} ใบ
+      </summary>
+      <div className="balance">
+        <strong>
+          พลังรวม {strength > 0 ? "+" : ""}
+          {strength}
+        </strong>
+        <small>ใกล้ 0 คือสมดุลโดยประมาณ</small>
+      </div>
+      <div className="teamTabs" role="tablist" aria-label="ฝ่าย">
+        {teams.map((t, i) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={team === i}
+            onClick={() => setTeam(i)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <div className="roleChoices" role="tabpanel" aria-label={teams[team]}>
+        {ROLES.filter((r) => teamOf(r) === team).map((r) => {
+          const max = ["wolf", "villager", "mason", "vampire"].includes(r)
+            ? seats
+            : 1;
+          const adjust = (d: number) => act("roleCount", r, counts[r] + d);
+          return (
+            <div className="roleCount" key={r}>
+              <span className={"dealThumb " + r} />
+              <span>
+                {roleLabels[r]}{" "}
+                <b>
+                  {power[r] > 0 ? "+" : ""}
+                  {power[r]}
+                </b>
+              </span>
+              <button
+                disabled={!counts[r]}
+                aria-label={"ลด " + roleLabels[r]}
+                onClick={() => adjust(-1)}
+              >
+                −
+              </button>
+              <strong>{counts[r]}</strong>
+              <button
+                disabled={counts[r] >= max}
+                aria-label={"เพิ่ม " + roleLabels[r]}
+                onClick={() => adjust(1)}
+              >
+                +
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <div role="status">
+        {deckError(counts, seats) ||
+          (counts.drunk ? "เพิ่มไพ่อีก 1 ใบเพื่อสุ่มคว่ำไว้" : "จำนวนไพ่ครบ")}
+      </div>
+    </details>
+  );
+}
+
+function Sky({ phase }: { phase: string }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    // The verdict is also a native dialog. Show the transition above it, then return focus.
+    const start = requestAnimationFrame(() => {
+      if (!dialog.open) dialog.showModal();
+    });
+    const finish = setTimeout(() => dialog.close(), 2400);
+    return () => {
+      cancelAnimationFrame(start);
+      clearTimeout(finish);
+      dialog.close();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className={"skyChange " + phase}
+      aria-label="เปลี่ยนช่วงเวลา"
+    >
+      <i aria-hidden="true" />
+      <strong>{phase === "night" ? "พระจันทร์ขึ้น" : "พระอาทิตย์ขึ้น"}</strong>
+      <button onClick={() => ref.current?.close()}>ข้าม</button>
+    </dialog>
+  );
+}
+
+/** Whether the sky animation plays. The player's choice wins over the device's reduced motion setting. */
+export function useMotion() {
+  const [motion, setMotion] = useState(
+    () =>
+      localStorage.getItem("ww-motion") === "on" ||
+      (localStorage.getItem("ww-motion") !== "off" &&
+        !matchMedia("(prefers-reduced-motion: reduce)").matches),
+  );
+  const toggleMotion = () => {
+    localStorage.setItem("ww-motion", motion ? "off" : "on");
+    setMotion(!motion);
+  };
+  return { motion, toggleMotion };
+}
+export type Motion = ReturnType<typeof useMotion>;
+/** Phones show the icon only; the accessible name stays the same. */
+export function MotionButton({ motion, toggleMotion }: Motion) {
+  const label = "แอนิเมชัน · " + (motion ? "เปิด" : "ปิด");
+  return (
+    <button
+      type="button"
+      className="motionToggle"
+      aria-pressed={motion}
+      aria-label={label}
+      title={label}
+      onClick={toggleMotion}
+    >
+      <Sparkles aria-hidden="true" />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+export function PhaseExtras({ s, room, motion }: Props & { motion: boolean }) {
+  const { act, players, playerName } = room;
+  const [signal, setSignal] = useState("");
+  const [speechError, setSpeechError] = useState("");
+  const [accused, setAccused] = useState("");
+  const masons = players.filter((a) => a.role === "mason" && !a.dead);
+  // The original secret society punishes anyone who speaks of it, not only its members.
+  const suspects = s.rules === "original" ? players.filter((a) => !a.dead) : masons;
+  const jurors = masons.filter((a) => a.id !== accused).length;
+  const recalled = useRef(false);
+  useEffect(() => {
+    if (s.recalled && !recalled.current) navigator.vibrate?.([350, 150, 350]);
+    recalled.current = !!s.recalled;
+  }, [s.recalled]);
+  useEffect(() => {
+    if (s.phase === "dawn") return () => window.speechSynthesis?.cancel();
+  }, [s.phase]);
+  const read = () => {
+    if (!window.speechSynthesis)
+      return setSpeechError("อุปกรณ์นี้ไม่รองรับการอ่านออกเสียง");
+    window.speechSynthesis.cancel();
+    const voice = new SpeechSynthesisUtterance(s.news);
+    voice.lang = "th-TH";
+    voice.onerror = () =>
+      setSpeechError("อ่านไม่สำเร็จ โปรดตรวจสอบเสียงภาษาไทยบนอุปกรณ์");
+    setSpeechError("");
+    window.speechSynthesis.speak(voice);
+  };
+  const signalOptions = ["ใช่", "ไม่ใช่", "ไม่แน่ใจ", "🏠", "🐺", "🦇", "☀️", "⚖️"];
+  const active = !["lobby", "intro", "deal", "end"].includes(s.phase);
+  return (
+    <>
+      {s.phase === "dawn" && (
+        <section
+          className={
+            "morningReport " +
+            (s.verdict?.kind === "dawn_kill" ? "fatal" : "safe")
+          }
+          role="status"
+        >
+          <strong>{s.news}</strong>
+          {s.gm && <button onClick={read}>อ่านออกเสียง</button>}
+          {speechError}
+        </section>
+      )}
+      <div className="ritualTools">
+        {active && s.partner && <span>♥ คู่รัก {playerName(s.partner)}</span>}
+        {s.member && <span>☀ สมาชิกลัทธิ</span>}
+        {s.lost && <strong>ถูกลงโทษ · แพ้เกมแล้ว</strong>}
+        {s.recall && (
+          <button className="gold" onClick={() => act("recall")}>
+            เรียกกลับ · {playerName(s.recall)}
+          </button>
+        )}
+        {s.blockedVote && !s.away && (
+          <strong>กลับเข้าห้องแล้ว · วันนี้โหวตและถูกโหวตไม่ได้</strong>
+        )}
+        {s.signal && <strong>สัญญาณจากผี · {s.signal}</strong>}
+        {s.ghostRemaining !== undefined && active && (
+          <span>สัญญาณเหลือ {s.ghostRemaining}/4</span>
+        )}
+        {s.canSignal && (
+          <>
+            <Dropdown
+              label="สัญญาณผี"
+              value={signal}
+              placeholder="เลือกสัญญาณ"
+              options={[
+                ...signalOptions.map((v, i) => ({ value: v, label: [v, teams[i - 3]].filter(Boolean).join(" ") })),
+                ...players.map((a) => ({ value: a.id, label: "ชี้ " + a.name })),
+              ]}
+              onChange={setSignal}
+            />
+            <button
+              disabled={!signal || s.paused}
+              onClick={() => {
+                act("signal", signal);
+                setSignal("");
+              }}
+            >
+              ส่งสัญญาณ
+            </button>
+          </>
+        )}
+        {s.gm && active && !s.trial && masons.length > (s.rules === "original" ? 0 : 1) && (
+          <>
+            <Dropdown
+              label="ผู้ละเมิดกฎสมาคม"
+              value={accused}
+              placeholder="ผู้ละเมิดกฎสมาคม"
+              options={suspects.map((a) => ({ value: a.id, label: a.name }))}
+              onChange={setAccused}
+            />
+            <button
+              disabled={!jurors || !suspects.some((a) => a.id === accused)}
+              onClick={() => {
+                act("accuse", accused);
+                setAccused("");
+              }}
+            >
+              ส่งให้ Mason ตัดสิน
+            </button>
+          </>
+        )}
+        {s.stage && s.gm && (
+          <span>
+            เหยื่อของหมาป่า · {s.prey?.map(playerName).join(", ") || "ไม่มี"}
+            {s.heal && " · แม่มดช่วย " + playerName(s.heal)}
+          </span>
+        )}
+        {s.trial && (
+          <strong>
+            สมาคมพิจารณา · {playerName(s.trial)} · ต้องมีเสียงลงโทษเกินครึ่ง
+          </strong>
+        )}
+        {s.trial &&
+          !s.gm &&
+          [true, false].map((v) => (
+            <button
+              key={String(v)}
+              disabled={s.paused}
+              aria-pressed={s.juryVote === v}
+              onClick={() => act("jury", undefined, v)}
+            >
+              {v ? "ลงโทษ" : "ยกโทษ"}
+            </button>
+          ))}
+      </div>
+      {motion &&
+        (s.phase === "dawn" || s.phase === "night") &&
+        !s.stage &&
+        !s.away &&
+        !s.notice && <Sky key={s.phase + s.round} phase={s.phase} />}
+    </>
+  );
+}
+
+/** The living witch's healing potion, one button per victim. */
+export function HealButtons({ s, room }: Props) {
+  if (!s.stage || s.gm) return null;
+  return s.prey?.map((id) => (
+    <button
+      key={id}
+      type="button"
+      className={"lockBtn" + (s.heal === id ? " locked" : "")}
+      disabled={s.paused}
+      aria-pressed={s.heal === id}
+      onClick={() => room.act("heal", s.heal === id ? "" : id)}
+    >
+      {s.heal === id
+        ? "ช่วย " + room.playerName(id) + " แล้ว · แตะเพื่อเก็บยา"
+        : "ใช้ยาช่วย " + room.playerName(id)}
+    </button>
+  ));
+}
+
+export function RoleNotice({ s, room }: Props) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (s.away || s.notice) {
+      if (!dialog.open) dialog.showModal();
+    } else dialog.close();
+    return () => dialog.close();
+  }, [s.away, s.notice]);
+  return (
+    <dialog
+      className="roleNotice"
+      aria-label={s.away ? "ออกจากห้อง" : "ข้อความถึงคุณ"}
+      ref={ref}
+      onCancel={(e) => e.preventDefault()}
+    >
+      {s.away ? (
+        <>
+          <h2>แม่มดเฒ่าให้คุณออกจากห้อง</h2>
+          <p>กรุณาเดินออกจากห้องพร้อมอุปกรณ์ รอ Moderator เรียกกลับ</p>
+          <p>วันนี้คุณโหวตและถูกโหวตไม่ได้</p>
+        </>
+      ) : (
+        <>
+          <h2>{s.notice}</h2>
+          <button className="gold" onClick={() => room.act("ackRole")}>
+            รับทราบ
+          </button>
+        </>
+      )}
+    </dialog>
+  );
+}
+
+export const prompts: Partial<Record<Role, string>> = {
+  cupid: "เลือกคนนี้เป็นคู่รัก?",
+  doppel: "เลียนแบบผู้เล่นคนนี้?",
+  vampire: "กัดผู้เล่นคนนี้?",
+  hag: "ขับผู้เล่นคนนี้ออกจากห้องวันพรุ่งนี้?",
+  cult: "ชวนผู้เล่นคนนี้เข้าลัทธิ?",
+};

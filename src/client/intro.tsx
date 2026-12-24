@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronsRight } from "lucide-react";
-import { roleCountsFor } from "../shared/roles";
+
 import "./intro.css";
 
 const duration = 7000;
@@ -172,17 +172,19 @@ function drawForest(canvas: HTMLCanvasElement, started: number) {
 export function Intro({
   remaining,
   players,
+  wolves,
   skip,
   audio,
 }: {
   remaining: number;
   /** Seats in the room, the GM not included. */
   players: number;
+  wolves?: number;
   skip?: () => void;
   audio?: AudioContext;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const wolves = roleCountsFor(players).wolf;
+
   const [started] = useState(() => performance.now() - duration + remaining);
   const [second, setSecond] = useState(() => Math.ceil(remaining / 1000));
   useEffect(() => drawForest(canvas.current!, started), [started]);
@@ -246,7 +248,7 @@ export function Intro({
         >
           {second > 4
             ? `คืนนี้ คน${thaiNumbers[players]}คนมารวมตัวกันรอบกองไฟ`
-            : `แต่${thaiNumbers[wolves]}คนในวงนี้… เป็นหมาป่า`}
+            : !wolves ? "แต่ในวงนี้… มีหมาป่าซ่อนอยู่" : `แต่${thaiNumbers[wolves]}คนในวงนี้… เป็นหมาป่า`}
         </div>
       </div>
       <div className="introTime">เริ่มแจกบทใน {second} วินาที</div>

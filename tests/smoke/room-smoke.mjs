@@ -177,7 +177,7 @@ try {
     p.send("ack");
   }
   await openingDay();
-  assert.equal(gm.s.left, 30);
+  assert.equal(gm.s.left, 60);
   assert.equal(gm.s.round, 1);
   const wolves = players.filter((p) =>
     p.s.people.some((a) => a.id === p.s.id && a.role === "wolf"),
@@ -187,12 +187,24 @@ try {
     // Wolves know their pack; everyone else knows only themselves.
     assert.equal(p.s.people.filter((a) => a.role).length, wolves.includes(p) ? 2 : 1);
     // Wolves may use media at night and see each other's open mic.
-    // Everyone else sees only the GM, so an open wolf mic does not give a wolf away.
+    // Everyone else sees no open mic: the GM talks to the wolves alone until opening up.
     assert.equal(
       p.s.people.filter((a) => a.allowed).length,
-      wolves.includes(p) ? 3 : 1,
+      wolves.includes(p) ? 3 : 0,
     );
   }
+  const gmHeard = (p) => p.s.people[0].allowed;
+  players[0].send("gmPublic", { value: true });
+  await Bun.sleep(100);
+  assert.equal(gm.s.gmPublic, false);
+  gm.send("gmPublic", { value: true });
+  await wait(() => players.every(gmHeard));
+  assert.equal(players[0].s.gmPublic, undefined);
+  gm.send("gmPublic", { value: false });
+  await wait(() => players.every((p) => gmHeard(p) === wolves.includes(p)));
+  // Left open on purpose: the next night must start private again.
+  gm.send("gmPublic", { value: true });
+  await wait(() => players.every(gmHeard));
   assert.equal(gm.s.people.filter((a) => a.allowed).length, 3);
   wolves[0].send("chat", { text: "secret" });
   await wait(() => wolves[1].s.chat.some((c) => c.text === "secret" && c.secret));
@@ -209,16 +221,41 @@ try {
     gm.send("next");
     await wait(() => [gm, ...players].every((p) => p.s.phase === phase));
   }
-  // Night 1 is an introduction night: nobody acts and nobody dies.
-  assert.equal(gm.s.quietNight, true);
-  for (const p of [gm, ...players]) assert.equal(p.s.targets.length, 0);
+  // Night 1 already has actions; here nobody uses them, so nobody dies.
+  assert.equal(players.filter((p) => p.s.targets.length).length, 4);
   await advance("dawn");
   assert.equal(gm.s.verdict.kind, "dawn_safe");
   assert.equal(gm.s.people.filter((a) => a.dead).length, 0);
   await advance("day");
   await advance("vote");
+  // A tie opens one more ballot, for the tied players only, and that one is final.
+  const [first, second, third, fourth] = players.map((p) => p.s.id);
+  players[2].send("choose", { target: first });
+  players[3].send("choose", { target: second });
+  await wait(() => gm.s.voteProgress.cast === 2);
+  assert.equal(gm.s.runoff, undefined);
+  gm.send("next");
+  await wait(() => [gm, ...players].every((p) => p.s.runoff));
+  for (const p of [gm, ...players]) {
+    assert.equal(p.s.phase, "vote");
+    assert.deepEqual([...p.s.runoff].sort(), [first, second].sort());
+    assert.equal(p.s.verdict.kind, "dawn_safe");
+  }
+  assert.equal(gm.s.left, 30);
+  assert.equal(gm.s.voteProgress.cast, 0);
+  assert.deepEqual([...players[2].s.targets].sort(), [first, second, "abstain"].sort());
+  assert.deepEqual(players[0].s.targets, [second, "abstain"]);
+  players[0].send("choose", { target: third });
+  players[2].send("choose", { target: first });
+  players[3].send("choose", { target: second });
+  await wait(() => gm.s.voteProgress.cast === 2);
+  assert.ok(!gm.s.people.some((a) => a.choice === third || a.choice === fourth));
   await advance("night");
-  assert.equal(gm.s.quietNight, false);
+  assert.equal(gm.s.runoff, undefined);
+  assert.equal(gm.s.verdict.kind, "vote_none");
+  assert.equal(gm.s.verdict.tiedNames.length, 2);
+  assert.equal(gm.s.history.at(-1).firstVote.tied.length, 2);
+  assert.equal(gm.s.gmPublic, false);
   assert.equal(gm.s.left, 60);
   assert.ok(players.some((p) => p.s.targets.length), "night 2 has actions");
   let victim;
@@ -226,7 +263,7 @@ try {
     if (i === 0) {
       // Night ends by itself once every acting player has chosen and locked in.
       const actors = players.filter((p) => p.s.targets.length);
-      // Kill a villager to verify the dawn announcement reveals the role.
+      // Kill a villager to verify the dawn announcement keeps the role secret.
       victim = gm.s.people.find((a) => a.role === "villager").id;
       for (const p of actors) {
         const t = wolves.includes(p)
@@ -242,18 +279,13 @@ try {
     } else await advance("dawn");
     if (i === 0) assert.equal(gm.s.verdict.kind, "dawn_kill");
     for (const p of players) {
-      if (i === 0) {
-        // Original rules: the fallen player's role is public.
-        assert.equal(p.s.verdict.targetRole, "villager");
-        assert.equal(p.s.people.find((a) => a.id === victim).role, "villager");
-      } else assert.equal(p.s.verdict.targetRole, undefined);
-      // Living players other than yourself (and your pack) stay hidden.
+      assert.equal(p.s.verdict.targetRole, undefined);
+      // Everyone but yourself (and your pack) stays hidden, dead or alive.
       assert.ok(
         p.s.people.every(
           (a) =>
             !a.role ||
             a.id === p.s.id ||
-            a.dead ||
             (wolves.includes(p) && wolves.some((w) => w.s.id === a.id)),
         ),
       );
@@ -269,8 +301,10 @@ try {
     await advance(i ? "end" : "night");
     for (const p of [gm, ...players]) {
       assert.equal(p.s.verdict.kind, "vote_exile");
-      // The exiled player's role is revealed at once.
-      assert.equal(p.s.verdict.targetRole, "wolf");
+      // An exiled player's role comes out only when the game is over.
+      assert.equal(p.s.verdict.targetRole, i ? "wolf" : undefined);
+      if (!i && p !== gm && !wolves.includes(p))
+        assert.equal(p.s.people.find((a) => a.id === target).role, undefined);
     }
   }
   assert.equal(gm.s.winner, "villagers");
@@ -291,7 +325,7 @@ try {
   await wait(() => gm.s.people.filter((a) => a.opened).length === 8);
   for (const p of players) p.send("ack");
   await openingDay();
-  assert.equal(gm.s.left, 30);
+  assert.equal(gm.s.left, 60);
   assert.equal(gm.s.round, 1);
   console.log(
     "PASS: GM + 8, room capacity, opening day then night 1, chat/media/actions/timeout, private night chat, pause, votes, end and reset",

@@ -1,9 +1,12 @@
 import React, {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -13,6 +16,9 @@ import {
   Maximize,
   Minimize,
   Crown,
+  IdCard,
+  Trophy,
+  VenetianMask,
   LogIn,
   Plus,
   X,
@@ -44,11 +50,14 @@ import "@fontsource/cinzel/latin-700.css";
 import "@fontsource/noto-sans-thai/thai-400.css";
 import "@fontsource/noto-sans-thai/thai-600.css";
 import "./style.css";
+import { Dropdown } from "./dropdown";
+import { ChatExpand, ChatGrip, useChatSize } from "./chat-size";
+import { TeamEditor, RoleNotice, PhaseExtras, MotionButton, useMotion, type Motion, HealButtons, prompts } from "./expansion";
 import {
   DEFAULT_PLAYERS,
   MAX_PLAYERS,
   MIN_PLAYERS,
-  roleCountsFor,
+  roleCountsFor, decks, isWolf, details, ROLES, teams, teamOf, winnerNames, winnerReasons, deckError, roleText, rulesNames, type Counts, type Role, type Rules,
 } from "../shared/roles";
 import { seatRing } from "./seats";
 import { PawPrint, Eye, Cross, House } from "lucide-react";
@@ -58,12 +67,15 @@ import { playChatSound, unlockChatAudio } from "./chat-audio";
 import { ClawMarks } from "./claw-marks";
 import { startGyro } from "./holo";
 import { Deal, RoleCard } from "./reveal";
-import { VerdictReveal, VictoryFx, type ClientVerdict } from "./verdict";
+import { VerdictReveal, VictoryFx, isVictorySide, type ClientVerdict } from "./verdict";
 import { History, type GmRound } from "./history";
 import { playSeatFlip } from "./verdict-audio";
 import { Intro } from "./intro";
 import { SeasonCanvas, SeasonPicker, useSeason } from "./season-picker";
 import { phaseGuide } from "./phase-guide";
+import { releases } from "./releases";
+import { RoleReview } from "./role-voice";
+const RoleCatalog = lazy(() => import("./role-catalog"));
 import { reconnectDelay } from "./reconnect";
 import { installAudioUnlock, sharedAudio } from "./audio-core";
 import { playDealCue } from "./reveal-audio";
@@ -78,29 +90,29 @@ import {
   upsertSavedRoom,
   type LiveRoomSummary,
 } from "./session";
-const role: Record<string, string> = {
-  wolf: "หมาป่า",
-  doctor: "หมอ",
-  seer: "ผู้หยั่งรู้",
-  villager: "ชาวบ้าน",
-};
+import { roleLabels as role } from "../shared/roles";
 const phases: Record<string, string> = {
   lobby: "ห้องรอ",
   day: "กลางวัน",
   night: "กลางคืน",
   dawn: "รุ่งเช้า",
   vote: "ลงคะแนน",
+  hunt: "นายพรานยิง",
   end: "จบเกม",
 };
 const playerNameOf = (
-  s: { people: { id: string; name: string }[] },
+  s: { phase: string; people: { id: string; name: string }[] },
   id: string,
-) => s.people.find((a) => a.id === id)?.name || "ข้ามโหวต";
+) => s.people.find((a) => a.id === id)?.name || abstainLabel(s.phase);
+/** What declining to pick anyone means in this phase. */
+const abstainLabel = (phase: string) =>
+  phase === "hunt" ? "ไม่ยิง" : phase === "night" ? "เก็บยาพิษไว้" : "ข้ามโหวต";
 const next: Record<string, string> = {
   night: "ประกาศผล",
   dawn: "เริ่มพูดคุย",
   day: "เปิดโหวต",
   vote: "เปิดผลโหวต",
+  hunt: "ประกาศผลการยิง",
 };
 type Person = {
   camera?: boolean;
@@ -116,26 +128,54 @@ type Person = {
   choice?: string;
   locked?: boolean;
   dead: boolean;
-  fate?: "wolf" | "vote" | "left";
+  fate?: "wolf" | "vote" | "power" | "left";
   mute: boolean;
 };
-type State = {
+export type State = {
+  power?: Counts;
+  counts?: Counts;
+  away?: boolean;
+  recalled?: boolean;
+  recall?: string;
+  blockedVote?: boolean;
+  partner?: string;
+  member?: boolean;
+  lost?: boolean;
+  disqualified?: string[];
+  trial?: string;
+  juryVote?: boolean;
+  rules?: Rules;
+  /** Set while the witch is awake, after everyone else's night. */
+  stage?: "witch";
+  prey?: string[];
+  heal?: string;
+  signal?: string;
+  ghostRemaining?: number;
+  canSignal?: boolean;
+  cupidReady?: boolean;
+  notice?: string;
   id: string;
   gm: boolean;
   code: string;
   /** Seats in the room, the GM not included. */
   size?: number;
+  deck?: number;
   phase: string;
   dealRemaining?: number;
   introRemaining?: number;
   rev: number;
   round: number;
-  quietNight?: boolean;
+  /** GM only: whether the GM's night-time mic and camera reach the whole table. */
+  gmPublic?: boolean;
+  /** The tied players' ids, while a second ballot is open. */
+  runoff?: string[];
   left: number;
   remainingMs?: number;
   paused: boolean;
   news: string;
   winner: string;
+  /** Ids on the winning side, sent once the game is over. */
+  winners?: string[];
   verdict?: ClientVerdict;
   history?: GmRound[];
   info: string;
@@ -701,13 +741,14 @@ function roomFacts(s: State | undefined) {
     daylight =
       s?.phase === "dawn" ||
       s?.phase === "day" ||
-      s?.phase === "vote",
-    actionable = s?.phase === "night" || s?.phase === "vote",
+      s?.phase === "vote" ||
+      s?.phase === "hunt",
+    actionable = s?.phase === "night" || s?.phase === "vote" || s?.phase === "hunt",
     targetIds = new Set(s?.targets ?? []),
     readyCount = players.filter((player) => player.ready && player.online).length,
     allPlayersReady = players.length === seats && readyCount === seats;
   const playerName = (id: string) =>
-    s?.people.find((a) => a.id === id)?.name || "ข้ามโหวต";
+    s?.people.find((a) => a.id === id)?.name || abstainLabel(s?.phase ?? "");
   const act = (type: string, target?: string, value?: boolean | number) =>
     send({ type, target, value, rev: s?.rev });
   return {
@@ -715,6 +756,11 @@ function roomFacts(s: State | undefined) {
     players,
     gm,
     seats,
+    deck: s?.deck ?? 0,
+    counts: s?.counts ?? roleCountsFor(seats, s?.deck),
+    custom: !!s?.counts,
+    rules: s?.rules ?? ("classic" as Rules),
+    power: s?.power,
     ring,
     humans,
     lobby,
@@ -728,7 +774,7 @@ function roomFacts(s: State | undefined) {
     act,
   };
 }
-type Room = ReturnType<typeof roomFacts>;
+export type Room = ReturnType<typeof roomFacts>;
 /** What the game socket needs from the app to pass on what the server says. */
 type SocketHost = {
   setStatus: React.Dispatch<React.SetStateAction<boolean>>;
@@ -876,20 +922,20 @@ function openGameSocket(h: SocketHost) {
       });
       h.setLiveRooms([]);
       const stopWolfTracks =
-        me.role === "wolf" &&
+        isWolf(me.role) &&
         !me.dead &&
         lastMediaPhaseRef.current.room === m.code &&
         lastMediaPhaseRef.current.phase === "vote" &&
         m.phase === "night";
       media.sync(
         m.id,
-        m.people
+        m.away ? [] : m.people
           .filter((p: Person) => p.id !== m.id && p.online && !p.bot)
           .map((p: Person) => p.id),
         me.allowed,
         m.gm,
         // Apply the private night audience before changing or stopping any local tracks.
-        me.role === "wolf" &&
+        isWolf(me.role) &&
           !me.dead &&
           (m.phase === "night" || m.phase === "dawn")
           ? [
@@ -904,7 +950,11 @@ function openGameSocket(h: SocketHost) {
                 )
                 .map((p: Person) => p.id),
             ]
-          : undefined,
+          : m.gm && m.phase === "night" && !m.gmPublic
+            ? m.people
+                .filter((p: Person) => isWolf(p.role) && !p.dead && !p.bot)
+                .map((p: Person) => p.id)
+            : undefined,
         // A mic left open for public introductions must not carry into the
         // private wolf channel. Players can choose to turn it back on.
         stopWolfTracks,
@@ -1102,6 +1152,7 @@ function useChatSheet(s: State, muted: boolean) {
   const [mobileChatOpen, setOpen] = useState(false),
     [mobileInfoOpen, setMobileInfoOpen] = useState(false);
   const log = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const latestId = s.chat.length ? (s.chat[s.chat.length - 1].id ?? 0) : 0;
   // The newest message when the room opened on this screen, and whenever the chat sheet was
   // opened or closed since. Messages up to it are read; later ones from other people count
@@ -1112,9 +1163,14 @@ function useChatSheet(s: State, muted: boolean) {
     ? 0
     : s.chat.filter((c) => c.from && c.from !== s.id && c.id > seenId).length;
   const openSheet = useCallback(() => {
+    opener.current = document.activeElement as HTMLElement | null;
     setSeenId(latestId);
     setOpen(true);
   }, [latestId]);
+  const openInfo = useCallback(() => {
+    opener.current = document.activeElement as HTMLElement | null;
+    setMobileInfoOpen(true);
+  }, []);
   const closeChat = useCallback(() => {
     setSeenId(latestId);
     setOpen(false);
@@ -1148,6 +1204,17 @@ function useChatSheet(s: State, muted: boolean) {
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
   }, [mobileChatOpen, mobileInfoOpen, closeSheets]);
+  // On phones an open sheet covers the room, so the keyboard moves into it, and back to the button
+  // that opened it afterwards. The room behind is inert meanwhile.
+  const wide = useWide();
+  const sheetOpen = !wide && (mobileChatOpen || mobileInfoOpen);
+  const sheet = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const close = [...(sheet.current?.querySelectorAll<HTMLElement>(".minimizeChat") ?? [])];
+    close.find((button) => button.checkVisibility())?.focus();
+    return () => opener.current?.focus();
+  }, [sheetOpen]);
   // The receive sound for a message from someone else. Messages that were already in the
   // room on arriving stay silent.
   const heard = useRef({ code: "", id: 0 });
@@ -1163,6 +1230,9 @@ function useChatSheet(s: State, muted: boolean) {
     mobileChatOpen,
     mobileInfoOpen,
     setMobileInfoOpen,
+    sheet,
+    sheetOpen,
+    openInfo,
     openSheet,
     closeChat,
     closeSheets,
@@ -1355,6 +1425,7 @@ function HomeMenu({
           <b className={online ? "on" : ""} aria-hidden="true" />
           {online ? "เชื่อมต่อแล้ว" : "กำลังเชื่อมต่อ"}
         </span>
+        <WhatsNewButton open={() => setModal("news")} />
         <span>
           <Users aria-hidden="true" />
           {MIN_PLAYERS}–{MAX_PLAYERS} ผู้เล่น + 1 Game Master
@@ -1370,15 +1441,22 @@ function RoomHeader({
   setInviteLink,
   setModal,
   season,
-}: {
-  s: State;
+  room,
+  av,
+  online,
+  setChoice,
+  setConfirmKind,
+  inert,
+}: ControlsProps & {
+  inert: boolean;
   toast: Toast;
   setInviteLink: React.Dispatch<React.SetStateAction<string>>;
   setModal: SetModal;
   season: Season;
 }) {
+  const wide = useWide();
   return (
-    <header>
+    <header inert={inert}>
       <strong>Werewolf</strong>
       <button
         type="button"
@@ -1408,6 +1486,9 @@ function RoomHeader({
         active={season.active}
         choose={season.choose}
       />
+      {wide && (
+        <RoomControls s={s} room={room} av={av} online={online} setChoice={setChoice} setConfirmKind={setConfirmKind} />
+      )}
     </header>
   );
 }
@@ -1431,17 +1512,19 @@ type PhaseProps = {
   countdown: Countdown;
 };
 function PhaseBar(props: PhaseProps) {
+  const sky = useMotion();
   return (
     <>
-      <PhaseStatus {...props} />
-      <PhaseGuide {...props} />
+      <PhaseExtras s={props.s} room={props.room} motion={sky.motion} />
+      <PhaseStatus {...props} sky={sky} />
+      {props.room.end && props.s.winner ? <EndBanner {...props} /> : <PhaseGuide {...props} />}
       <SeerResult {...props} />
       <LobbyReady {...props} />
     </>
   );
 }
 /** The phase name, the round or the ballots in, and the clock and sheet buttons. */
-function PhaseStatus(props: PhaseProps) {
+function PhaseStatus(props: PhaseProps & { sky: Motion }) {
   return (
     <>
       <div className="phase">
@@ -1456,13 +1539,13 @@ function PhaseInfo({ s, room }: PhaseProps) {
   const { players, seats, lobby, end } = room;
   return (
     <div className="phaseInfo">
-      <span className="phaseName">
+      <span className="phaseName" role="heading" aria-level={1}>
         {s.phase === "night" || lobby ? (
           <Moon aria-hidden="true" />
         ) : (
           <Sun aria-hidden="true" />
         )}
-        {phases[s.phase]}
+        {s.runoff ? "โหวตใหม่" : phases[s.phase]}
       </span>
       {lobby ? (
         <span className="phaseMeta">
@@ -1482,11 +1565,12 @@ function PhaseInfo({ s, room }: PhaseProps) {
   );
 }
 /** On the right of the phase: the sheets and the role card on phones, then the clock and its bell. */
-function PhaseTools({ s, room, panels, setModal, countdown }: PhaseProps) {
+function PhaseTools({ s, room, panels, setModal, countdown, sky }: PhaseProps & { sky: Motion }) {
   return (
     <>
       <div className="phaseTools">
         <SheetButtons s={s} room={room} panels={panels} setModal={setModal} />
+        <MotionButton {...sky} />
       {!!s.left && (
         <span className={"clock " + countdown.level}>
           <Timer aria-hidden="true" />
@@ -1515,7 +1599,7 @@ function SheetButtons({
   setModal: SetModal;
 }) {
   const { me, lobby } = room;
-  const { mobileInfoOpen, setMobileInfoOpen, mobileChatOpen, openSheet, unreadChat } = panels;
+  const { mobileInfoOpen, openInfo, mobileChatOpen, openSheet, unreadChat } = panels;
   return (
     <>
       {!s.gm && !lobby && me?.role && (
@@ -1529,10 +1613,8 @@ function SheetButtons({
             setModal("role");
           }}
         >
-          {(() => {
-            const Icon = roleIcons[me.role as keyof typeof roleIcons];
-            return <Icon aria-hidden="true" />;
-          })()}
+          {/* The same icon for every role, so the button gives nothing away over a shoulder. */}
+          <IdCard aria-hidden="true" />
         </button>
       )}
       {!s.gm && (
@@ -1541,7 +1623,7 @@ function SheetButtons({
           className="mobileInfoToggle"
           aria-label="เปิดข้อมูล GM"
           aria-expanded={mobileInfoOpen}
-          onClick={() => setMobileInfoOpen(true)}
+          onClick={openInfo}
         >
           <Crown aria-hidden="true" />
         </button>
@@ -1560,6 +1642,22 @@ function SheetButtons({
   );
 }
 
+/** The result, in place of the guide once the game is over: who won, why, and how this player did. */
+function EndBanner({ s, room }: PhaseProps) {
+  const won = !!s.winners?.includes(s.id);
+  const names = room.players.filter((a) => s.winners?.includes(a.id)).map((a) => a.name);
+  return (
+    <div className={"endBanner " + s.winner} role="status">
+      <Trophy aria-hidden="true" />
+      <div>
+        <strong>{winnerNames[s.winner]}ชนะ</strong>
+        <span>{winnerReasons[s.winner]}</span>
+        {names.length > 0 && <span>ผู้ชนะ · {names.join(", ")}</span>}
+      </div>
+      {!s.gm && room.me && s.winners && <b className={won ? "won" : "lost"}>{won ? "คุณชนะ" : "คุณแพ้"}</b>}
+    </div>
+  );
+}
 /** What this person should do now, with the button to lock in their choice. */
 function PhaseGuide({ s, room, online }: PhaseProps) {
   const { me, players, lobby, seats, actionable, act } = room;
@@ -1568,13 +1666,18 @@ function PhaseGuide({ s, room, online }: PhaseProps) {
         phase: s.phase,
         gm: s.gm,
         dead: !!me?.dead,
-        role: me?.role,
+        role: s.phase === "night" && !s.targets.length && !(s.rules === "original" && me?.role === "witch") ? undefined : me?.role,
+        blockedVote: s.blockedVote,
+        original: s.rules === "original",
+        stage: s.stage,
+        hasPrey: !!s.prey?.length,
+        shooting: s.phase === "hunt" && s.targets.length > 0,
         ready: !!me?.ready,
         paused: s.paused,
         choiceName: me?.choice ? playerNameOf(s, me.choice) : "",
         playerCount: players.length,
         seats,
-        quietNight: !!s.quietNight,
+        runoffNames: s.runoff?.map((id) => playerNameOf(s, id)),
       })
     : null;
   return (
@@ -1587,6 +1690,7 @@ function PhaseGuide({ s, room, online }: PhaseProps) {
         >
           <strong>{guide.title}</strong>
           <span>{guide.hint}</span>
+      <HealButtons s={s} room={room} />
       <LockButton s={s} room={room} online={online} />
         </div>
       )}
@@ -1608,8 +1712,9 @@ function LockButton({
     <>
           {!s.gm &&
             actionable &&
-            me?.choice &&
+            me?.choice && s.cupidReady !== false &&
             s.targets.length > 0 &&
+            !s.stage &&
             !s.paused &&
             online && (
               <button
@@ -1623,6 +1728,8 @@ function LockButton({
                   ? "ยืนยันแล้ว · แตะเพื่อแก้"
                   : s.phase === "vote"
                     ? "ยืนยันโหวต"
+                    : s.phase === "hunt"
+                    ? "ยืนยันการยิง"
                     : "ยืนยัน · พร้อมแล้ว"}
               </button>
             )}
@@ -1637,11 +1744,13 @@ function SeerResult({ s }: PhaseProps) {
     if (at < 1) return undefined;
     return {
       name: text.slice(0, at),
-      wolf: text.slice(at + 2).trim() === "เป็นหมาป่า",
+      result: text.slice(at + 2),
+      wolf: text.slice(at + 2).trim().startsWith("เป็นหมาป่า"),
     };
   })();
   return (
     <>
+      {!seerResult && s?.info && <div className="seerResult clear" role="status">{s.info}</div>}
       {seerResult && (
         <div
           className={"seerResult " + (seerResult.wolf ? "wolf" : "clear")}
@@ -1653,7 +1762,7 @@ function SeerResult({ s }: PhaseProps) {
             <small>ผลตรวจล่าสุด</small>
             <strong>{seerResult.name}</strong>
           </span>
-          <b>{seerResult.wolf ? "เป็นหมาป่า" : "ไม่ใช่หมาป่า"}</b>
+          <b>{seerResult.result}</b>
         </div>
       )}
     </>
@@ -1669,8 +1778,6 @@ function LobbyReady({ s, room, online }: PhaseProps) {
           <button
             type="button"
             className={me?.ready ? "readyOn" : "readyGold"}
-            aria-label={me?.ready ? "ยกเลิกพร้อม" : undefined}
-            aria-pressed={!!me?.ready}
             onClick={() => act("ready")}
           >
             {me?.ready && <Check aria-hidden="true" />}
@@ -1734,7 +1841,9 @@ function SeatRing({
               "seat" +
               (a?.id === s.id ? " self" : "") +
               (target ? " target" : "") +
+              (a && s.runoff && !s.runoff.includes(a.id) ? " notTied" : "") +
               (a?.dead ? " dead" : "") +
+              (end && a && s.winners ? (s.winners.includes(a.id) ? " won" : " lost") : "") +
               (a && isSpeaking(a) ? " speaking" : "")
             }
             style={{ gridArea: `${row} / ${column}` }}
@@ -1784,9 +1893,14 @@ function SeatRing({
                   self={a.id === s.id}
                   phase={s.phase}
                 />
+                {end && s.winners?.includes(a.id) && (
+                  <b className="winTag">
+                    <Trophy aria-hidden="true" /> ชนะ
+                  </b>
+                )}
                 <small>
                   {end && a.role
-                    ? role[a.role]
+                    ? role[a.role] + (s.disqualified?.includes(a.id) ? " · ถูกลงโทษ" : a.dead ? " · ตาย" : " · รอด")
                     : !a.online
                       ? "ออฟไลน์"
                       : lobby
@@ -1841,6 +1955,67 @@ function SeatRing({
     </div>
   );
 }
+const wideScreen = matchMedia("(min-width: 901px)");
+const watchWide = (changed: () => void) => {
+  wideScreen.addEventListener("change", changed);
+  return () => wideScreen.removeEventListener("change", changed);
+};
+/** True on the two-column layout, where the room controls sit in the header. */
+const useWide = () => useSyncExternalStore(watchWide, () => wideScreen.matches);
+type ControlsProps = {
+  s: State;
+  room: Room;
+  av: string;
+  online: boolean;
+  setChoice: SetChoice;
+  setConfirmKind: SetConfirmKind;
+};
+/** Mic, camera and leave: in the header on wide screens, under the seats in thumb reach on phones. */
+function RoomControls({ s, room, av, online, setChoice, setConfirmKind }: ControlsProps) {
+  const { me } = room;
+  const enabled = (k: string) => mediaEnabled(s.id, k);
+  return (
+    <div className="controls">
+      <div className="mediaControls">
+        {(["audio", "video"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            className={enabled(k) ? "active" : ""}
+            disabled={!me?.allowed || !online || av !== "ready"}
+            onClick={() => media.toggle(k)}
+          >
+            {k === "audio" ? (
+              enabled(k) ? (
+                <Mic aria-hidden="true" />
+              ) : (
+                <MicOff aria-hidden="true" />
+              )
+            ) : enabled(k) ? (
+              <Video aria-hidden="true" />
+            ) : (
+              <VideoOff aria-hidden="true" />
+            )}
+            {k === "audio" ? "ไมค์" : "กล้อง"}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="leaveBtn"
+        title="ออกจากห้อง"
+        aria-label="ออกจากห้อง"
+        onClick={() => {
+          setChoice("");
+          setConfirmKind("leave");
+        }}
+      >
+        <LogOut aria-hidden="true" />
+        <span>ออกจากห้อง</span>
+      </button>
+    </div>
+  );
+}
 /** Below the seats: the media connection, the wolves' pack note, and mic, camera and leave. */
 function BoardFooter({
   s,
@@ -1857,7 +2032,8 @@ function BoardFooter({
   setChoice: SetChoice;
   setConfirmKind: SetConfirmKind;
 }) {
-  const { me, players } = room;
+  const { me, players, act } = room;
+  const wide = useWide();
   const enabled = (k: string) => mediaEnabled(s.id, k);
   return (
     <>
@@ -1875,7 +2051,7 @@ function BoardFooter({
         </small>
       ) : null}
       <VoicePlayback people={s.people} self={s.id} />
-      {s.phase === "night" && me?.role === "wolf" && !me.dead && (
+      {s.phase === "night" && isWolf(me?.role) && !me?.dead && (
         <div className="packNote">
           {players
             .filter((p) => p.id !== s.id && p.allowed && !p.dead)
@@ -1895,45 +2071,25 @@ function BoardFooter({
               : "กดไมค์เพื่อพูด หรือใช้แชตทีมหมาป่า"}
         </div>
       )}
-      <div className="controls">
-        <div className="mediaControls">
-          {(["audio", "video"] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              className={enabled(k) ? "active" : ""}
-              disabled={!me?.allowed || !online || av !== "ready"}
-              onClick={() => media.toggle(k)}
-            >
-              {k === "audio" ? (
-                enabled(k) ? (
-                  <Mic aria-hidden="true" />
-                ) : (
-                  <MicOff aria-hidden="true" />
-                )
-              ) : enabled(k) ? (
-                <Video aria-hidden="true" />
-              ) : (
-                <VideoOff aria-hidden="true" />
-              )}
-              {k === "audio" ? "ไมค์" : "กล้อง"}
-            </button>
-          ))}
+      {s.gm && s.phase === "night" && (
+        <div className="packNote gmVoice">
+          <span role="status">
+            {s.gmPublic
+              ? "ทุกคนได้ยินและเห็นคุณ"
+              : "เฉพาะหมาป่าได้ยินและเห็นคุณ"}
+          </span>
+          <button
+            type="button"
+            disabled={!online}
+            onClick={() => act("gmPublic", undefined, !s.gmPublic)}
+          >
+            {s.gmPublic ? "กลับไปคุยเฉพาะหมาป่า" : "ประกาศให้ทุกคนได้ยิน"}
+          </button>
         </div>
-        <button
-          type="button"
-          className="leaveBtn"
-          title="ออกจากห้อง"
-          aria-label="ออกจากห้อง"
-          onClick={() => {
-            setChoice("");
-            setConfirmKind("leave");
-          }}
-        >
-          <LogOut aria-hidden="true" />
-          <span>ออกจากห้อง</span>
-        </button>
-      </div>
+      )}
+      {!wide && (
+        <RoomControls s={s} room={room} av={av} online={online} setChoice={setChoice} setConfirmKind={setConfirmKind} />
+      )}
     </>
   );
 }
@@ -2013,8 +2169,8 @@ function RoleRoster({ room }: HostProps) {
         {lobby ? "บทในเกม" : "บทที่แจกตอนเริ่มเกม"}
       </span>
       <div className="roleRosterGrid">
-        {Object.entries(roleCountsFor(seats)).map(([key, count]) => {
-          const Icon = roleIcons[key as keyof typeof roleIcons];
+        {Object.entries(room.counts).filter(([,count]) => count).map(([key, count]) => {
+          const Icon = roleIcons[key as keyof typeof roleIcons] ?? (isWolf(key) ? PawPrint : VenetianMask);
           return (
             <span key={key} className="roleChip">
               <Icon aria-hidden="true" />
@@ -2058,19 +2214,14 @@ function RoomNews({
           เปิดการ์ดผลรอบนี้
         </button>
       )}
-      {end && (
-        <p className={"winner " + s.winner} role="status">
-          {s.winner === "wolves" ? "หมาป่า" : "ชาวบ้าน"}ชนะ
-        </p>
-      )}
-      {end && s.history && !s.gm && (
+      {end && s.history && (
         <button
           type="button"
           className="verdictReplay"
           onClick={() => setModal("history")}
         >
           <ScrollText aria-hidden="true" />
-          ดูประวัติเกม
+          ดูประวัติเกม · Recap
         </button>
       )}
     </>
@@ -2111,7 +2262,7 @@ function ControlPanel({ s, room, setChoice, setConfirmKind }: HostProps) {
               setChoice("abstain");
             }}
           >
-            ข้ามโหวต
+            {abstainLabel(s.phase)}
           </button>
         </section>
       )}
@@ -2144,6 +2295,31 @@ function LobbyControls({ room }: { room: Room }) {
               ))}
             </div>
           </div>
+          <div className="deckPicker">
+            <span aria-hidden="true">ชุดบทบาท</span>
+            <Dropdown
+              label="ชุดบทบาท"
+              value={room.custom ? "" : String(room.deck)}
+              placeholder="จัดเอง"
+              options={decks.map((title, i) => ({ value: String(i), label: title }))}
+              onChange={(v) => act("deck", undefined, Number(v))}
+            />
+          </div>
+          <div className="deckPicker">
+            <span aria-hidden="true">กติกา</span>
+            <Dropdown
+              label="กติกา"
+              value={room.rules}
+              options={Object.entries(rulesNames).map(([value, label]) => ({ value, label }))}
+              onChange={(v) => act("rules", v)}
+            />
+          </div>
+          <TeamEditor room={room} />
+          {players.filter(a => !a.bot && a.online).map(a => (
+            <button type="button" key={a.id} onClick={() => act("transfer", a.id)}>
+              <Crown aria-hidden="true" /> โอน Moderator ให้ {a.name}
+            </button>
+          ))}
           {players.length < seats && (
             <button type="button" onClick={() => act("bots")}>
               <Plus aria-hidden="true" />
@@ -2153,7 +2329,7 @@ function LobbyControls({ room }: { room: Room }) {
           <button
             type="button"
             className="gold gmStart"
-            disabled={!allPlayersReady}
+            disabled={!allPlayersReady || !!deckError(room.counts, seats)}
             onClick={() => act("start")}
           >
             <Play aria-hidden="true" />
@@ -2232,14 +2408,17 @@ function ChatPanel({
   countdown: Countdown;
 }) {
   const { me, gm } = room;
-  const { log, closeChat } = panels;
+  const { log, closeChat, sheet } = panels;
+  const size = useChatSize(sheet, log, closeChat);
   return (
     <>
+      <ChatGrip size={size} />
       <h2 className="chatHeading">
         <Radio aria-hidden="true" />
-        {s.phase === "night" && (s.gm || me?.role === "wolf")
+        {s.phase === "night" && (s.gm || isWolf(me?.role))
           ? "แชตทีมหมาป่า"
           : "แชตหมู่บ้าน"}
+        <ChatExpand size={size} />
         <button
           type="button"
           className="minimizeChat"
@@ -2309,7 +2488,7 @@ function ChatPanel({
           disabled={!s.canChat}
           onFocus={() => unlockChatAudio()}
           aria-label={
-            s.phase === "night" && (s.gm || me?.role === "wolf")
+            s.phase === "night" && (s.gm || isWolf(me?.role))
               ? "ข้อความแชตทีมหมาป่า"
               : "ข้อความแชตหมู่บ้าน"
           }
@@ -2371,7 +2550,7 @@ function GameRoom({
   write: React.Dispatch<React.SetStateAction<string>>;
 }) {
   const panels = useChatSheet(s, countdown.muted);
-  const { mobileChatOpen, mobileInfoOpen, closeSheets } = panels;
+  const { mobileChatOpen, mobileInfoOpen, closeSheets, sheetOpen, sheet } = panels;
   return (
     <div
       className={"room " + s.phase}
@@ -2383,9 +2562,15 @@ function GameRoom({
         setInviteLink={setInviteLink}
         setModal={setModal}
         season={season}
+        room={room}
+        av={av}
+        online={online}
+        setChoice={setChoice}
+        setConfirmKind={setConfirmKind}
+        inert={sheetOpen}
       />
       <div className="layout">
-        <div className="board">
+        <div className="board" role="main" inert={sheetOpen}>
           <ConnectionBanner online={online} />
           <PhaseBar
             s={s}
@@ -2421,7 +2606,9 @@ function GameRoom({
           />
         )}
         <aside
+          ref={sheet}
           className="mobileChatSheet"
+          aria-label="ข้อมูลห้องและแชต"
           data-open={mobileChatOpen}
           data-info={mobileInfoOpen}
           data-gm={!!s.gm}
@@ -2469,6 +2656,7 @@ function GameLayer(props: LayerProps) {
   return (
     <>
       <StageEffects {...props} />
+      {props.s && <RoleNotice s={props.s} room={props.room} />}
       <DealAndIntro {...props} />
       <ChoiceDialog {...props} />
       <LeaveDialog {...props} />
@@ -2481,10 +2669,11 @@ function StageEffects({ s, room, verdictCard, setVerdictCard, countdown }: Layer
   const { end } = room;
   return (
     <>
-      {s && end && (s.winner === "wolves" || s.winner === "villagers") && (
-        <VictoryFx side={s.winner} intense={false} />
+      {/* The GM gets no verdict card, so the burst that players see there opens the GM's end screen. */}
+      {s && end && isVictorySide(s.winner) && (
+        <VictoryFx side={s.winner} intense={s.gm} settle={s.gm} />
       )}
-      {s?.verdict && verdictCard && s.phase !== "intro" && s.phase !== "deal" && (
+      {s?.verdict && verdictCard && !s.away && !s.notice && s.phase !== "intro" && s.phase !== "deal" && (
         <VerdictReveal
           key={s.verdict.seq}
           verdict={s.verdict}
@@ -2509,6 +2698,7 @@ function DealAndIntro({ s, room, online, sound, countdown }: LayerProps) {
           me={me}
           players={players}
           gm={s.gm}
+          rules={room.rules}
           act={act}
           bell={countdown.button}
           audio={countdown.audio}
@@ -2518,6 +2708,7 @@ function DealAndIntro({ s, room, online, sound, countdown }: LayerProps) {
         <Intro
           remaining={s.introRemaining ?? 7000}
           players={players.length}
+          wolves={room.counts.drunk ? undefined : room.counts.wolf + room.counts.cub + room.counts.wolfman}
           audio={sound ? ctx : undefined}
           skip={s.gm && online ? () => act("skipIntro") : undefined}
         />
@@ -2534,16 +2725,18 @@ function ChoiceDialog({ s, room, choice, online, setChoice }: LayerProps) {
         <ChoiceModal
           title={
             choice === "abstain"
-              ? "ยืนยันการข้ามโหวต?"
+              ? s.phase === "hunt" ? "ไม่ยิงใครเลย?" : s.phase === "night" ? "ไม่ใช้ยาพิษคืนนี้?" : "ยืนยันการข้ามโหวต?"
+              : s.phase === "hunt"
+                ? "ยิงผู้เล่นคนนี้?"
               : s.phase === "vote"
                 ? "โหวตให้ผู้เล่นคนนี้ออก?"
-                : me?.role === "wolf"
+                : isWolf(me?.role)
                   ? "เลือกผู้เล่นคนนี้เป็นเหยื่อ?"
                   : me?.role === "doctor"
                     ? "ปกป้องผู้เล่นคนนี้?"
-                    : "ตรวจสอบผู้เล่นคนนี้?"
+                    : prompts[me?.role as Role] ?? (me?.role === "witch" ? "ใช้ยาพิษกับผู้เล่นคนนี้?" : me?.role === "hunter" ? "เล็งผู้เล่นคนนี้?" : me?.role === "spellcaster" ? "ปิดเสียงผู้เล่นคนนี้?" : "ตรวจสอบผู้เล่นคนนี้?")
           }
-          name={choice === "abstain" ? "ข้ามโหวต" : playerName(choice)}
+          name={choice === "abstain" ? abstainLabel(s.phase) : playerName(choice)}
           cancel={() => setChoice("")}
           confirmChoice={() => {
             act("choose", choice);
@@ -2661,7 +2854,7 @@ function InviteLinkModal({
     </ModalDialog>
   );
 }
-function RoleCardModal({ role, setModal }: { role: string; setModal: SetModal }) {
+function RoleCardModal({ role, rules, setModal }: { role: string; rules: Rules; setModal: SetModal }) {
   return (
     <ModalDialog
       key="role"
@@ -2670,7 +2863,9 @@ function RoleCardModal({ role, setModal }: { role: string; setModal: SetModal })
       onClose={() => setModal("")}
     >
       <div className="cardReview">
-        <RoleCard role={role} />
+        <RoleReview role={role as Role} rules={rules}>
+          <RoleCard role={role} rules={rules} />
+        </RoleReview>
         <button
           type="button"
           data-autofocus=""
@@ -2682,26 +2877,93 @@ function RoleCardModal({ role, setModal }: { role: string; setModal: SetModal })
     </ModalDialog>
   );
 }
-function RulesModal({ setModal }: { setModal: SetModal }) {
+const SEEN_RELEASE = "ww-seen-release";
+/** The version on the menu, with a dot until this device has opened the notes for it. */
+function WhatsNewButton({ open }: { open: () => void }) {
+  const { version } = releases[0];
+  const [seen, setSeen] = useState(() => localStorage.getItem(SEEN_RELEASE) === version);
+  return (
+    <button
+      type="button"
+      className="whatsNew"
+      onClick={() => {
+        localStorage.setItem(SEEN_RELEASE, version);
+        setSeen(true);
+        open();
+      }}
+    >
+      v{version} · มีอะไรใหม่
+      {!seen && <i aria-hidden="true" />}
+    </button>
+  );
+}
+/** The release notes for players, with a tab per version once there is more than one. */
+function WhatsNewModal({ setModal }: { setModal: SetModal }) {
+  const [shown, setShown] = useState(releases[0]);
+  const close = () => setModal("");
+  return (
+    <ModalDialog key="news" className="modal newsModal" labelledBy="newsTitle" onClose={close}>
+      <h1 id="newsTitle">มีอะไรใหม่ · v{shown.version}</h1>
+      {releases.length > 1 && (
+        <div className="newsVersions">
+          {releases.map((r, i) => (
+            <button key={r.version} type="button" aria-pressed={r === shown} onClick={() => setShown(r)}>
+              v{r.version}
+              {i === 0 && <small>ล่าสุด</small>}
+            </button>
+          ))}
+        </div>
+      )}
+      <small>{shown.date}</small>
+      <ul>
+        {shown.items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+      {shown.note && <p>{shown.note}</p>}
+      <div className="newsFoot">
+        <button type="button" className="gold" onClick={close}>
+          ปิด
+        </button>
+      </div>
+    </ModalDialog>
+  );
+}
+function RulesModal({ rules, setModal }: { rules: Rules; setModal: SetModal }) {
+  const original = rules === "original";
+  const [tab, setTab] = useState<"rules" | "roles">("rules");
   return (
     <ModalDialog
       key="rules"
-      className="modal"
+      className="modal rulesModal"
       labelledBy="rulesTitle"
       onClose={() => setModal("")}
     >
-      <button
-        type="button"
-        className="close"
-        title="ปิด"
-        aria-label="ปิด"
-        onClick={() => setModal("")}
-      >
-        <X aria-hidden="true" />
-      </button>
-      <h1 id="rulesTitle">วิธีเล่น</h1>
+      <header className="rulesHead">
+        <h1 id="rulesTitle">วิธีเล่น · {rulesNames[rules]}</h1>
+        <button type="button" className="close" title="ปิด" aria-label="ปิด" onClick={() => setModal("")}>
+          <X aria-hidden="true" />
+        </button>
+        <div className="rulesTabs" role="group" aria-label="หัวข้อ">
+          {/* Focus starts up here: focusing a button at the end would open the guide scrolled to the bottom. */}
+          <button type="button" data-autofocus="" aria-pressed={tab === "rules"} onClick={() => setTab("rules")}>
+            กติกา
+          </button>
+          <button type="button" aria-pressed={tab === "roles"} onClick={() => setTab("roles")}>
+            บทบาท {ROLES.length} บท
+          </button>
+        </div>
+      </header>
+      {/* The key gives each tab its own scroll position, starting at the top. */}
+      <section key={tab} className="rulesBody" aria-label={tab === "rules" ? "กติกา" : "บทบาท"} tabIndex={0}>
+        {tab === "roles" ? (
+          <Suspense fallback={<p className="roleLoading">กำลังโหลดคู่มือบทบาท…</p>}>
+            <RoleCatalog rules={rules} />
+          </Suspense>
+        ) : (
+          <div className="rulesText">
       <p>
-        GM (ผู้ดำเนินเกม) สร้างห้อง เลือกจำนวนที่นั่ง {MIN_PLAYERS}–{MAX_PLAYERS} ได้ ส่งลิงก์ให้ผู้เล่น หรือเติมบอต
+        ผู้สร้างห้องเป็น Moderator (GM) โดยอัตโนมัติ ไม่ได้รับการ์ดและไม่นับเป็นผู้เล่น โอนหน้าที่ให้ผู้เล่นในห้องรอเพื่อสลับที่กันได้ GM เลือกจำนวนที่นั่ง {MIN_PLAYERS}–{MAX_PLAYERS} ได้ ส่งลิงก์ให้ผู้เล่น หรือเติมบอต
         แล้วเริ่มเมื่อทุกที่นั่งพร้อม
       </p>
       <h2>เริ่มเกม</h2>
@@ -2710,23 +2972,25 @@ function RulesModal({ setModal }: { setModal: SetModal }) {
       </p>
       <h2>กลางคืน</h2>
       <p>
-        คืนแรกเป็นคืนทำความรู้จัก หมาป่าได้รู้จักพวกกันและคุยกันได้ แต่ยังไม่มีใครลงมือและไม่มีใครตาย
-        ตั้งแต่คืนที่สอง หมาป่าปรึกษากันในแชตลับเพื่อเลือกเหยื่อ (ห้อง 6–8 คนมี 2 ตัว ตั้งแต่ 9 คนขึ้นไปมี 3 ตัว) หมอช่วยได้ 1 คน
-        (ห้ามเลือกตัวเอง และห้ามเลือกคนเดิมสองคืนติดกัน) ผู้หยั่งรู้ตรวจได้ 1 คน ส่วนชาวบ้านที่เหลือรอรุ่งเช้า
+        ฝูงหมาป่าใช้แชตลับเลือกเหยื่อ ชุดคลาสสิกในห้อง 4–5 คนมีหมาป่า 1 ตัว ห้อง 6–8 คนมี 2 ตัว และห้อง 9–12 คนมี 3 ตัว
+        {original && " ทั้งฝูงต้องเลือกเหยื่อคนเดียวกัน ถ้าเลือกไม่ตรงกันจะไม่มีใครตาย จากนั้นแม่มดตื่น 20 วินาทีเพื่อเลือกใช้ยา ช่วงนี้มีทุกคืนถ้าชุดไพ่มีแม่มดหรือคนเมา แม้แม่มดจะตายแล้ว "}
+        หากลูกหมาป่าตาย ให้ฝูงเลือกเหยื่อต่างกันเพื่อโจมตีได้สองคนในคืนถัดไป หากเหลือหมาป่าตัวเดียวให้เลือกสองที่นั่งต่อกัน
       </p>
       <h2>กลางวัน</h2>
-      <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อโหวต ผู้ที่ได้คะแนนเกินครึ่งของบัตรที่ลงคะแนนจะถูกขับออก ถ้าเสมอหรือเสียงไม่ถึงครึ่งจะไม่มีใครถูกขับออก คนที่ตายจะถูกเปิดบทบาททันที</p>
+      <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อโหวต ผู้ที่ได้คะแนนเกินครึ่งของ{original ? "ผู้มีสิทธิ์โหวตทั้งหมด" : "น้ำหนักคะแนนที่ลง"}จะถูกขับออก{original && " การข้ามโหวตจึงนับเป็นการไว้ชีวิต"} ถ้าเสมอจะโหวตใหม่ 1 รอบ เลือกได้เฉพาะคนที่คะแนนเสมอกัน ถ้ายังเสมออีกหรือเสียงไม่ถึงครึ่งจะไม่มีใครถูกขับออก คนที่ถูกขับออกหรือถูกฆ่าจะไม่ถูกเปิดเผยบทบาทจนกว่าจะจบเกม ยกเว้นเจ้าชายที่รอดครั้งแรก</p>
       <p>
-        ชาวบ้านชนะเมื่อกำจัดหมาป่าหมด หมาป่าชนะเมื่อเหลือจำนวนเท่ากับหรือมากกว่าฝ่ายชาวบ้าน
+        {original && "เมื่อนายพรานตายจะมีเวลา 30 วินาทีเลือกยิงก่อนตัดสินผลแพ้ชนะ "}ตรวจผู้ชนะตามลำดับ ช่างฟอกหนังที่ถูก{original ? "ฆ่า" : "โหวตออก"} → คู่รักต่างฝ่ายสองคนสุดท้าย → ลัทธิที่ชวนทุกคนสำเร็จ → แวมไพร์อย่างน้อยครึ่งโต๊ะ → หมาป่าอย่างน้อยครึ่งโต๊ะ → ชาวบ้านเมื่อกำจัดฝ่ายล่ากับผู้นำลัทธิหมด
       </p>
-      <button
-        type="button"
-        className="gold"
-        data-autofocus=""
-        onClick={() => setModal("")}
-      >
-        เข้าใจแล้ว
-      </button>
+      <h2>สมาคมลับ</h2>
+      <p>{original ? "ห้ามทุกคนบอกใบ้หรือพูดถึงสมาคมลับ" : "สมาชิกสมาคมลับห้ามบอกใบ้หรือเปิดเผยตัว"} เมื่อ Moderator ระบุผู้ละเมิด สมาชิกที่เหลือจะลงมติลับในคืนถัดไป ต้องมีเสียงลงโทษเกินครึ่งของผู้มีสิทธิ์ ผู้ถูกลงโทษตายและแพ้ทันที</p>
+          </div>
+        )}
+      </section>
+      <div className="rulesFoot">
+        <button type="button" className="gold" onClick={() => setModal("")}>
+          เข้าใจแล้ว
+        </button>
+      </div>
     </ModalDialog>
   );
 }
@@ -3006,9 +3270,10 @@ function MenuDialogs({
         />
       )}
       {modal === "role" && room.me?.role && (
-        <RoleCardModal role={room.me.role} setModal={setModal} />
+        <RoleCardModal role={room.me.role} rules={room.rules} setModal={setModal} />
       )}
-      {modal === "rules" && <RulesModal setModal={setModal} />}
+      {modal === "news" && <WhatsNewModal setModal={setModal} />}
+      {modal === "rules" && <RulesModal rules={s?.rules ?? "original"} setModal={setModal} />}
       {modal === "history" && s?.history && (
         <HistoryModal history={s.history} setModal={setModal} />
       )}
@@ -3055,6 +3320,8 @@ function App() {
     setChoice("");
     setConfirmKind((v) => (v === "next" ? "" : v));
   }, [s?.rev, s?.id, online, s?.paused]);
+  // A question about ending one phase must not end the next one, such as a second ballot.
+  useEffect(() => setConfirmKind((kind) => (kind === "next" ? "" : kind)), [s?.rev]);
   useEffect(() => {
     if (!s) {
       setConfirmKind("");
@@ -3176,6 +3443,8 @@ function App() {
       // The GM runs the game, so a card that locks the screen for ~20s would block the controls.
       // The GM gets a highlighted replay button instead, and the card only when the game ends.
       if (s.gm && s.phase !== "end") return;
+      // The hunter has seconds to shoot; do not cover the seats.
+      if (s.phase === "hunt" && s.targets.length) return;
       if (s.phase !== "intro" && s.phase !== "deal") {
         setChoice("");
         setConfirmKind("");

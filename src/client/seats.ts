@@ -4,6 +4,8 @@ type Cell = readonly [row: number, column: number];
 
 /** Seat cells clockwise from the top-left, each a ring that leaves the campfire in the middle. */
 const RINGS: Record<number, readonly Cell[]> = {
+  4: [[1, 1], [1, 3], [3, 3], [3, 1]],
+  5: [[1, 1], [1, 2], [1, 3], [3, 3], [3, 1]],
   6: [[1, 1], [1, 2], [1, 3], [3, 3], [3, 2], [3, 1]],
   7: [[1, 1], [1, 3], [2, 3], [3, 3], [3, 2], [3, 1], [2, 1]],
   8: [[1, 1], [1, 2], [1, 3], [2, 3], [3, 3], [3, 2], [3, 1], [2, 1]],

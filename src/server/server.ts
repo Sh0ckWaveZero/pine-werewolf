@@ -1,8 +1,9 @@
+import { POWER } from "./app.js";
 import { Conference } from "./live-server";
 import { parseTrustedProxyIPs, resolveClientIP } from "./client-ip";
 import { CreationQuota } from "./creation-quota";
-import { Game, type GameSnapshot, type GmRound } from "../shared/game";
-import { DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS } from "../shared/roles";
+import { Game, type GameSnapshot, type GmRound, type GmVote, type VoteRecord } from "../shared/game";
+import { DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS, decks, deckError, roleCountsFor, ROLES, type Counts, type Role, type Rules, isWolf, roleLabels } from "../shared/roles";
 import type { ServerWebSocket } from "bun";
 import {
   RoomPersistence,
@@ -75,6 +76,7 @@ class Room {
           socket.send(JSON.stringify({ type: "mediaStatus", ok }));
       },
       joined,
+      !this.away(p),
     );
   }
   drop(p: Player) {
@@ -84,6 +86,9 @@ class Room {
   players: Player[] = [];
   /** Seats at the table, GM not included. Fixed once the game starts. */
   size = DEFAULT_PLAYERS;
+  deck = 0;
+  rules: Rules = "original";
+  counts?: Counts;
   game?: Game;
   introUntil = 0;
   introTimer?: ReturnType<typeof setTimeout>;
@@ -99,7 +104,7 @@ class Room {
     this.introUntil = 0;
     this.introPaused = false;
     this.introRemainingMs = 0;
-    this.game = new Game(this.players.map((a) => a.id), { openingDay: true, quietFirstNight: true });
+    this.game = new Game(this.players.map((a) => a.id), { openingDay: true, deck: this.deck, counts: this.counts, rules: this.rules });
     this.rev++;
     this.opened.clear();
     this.accepted.clear();
@@ -123,6 +128,8 @@ class Room {
   deadline = 0;
   /** Players who locked in their night action or vote; clears on every phase change. */
   locked = new Set<string>();
+  /** At night the GM's mic and camera reach only the wolves until the GM opens them to the table. */
+  gmPublic = false;
   allLockedSince = 0;
   pausedMs = 0;
   paused = false;
@@ -194,7 +201,7 @@ class Room {
     const snapshot: RoomSnapshot = {
       version: 1,
       code: this.code,
-      size: this.size,
+      size: this.size, deck: this.deck, counts: this.counts, rules: this.rules,
       phase: this.phase,
       gm: savePlayer(this.gm),
       players: this.players.map(savePlayer),
@@ -291,7 +298,7 @@ class Room {
       size < MIN_PLAYERS ||
       size > MAX_PLAYERS ||
       snapshot.players.length > size ||
-      !["lobby", "intro", "deal", "night", "dawn", "day", "vote", "end"].includes(snapshot.phase)
+      !["lobby", "intro", "deal", "night", "dawn", "day", "vote", "hunt", "end"].includes(snapshot.phase)
     )
       throw new Error("Invalid saved room");
     const restorePlayer = (saved: SavedPlayer): Player => ({
@@ -303,6 +310,9 @@ class Room {
     });
     const room = new Room(snapshot.code, restorePlayer(snapshot.gm));
     room.size = size;
+    room.deck = snapshot.deck ?? 0;
+    room.rules = snapshot.rules ?? "classic";
+    room.counts = snapshot.counts;
     room.players = snapshot.players.map(restorePlayer);
     room.game = snapshot.game ? Game.restore(snapshot.game) : undefined;
     room.rev = snapshot.rev;
@@ -324,31 +334,36 @@ class Room {
     room.allLockedSince = 0;
     return room;
   }
+  away(p: Player) {
+    const powers = this.game?.powers;
+    return this.phase !== "end" && powers?.exiled === p.id && !powers.recalled && !this.game?.dead.includes(p.id);
+  }
   allowed(p: Player) {
-    if (this.dealUntil || this.dealPaused) return false;
+    if (this.dealUntil || this.dealPaused || this.away(p)) return false;
     return (
       p === this.gm ||
       (!p.mute &&
         (this.phase === "end" ||
           this.phase === "lobby" ||
-          (["day", "vote"].includes(this.phase) &&
+          (["day", "vote"].includes(this.phase) && this.game?.powers.silenced !== p.id &&
             !this.game?.dead.includes(p.id)) ||
           // Wolves talk among themselves at night. Their tracks are limited to wolves and the GM.
           (this.phase === "night" &&
-            this.game?.roles[p.id] === "wolf" &&
-            !this.game.dead.includes(p.id))))
+            isWolf(this.game?.roles[p.id]) &&
+            !this.game?.dead.includes(p.id))))
     );
   }
-  /** What `viewer` may learn about `a`'s media: a night-time wolf with an open mic would give the role away. */
+  /** What `viewer` may learn about `a`'s media: a night-time wolf with an open mic would give the role away, and the GM may be talking to the wolves alone. */
   shownAllowed(a: Player, viewer: Player) {
+    if (this.away(viewer)) return false;
     const ok = this.allowed(a);
     if (
       ok &&
       this.phase === "night" &&
-      a !== this.gm &&
       viewer !== this.gm &&
-      (this.game?.roles[viewer.id] !== "wolf" ||
-        this.game.dead.includes(viewer.id))
+      !(a === this.gm && this.gmPublic) &&
+      (!isWolf(this.game?.roles[viewer.id]) ||
+        this.game?.dead.includes(viewer.id))
     )
       return false;
     return ok;
@@ -368,29 +383,37 @@ class Room {
       target: who.target ? name(who.target) : undefined,
     });
     const fallen = (id: string) => ({ name: name(id), role: g.roles[id] });
+    const ballots = (vote: VoteRecord): GmVote => ({
+      votes: vote.votes.map((ballot) => ({
+        name: name(ballot.id),
+        target: name(ballot.target),
+      })),
+      abstained: vote.abstained.map(name),
+      skipped: vote.skipped.map(name),
+      spared: vote.spared && name(vote.spared),
+      shot: vote.shot && name(vote.shot),
+      exiled: vote.exiled ? fallen(vote.exiled) : undefined,
+      tied: vote.tied?.map(name),
+      noMajority: vote.noMajority,
+    });
     return g.history.map((round) => ({
       round: round.round,
+      events: round.events?.map(e => this.describe(e)),
       opening: round.opening,
       night: round.night && {
         wolves: round.night.wolves.map(pick),
+        fallen: round.night.fallen?.map(fallen),
+        actions: round.night.actions?.map(({id,target,role,seen}) =>
+          roleLabels[role ?? g.roles[id]] + " · " + name(id) + " → " + name(target) +
+          (role === "mystic" && seen ? " · " + roleLabels[seen] : "")),
         doctor: round.night.doctor && pick(round.night.doctor),
         seer: round.night.seer && { ...pick(round.night.seer), wolf: round.night.seer.wolf },
         killed: round.night.killed ? fallen(round.night.killed) : undefined,
         saved: round.night.saved,
         tie: round.night.tie?.map(name),
-        quiet: round.night.quiet,
       },
-      vote: round.vote && {
-        votes: round.vote.votes.map((ballot) => ({
-          name: name(ballot.id),
-          target: name(ballot.target),
-        })),
-        abstained: round.vote.abstained.map(name),
-        skipped: round.vote.skipped.map(name),
-        exiled: round.vote.exiled ? fallen(round.vote.exiled) : undefined,
-        tied: round.vote.tied?.map(name),
-        noMajority: round.vote.noMajority,
-      },
+      firstVote: round.firstVote && ballots(round.firstVote),
+      vote: round.vote && ballots(round.vote),
       left: round.left?.map(name),
     }));
   }
@@ -405,7 +428,7 @@ class Room {
       g && this.phase === "vote"
         ? (() => {
             const dead = new Set(g.dead);
-            const voters = this.players.filter((a) => !dead.has(a.id));
+            const voters = this.players.filter((a) => !dead.has(a.id) && a.id !== g.powers.exiled);
             return {
               cast: voters.filter((a) => g.choices[a.id] !== undefined).length,
               total: voters.length,
@@ -417,22 +440,45 @@ class Room {
       if (!p.ws) continue;
       if (p.joined) this.authorize(p);
       const gm = p === this.gm,
-        wolf = g?.roles[p.id] === "wolf",
+        wolf = isWolf(g?.roles[p.id]),
         alive = !dead.has(p.id);
+      const live = g && this.phase !== "deal" && this.phase !== "intro" ? g : undefined;
+      const powers = live?.powers;
+      const ghost = live?.roles[p.id] === "ghost";
+      const away = this.away(p);
       const targets =
         !this.dealUntil &&
         !this.dealPaused &&
         g &&
-        alive &&
+        (alive || g.shooter === p.id) &&
         !gm &&
-        ["night", "vote"].includes(this.phase)
+        ["night", "vote", "hunt"].includes(this.phase)
           ? g.targets(p.id)
           : [];
       p.ws.send(
         JSON.stringify({
           type: "state",
           code: this.code,
-          size: this.size,
+          size: this.size, deck: this.deck, counts: this.counts, rules: this.rules,
+          power: gm && !g ? POWER : undefined,
+          away,
+          blockedVote: powers?.exiled === p.id && this.phase !== "end",
+          recall: gm ? this.players.find(a => this.away(a))?.id : undefined,
+          recalled: powers?.exiled === p.id && powers.recalled,
+          notice: powers?.notices?.[p.id]?.[0] && this.describe(powers.notices[p.id][0]),
+          partner: powers?.lovers?.includes(p.id) ? powers.lovers.find(id => id !== p.id) : undefined,
+          member: powers?.cult?.includes(p.id),
+          lost: powers?.lost?.includes(p.id),
+          disqualified: this.phase === "end" ? powers?.lost : undefined,
+          trial: gm || live?.juror(p.id) ? powers?.accuse?.id : undefined,
+          stage: live?.phase === "night" && powers?.brew ? "witch" : undefined,
+          prey: gm ? powers?.prey : live?.healable(p.id),
+          heal: gm || live?.roles[p.id] === "witch" ? powers?.heal : undefined,
+          juryVote: powers?.jury?.[p.id],
+          signal: powers?.signal && this.describe(powers.signal),
+          cupidReady: live?.roles[p.id] === "cupid" && this.phase === "night" ? !!powers?.cupidFirst : undefined,
+          ghostRemaining: ghost ? 4 - (powers?.signals ?? 0) : undefined,
+          canSignal: ghost && this.phase === "day" && powers?.signalDay !== live?.dayNumber && (powers?.signals ?? 0) < 4,
           id: p.id,
           token: p.token,
           gm,
@@ -444,7 +490,7 @@ class Room {
               ? this.dealRemainingMs
             : undefined,
           round: g?.round,
-          quietNight: !!g?.quietNight,
+          gmPublic: gm ? this.gmPublic : undefined,
           left: this.left,
           remainingMs: this.remainingMs(),
           introRemaining: this.introUntil
@@ -458,19 +504,19 @@ class Room {
               ? ""
               : this.describe(g?.news),
           winner: g?.winner,
+          winners: this.phase === "end" ? g?.winners() : undefined,
           verdict: g?.lastVerdict
             ? {
                 seq: g.lastVerdict.seq,
+                specialNews: g.lastVerdict.specialNews && this.describe(g.lastVerdict.specialNews),
                 kind: g.lastVerdict.kind,
                 round: g.lastVerdict.round,
                 targetName: g.lastVerdict.targetId
                   ? this.describe(g.lastVerdict.targetId)
                   : undefined,
-                // Original rules: whoever dies, by wolves or by vote, is shown with their role.
+                // Whoever falls keeps their role secret until the game is over.
                 targetRole:
-                  (g.lastVerdict.kind === "dawn_kill" ||
-                    g.lastVerdict.kind === "vote_exile") &&
-                  g.lastVerdict.targetId
+                  g.phase === "end" && g.lastVerdict.targetId
                     ? g.roles[g.lastVerdict.targetId]
                     : undefined,
                 noMajority: g.lastVerdict.noMajority,
@@ -485,19 +531,21 @@ class Room {
                 winner: g.lastVerdict.winner,
               }
             : undefined,
-          info: g && !gm ? this.describe(g.info(p.id)) : "",
+          info: g && !gm && !this.dealUntil && !this.dealPaused ? this.describe(g.info(p.id)) : "",
           history: reveal ?? (gm && g ? this.gmHistory(g) : undefined),
           targets,
           voteProgress,
-          canChat:
+          runoff: g?.runoff,
+          canChat: !away &&
+            (g?.powers.silenced !== p.id || this.phase === "end") &&
             !this.dealUntil &&
             !this.dealPaused &&
             !this.introUntil &&
             !this.introPaused &&
             (this.phase === "night"
               ? !!wolf && alive
-              : this.phase !== "dawn" && (alive || this.phase === "end")),
-          chat: this.chat.filter((c) => !c.secret || gm || (wolf && alive)),
+              : !["dawn", "hunt"].includes(this.phase) && (alive || this.phase === "end")),
+          chat: away ? [] : this.chat.filter((c) => !c.secret || gm || (wolf && alive)),
           people: this.all.map((a) => ({
             id: a.id,
             name: a.name,
@@ -524,16 +572,25 @@ class Room {
               : gm ||
                   a === p ||
                   (g?.phase === "end" && g.winner) ||
-                  // The dead are shown with their roles, and wolves know their pack.
-                  dead.has(a.id) ||
-                  (wolf && g?.roles[a.id] === "wolf")
+                  // Wolves know their pack. The dead stay hidden like everyone else.
+                  ghost ||
+                  (live?.roles[p.id] === "vampire" && live.roles[a.id] === "vampire") ||
+                  (wolf && isWolf(g?.roles[a.id])) ||
+                  // Under the original rules the pack also knows its minion.
+                  (wolf && live?.original && live.roles[a.id] === "minion")
                 ? g?.roles[a.id]
                 : undefined,
-            choice: gm || p === a ? g?.choices[a.id] : undefined,
+            choice:
+              gm ||
+              p === a ||
+              // The original pack must agree on one target, so it sees each other's picks.
+              (g?.original && this.phase === "night" && wolf && alive && isWolf(g.roles[a.id]))
+                ? g?.choices[a.id]
+                : undefined,
             locked:
               gm ||
               p === a ||
-              (this.phase === "night" && wolf && g?.roles[a.id] === "wolf")
+              (this.phase === "night" && wolf && isWolf(g?.roles[a.id]))
                 ? this.locked.has(a.id)
                 : undefined,
           })),
@@ -544,14 +601,16 @@ class Room {
   step() {
     this.rev++;
     this.locked.clear();
+    this.gmPublic = false;
     this.allLockedSince = 0;
     this.left = {
       deal: 0,
       intro: 0,
-      night: this.game?.quietNight ? 30 : 60,
+      night: this.game?.powers.brew ? 20 : 60,
       dawn: 10,
       day: daySeconds(this.size),
       vote: 30,
+      hunt: 30,
       lobby: 0,
       end: 0,
     }[this.phase];
@@ -559,14 +618,40 @@ class Room {
     this.pausedMs = 0;
     this.deadline = this.left ? Date.now() + this.left * 1000 : 0;
     const g = this.game;
-    if (g && ["night", "vote"].includes(this.phase)) {
+    if (g && this.phase === "night" && g.powers.brew) {
+      // Everyone else has finished; only a bot witch still has something to decide.
+      const witch = this.players.find((a) => a.bot && (g.targets(a.id).length || g.healable(a.id).length));
+      if (witch) {
+        if (Math.random() < 0.5) g.heal(witch.id, g.healable(witch.id)[0] ?? "");
+        const targets = g.targets(witch.id).filter((t) => t !== "abstain");
+        if (targets.length && Math.random() < 0.25)
+          g.choose(witch.id, targets[Math.floor(Math.random() * targets.length)]);
+      }
+    } else if (g && this.phase === "hunt") {
+      const hunter = this.players.find((a) => a.bot && a.id === g.shooter);
+      const targets = hunter ? g.targets(hunter.id) : [];
+      if (hunter) g.choose(hunter.id, targets[Math.floor(Math.random() * targets.length)]);
+    } else if (g && ["night", "vote"].includes(this.phase)) {
       const fallen = new Set(g.dead);
       for (const a of this.players.filter((a) => a.bot && !fallen.has(a.id))) {
+        if (g.juror(a.id)) (g.powers.jury ??= {})[a.id] = Math.random() < 0.5;
         const options = g.targets(a.id).filter((t) => t !== "abstain");
-        if (options.length)
-          g.choose(a.id, options[Math.floor(Math.random() * options.length)]);
+        if (options.length) {
+          const i = Math.floor(Math.random() * options.length);
+          g.choose(a.id, options[i]);
+          // Bots in an original pack share one target; a human wolf's pick later overrides it.
+          const mate = this.packBots(a.id).find((b) => g.choices[b.id]);
+          if (mate) g.choose(a.id, g.choices[mate.id]);
+          if ((g.doubleHunt(a.id) || (g.roles[a.id] === "cupid" && g.phase === "night")) && options.length > 1) g.choose(a.id, options[(i + 1) % options.length]);
+        }
       }
     }
+  }
+  /** The other living bot wolves, when the rules make the pack agree on one target. */
+  packBots(id: string) {
+    const g = this.game;
+    if (!g?.original || g.phase !== "night" || !isWolf(g.roles[id])) return [];
+    return this.players.filter((a) => a.bot && a.id !== id && isWolf(g.roles[a.id]) && !g.dead.includes(a.id));
   }
   /** Take a non-GM player out for good. Mid-game they forfeit and stay as a dead seat until reset. */
   leave(p: Player) {
@@ -607,7 +692,10 @@ class Room {
   /** True when every live player with an action has chosen and locked in (bots count as locked, at least one human must act). */
   allLocked() {
     const g = this.game;
-    if (this.paused || !g || !["night", "vote"].includes(this.phase)) return false;
+    if (this.paused || !g || !["night", "vote", "hunt"].includes(this.phase)) return false;
+    // The witch's turn always runs its full time: ending early would show she is still alive.
+    if (g.powers.brew) return false;
+    if (this.players.some(a => !a.bot && g.juror(a.id) && g.powers.jury?.[a.id] === undefined)) return false;
     const actors = this.players.filter((a) => g.targets(a.id).length > 0);
     return (
       actors.some((a) => !a.bot) &&
@@ -628,6 +716,7 @@ class Room {
     const size = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, value, people));
     if (size === this.size) return;
     this.size = size;
+    this.counts = undefined;
     lifecycleLog("room.resized", { seats: size });
     for (const bot of [...this.players].reverse()) {
       if (this.players.length <= size) break;
@@ -658,13 +747,23 @@ class Room {
       else this.broadcast();
       return;
     }
+    if (g && m.rev === this.rev) {
+      if (m.type === "ackRole") g.powers.notices?.[p.id]?.shift();
+      if (!this.paused && typeof m.target === "string" && m.type === "signal") g.signal(p.id, m.target);
+      if (!this.paused && m.type === "heal") g.heal(p.id, typeof m.target === "string" ? m.target : "");
+      if (!this.paused && m.type === "jury" && g.juror(p.id) && typeof m.value === "boolean")
+        (g.powers.jury ??= {})[p.id] = m.value;
+      if (p === this.gm && m.type === "recall" && g.powers.exiled) g.powers.recalled = true;
+      if (p === this.gm && m.type === "accuse" && typeof m.target === "string") g.accuse(m.target);
+    }
     if (m.type === "ready" && !g && p !== this.gm) p.ready = !p.ready;
     if (m.type === "chat" && typeof m.text === "string" && m.text.trim()) {
-      if (m.rev !== this.rev) return;
+      if (m.rev !== this.rev || this.away(p)) return;
       const secret = this.phase === "night";
       if (
-        this.phase === "dawn" ||
-        (secret && g?.roles[p.id] !== "wolf") ||
+        (g?.powers.silenced === p.id && this.phase !== "end") ||
+        ["dawn", "hunt"].includes(this.phase) ||
+        (secret && !isWolf(g?.roles[p.id])) ||
         (g?.dead.includes(p.id) && this.phase !== "end")
       )
         return;
@@ -684,12 +783,18 @@ class Room {
       m.rev === this.rev &&
       !this.paused &&
       p !== this.gm &&
-      !g.dead.includes(p.id) &&
-      ["night", "vote"].includes(this.phase) &&
+      (!g.dead.includes(p.id) || g.shooter === p.id) &&
+      ["night", "vote", "hunt"].includes(this.phase) &&
       g.targets(p.id).includes(m.target)
     ) {
       g.choose(p.id, m.target);
       this.locked.delete(p.id);
+      // A cub's revenge allows two targets, so bots only step in line once a third would spoil the hunt.
+      const bots = this.packBots(p.id);
+      const picks = new Set(
+        this.players.filter((a) => !g.dead.includes(a.id) && isWolf(g.roles[a.id])).map((a) => g.choices[a.id]).filter(Boolean),
+      );
+      if (!g.powers.revenge || picks.size > 2) for (const bot of bots) g.choose(bot.id, m.target);
     }
     if (
       m.type === "lock" &&
@@ -697,14 +802,43 @@ class Room {
       m.rev === this.rev &&
       !this.paused &&
       p !== this.gm &&
-      !g.dead.includes(p.id) &&
-      ["night", "vote"].includes(this.phase) &&
+      (!g.dead.includes(p.id) || g.shooter === p.id) &&
+      ["night", "vote", "hunt"].includes(this.phase) &&
+      (g.phase !== "night" || g.roles[p.id] !== "cupid" || !!g.powers.cupidFirst) &&
       g.choices[p.id] !== undefined
     ) {
       if (m.value === false) this.locked.delete(p.id);
       else this.locked.add(p.id);
     }
     if (p === this.gm && this.rev === m.rev) {
+      if (!g && m.type === "roleCount" && ROLES.includes(m.target) && Number.isInteger(m.value)) {
+        const r = m.target as Role;
+        const counts = this.counts ?? roleCountsFor(this.size, this.deck);
+        if (m.value < 0 || m.value > this.size || m.value === counts[r]) return;
+        this.counts = { ...counts, [r]: m.value };
+        for (const a of this.players) a.ready = a.bot;
+        this.rev++;
+      }
+      if (!g && m.type === "transfer") {
+        const index = this.players.findIndex(a => a.id === m.target && !a.bot && a.ws);
+        if (index < 0) return;
+        this.gm = this.players[index];
+        this.players[index] = p;
+        this.gm.ready = p.ready = false;
+        this.gm.mute = p.mute = false;
+        this.rev++;
+      }
+      if (!g && m.type === "deck" && Number.isInteger(m.value) && decks[m.value] && (m.value !== this.deck || this.counts)) {
+        this.deck = m.value;
+        this.counts = undefined;
+        for (const a of this.players) a.ready = a.bot;
+        this.rev++;
+      }
+      if (!g && m.type === "rules" && ["original", "classic"].includes(m.target) && m.target !== this.rules) {
+        this.rules = m.target;
+        for (const a of this.players) a.ready = a.bot;
+        this.rev++;
+      }
       if (!g && m.type === "bots")
         while (this.players.length < this.size)
           this.players.push(make("BOT " + (this.players.length + 1), true));
@@ -721,6 +855,7 @@ class Room {
       if (
         !g &&
         m.type === "start" &&
+        !deckError(this.counts ?? roleCountsFor(this.size, this.deck), this.size) &&
         this.players.length === this.size &&
         this.players.every((a) => a.ready && (a.bot || a.ws))
       ) {
@@ -743,6 +878,8 @@ class Room {
           }
         }
         if (m.type === "next" && !this.paused) this.advance();
+        if (m.type === "gmPublic" && this.phase === "night")
+          this.gmPublic = !!m.value;
       }
       if (m.type === "mute")
         for (const a of this.players)
@@ -895,7 +1032,7 @@ const server = Bun.serve<SocketData>({
       })
     )
       return;
-    if (path === "/" || /^\/(assets\/[\w.-]+|forest\.webp)$/.test(path)) {
+    if (path === "/" || /^\/(assets\/(?:voices\/)?[\w.-]+|forest\.webp)$/.test(path)) {
       const file = Bun.file("dist" + (path === "/" ? "/index.html" : path));
       if (await file.exists()) {
         const immutableBundle =
@@ -1106,6 +1243,9 @@ const server = Bun.serve<SocketData>({
             "lock",
             "bots",
             "size",
+            "roleCount", "signal", "accuse", "jury", "recall", "ackRole", "heal", "rules",
+            "transfer",
+            "deck",
             "remove",
             "start",
             "skipIntro",
@@ -1115,6 +1255,7 @@ const server = Bun.serve<SocketData>({
             "pause",
             "extend",
             "next",
+            "gmPublic",
             "mute",
             "reset",
           ].includes(m.type)

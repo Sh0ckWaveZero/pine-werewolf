@@ -60,6 +60,11 @@ export function mount(node: HTMLElement, fire: boolean, lit = true) {
     campfire?.setPixelRatio(ratio);
     renderer.setSize(w, h);
     cam.aspect = w / h;
+    // In a narrow box, step back so the seats beside the fire do not cover the ends of the logs.
+    if (fire)
+      cam.fov = T.MathUtils.radToDeg(
+        2 * Math.atan(Math.tan(T.MathUtils.degToRad(43 / 2)) * Math.max(1, 1.05 / cam.aspect)),
+      );
     cam.updateProjectionMatrix();
   };
   const observer = new ResizeObserver(resize);

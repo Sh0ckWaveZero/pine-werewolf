@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { Flame, Moon, Scale, Shield, Skull, X } from "lucide-react";
+import { Crosshair, Flame, Moon, Scale, Shield, Skull, X } from "lucide-react";
 import type { VerdictKind } from "../shared/game";
 import {
   playVerdictArrive,
@@ -16,6 +16,7 @@ export type ClientVerdict = {
   kind: VerdictKind;
   round: number;
   targetName?: string;
+  specialNews?: string;
   targetRole?: string;
   tiedNames?: string[];
   noMajority?: boolean;
@@ -24,12 +25,7 @@ export type ClientVerdict = {
   winner?: string;
 };
 
-const roleLabels: Record<string, string> = {
-  wolf: "หมาป่า",
-  seer: "ผู้หยั่งรู้",
-  doctor: "หมอ",
-  villager: "ชาวบ้าน",
-};
+import { winnerNames, roleLabels } from "../shared/roles";
 
 const AUTO_FLIP_MS = 12000;
 const AUTO_CLOSE_MS = 10000;
@@ -84,6 +80,22 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
         sub: "ไม่มีใครถูกขับออกจากหมู่บ้านในรอบนี้",
         Icon: Shield,
       };
+    case "hunt_shot":
+      return {
+        tone: "exile",
+        tag: "LAST SHOT",
+        headline: verdict.targetName || "ผู้ถูกยิง",
+        sub: "ถูกนายพรานยิง",
+        Icon: Crosshair,
+      };
+    case "hunt_none":
+      return {
+        tone: "safe",
+        tag: "LAST SHOT",
+        headline: "ไม่มีใครถูกยิง",
+        sub: "นายพรานไม่ยิงใคร",
+        Icon: Crosshair,
+      };
     case "dawn_safe":
       return {
         tone: "safe",
@@ -98,9 +110,12 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
 export function VictoryFx({
   side,
   intense,
+  settle = false,
 }: {
   side: VictorySide;
   intense: boolean;
+  /** Start with the full burst, then calm down and stay. */
+  settle?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -108,25 +123,28 @@ export function VictoryFx({
     let live = true;
     import("./victory").then((v) => {
       if (live && ref.current)
-        stop = v.mountVictory(ref.current, side, intense);
+        stop = v.mountVictory(ref.current, side, intense, settle);
     });
     return () => {
       live = false;
       stop?.();
     };
-  }, [side, intense]);
+  }, [side, intense, settle]);
   return (
     <canvas
       ref={ref}
-      className={"victoryFx " + (intense ? "intense" : "gentle")}
+      className={"victoryFx " + (intense && !settle ? "intense" : "gentle")}
       aria-hidden="true"
     />
   );
 }
 
+/** Kept out of victory.ts, which loads only when a game ends. */
+export const isVictorySide = (side: string | undefined): side is VictorySide =>
+  !!side && Object.hasOwn(winnerNames, side);
 /** Which side won on this verdict, when the verdict ended the game. */
 function verdictSide(winner: string | undefined): VictorySide | null {
-  return winner === "wolves" || winner === "villagers" ? winner : null;
+  return isVictorySide(winner) ? winner : null;
 }
 
 export function VerdictReveal({
@@ -249,7 +267,7 @@ export function VerdictReveal({
 
       <div className="verdictHead dealTitle">
         <small>✦　VERDICT · ROUND {verdict.round}　✦</small>
-        <h2 id={titleId}>{isDawn ? "ผลยามรุ่งเช้า" : "คำตัดสินของหมู่บ้าน"}</h2>
+        <h2 id={titleId}>{verdict.kind.startsWith("hunt_") ? "นัดสุดท้ายของนายพราน" : isDawn ? "ผลยามรุ่งเช้า" : "คำตัดสินของหมู่บ้าน"}</h2>
       </div>
 
       {flipped && winSide && <VictoryFx side={winSide} intense />}
@@ -349,11 +367,11 @@ function VerdictCardFace({
         </div>
         <small>✦　{meta.tag}　✦</small>
         <h3>{meta.headline}</h3>
-        <p>{meta.sub}</p>
+        <p>{verdict.specialNews || meta.sub}</p>
         <VerdictRole verdict={verdict} isDawnKill={isDawnKill} />
         {winSide && (
           <div className={"verdictRibbon win " + winSide}>
-            {winSide === "wolves" ? "หมาป่าชนะ" : "ชาวบ้านชนะ"}
+            {winnerNames[winSide]}ชนะ
           </div>
         )}
         <VerdictTally verdict={verdict} isDawn={verdict.kind.startsWith("dawn_")} />
@@ -362,7 +380,7 @@ function VerdictCardFace({
   );
 }
 
-/** The role of whoever fell or was exiled, which the rules show with the verdict. */
+/** The role of whoever fell or was exiled, shown only on the verdict that ends the game. */
 function VerdictRole({
   verdict,
   isDawnKill,

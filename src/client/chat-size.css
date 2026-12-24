@@ -1,0 +1,65 @@
+.chatGrip,
+.chatExpand {
+  display: none;
+}
+@media (max-width: 900px) {
+  .mobileChatSheet[data-open="true"] {
+    height: var(--chat-height, 60dvh);
+    max-height: none;
+    gap: 10px;
+    padding-top: 0;
+    overflow: hidden;
+  }
+  .mobileChatSheet[data-open="true"] > .chatGrip {
+    display: grid;
+    place-items: center;
+    flex: none;
+    height: 28px;
+    margin: 0 -16px -10px;
+    border-radius: 20px 20px 0 0;
+    cursor: ns-resize;
+    touch-action: none;
+  }
+  .chatGrip::before {
+    content: "";
+    width: 48px;
+    height: 5px;
+    border-radius: 99px;
+    background: #cbd8f3a6;
+  }
+  .chatGrip:hover::before,
+  .chatGrip:active::before {
+    background: var(--gold);
+  }
+  .chatGrip:focus-visible {
+    outline-offset: -4px;
+  }
+  .mobileChatSheet[data-open="true"] .chatHeading {
+    flex: none;
+    justify-content: flex-start;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .mobileChatSheet .chatExpand {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    min-height: 0;
+    margin-left: auto;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .mobileChatSheet .chatExpand svg {
+    width: 20px;
+    height: 20px;
+  }
+  .mobileChatSheet[data-open="true"] .log {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+  }
+  .mobileChatSheet[data-open="true"] form {
+    flex: none;
+  }
+}

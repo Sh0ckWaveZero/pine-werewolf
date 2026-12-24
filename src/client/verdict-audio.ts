@@ -1,3 +1,4 @@
+import type { VictorySide } from "./victory";
 import type { VerdictKind } from "../shared/game";
 import { sharedAudio } from "./audio-core";
 
@@ -175,7 +176,7 @@ export function playVerdictFlip(kind: VerdictKind, muted: boolean): void {
     return;
   }
 
-  if (kind === "vote_exile") {
+  if (kind === "vote_exile" || kind === "hunt_shot") {
     // Deep dramatic toll: D3 -> Bb2 + dark fifth overtone & muted thud
     scheduleNote(ctx, now + 0.03, 0.42, 146.83, 116.54, "triangle", 0.095, 0.012, 650);
     scheduleNote(ctx, now + 0.03, 0.36, 98, 65.41, "sine", 0.09, 0.008);
@@ -212,8 +213,23 @@ export function playSeatFlip(muted: boolean): void {
   src.stop(now + 0.08);
 }
 
+/** The smaller sides' stings: a melody, and a low drone for the sinister ones. */
+const stings: Record<
+  Exclude<VictorySide, "villagers" | "wolves">,
+  { notes: number[]; step: number; hold: number; wave: OscillatorType; bass?: number }
+> = {
+  // Organ-like fall in D minor.
+  vampires: { notes: [587.33, 554.37, 440, 349.23, 293.66], step: 0.17, hold: 1.2, wave: "sawtooth", bass: 73.42 },
+  // A music box, up and gently home.
+  lovers: { notes: [523.25, 659.26, 783.99, 1046.5, 987.77, 1046.5], step: 0.16, hold: 1.1, wave: "sine" },
+  // A slow whole-tone chant.
+  cult: { notes: [220, 246.94, 277.18, 311.13], step: 0.3, hold: 1.8, wave: "triangle", bass: 55 },
+  // A crooked little jig: the tanner got the last laugh.
+  tanner: { notes: [392, 466.16, 392, 311.13, 369.99, 392], step: 0.13, hold: 0.5, wave: "triangle" },
+};
+
 /** Victory sting for the side that won; plays after the verdict card flips. */
-export function playVictory(side: "villagers" | "wolves", muted: boolean): void {
+export function playVictory(side: VictorySide, muted: boolean): void {
   if (muted) return;
   const ctx = getVerdictAudioContext();
   if (!ctx || ctx.state === "closed") return;
@@ -229,6 +245,16 @@ export function playVictory(side: "villagers" | "wolves", muted: boolean): void 
     [880, 1108.73, 1318.51].forEach((f, i) => {
       scheduleNote(ctx, now + 0.55 + i * 0.09, 1.3, f, f, "sine", 0.04, 0.01);
     });
+    return;
+  }
+
+  if (side !== "wolves") {
+    const { notes, step, hold, wave, bass } = stings[side];
+    notes.forEach((f, i) => {
+      scheduleNote(ctx, now + i * step, hold, f, f, wave, 0.06, 0.02, 2200);
+      scheduleNote(ctx, now + i * step, hold, f * 2, f * 2, "sine", 0.02, 0.02);
+    });
+    if (bass) scheduleNote(ctx, now, 2.4, bass, bass, "sawtooth", 0.05, 0.2, 380);
     return;
   }
 
