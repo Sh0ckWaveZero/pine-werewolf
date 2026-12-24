@@ -130,7 +130,10 @@ type State = {
   introRemaining?: number;
   rev: number;
   round: number;
-  quietNight?: boolean;
+  /** GM only: whether the GM's night-time mic and camera reach the whole table. */
+  gmPublic?: boolean;
+  /** The tied players' ids, while a second ballot is open. */
+  runoff?: string[];
   left: number;
   remainingMs?: number;
   paused: boolean;
@@ -904,7 +907,11 @@ function openGameSocket(h: SocketHost) {
                 )
                 .map((p: Person) => p.id),
             ]
-          : undefined,
+          : m.gm && m.phase === "night" && !m.gmPublic
+            ? m.people
+                .filter((p: Person) => p.role === "wolf" && !p.dead && !p.bot)
+                .map((p: Person) => p.id)
+            : undefined,
         // A mic left open for public introductions must not carry into the
         // private wolf channel. Players can choose to turn it back on.
         stopWolfTracks,
@@ -1462,7 +1469,7 @@ function PhaseInfo({ s, room }: PhaseProps) {
         ) : (
           <Sun aria-hidden="true" />
         )}
-        {phases[s.phase]}
+        {s.runoff ? "โหวตใหม่" : phases[s.phase]}
       </span>
       {lobby ? (
         <span className="phaseMeta">
@@ -1574,7 +1581,7 @@ function PhaseGuide({ s, room, online }: PhaseProps) {
         choiceName: me?.choice ? playerNameOf(s, me.choice) : "",
         playerCount: players.length,
         seats,
-        quietNight: !!s.quietNight,
+        runoffNames: s.runoff?.map((id) => playerNameOf(s, id)),
       })
     : null;
   return (
@@ -1734,6 +1741,7 @@ function SeatRing({
               "seat" +
               (a?.id === s.id ? " self" : "") +
               (target ? " target" : "") +
+              (a && s.runoff && !s.runoff.includes(a.id) ? " notTied" : "") +
               (a?.dead ? " dead" : "") +
               (a && isSpeaking(a) ? " speaking" : "")
             }
@@ -1857,7 +1865,7 @@ function BoardFooter({
   setChoice: SetChoice;
   setConfirmKind: SetConfirmKind;
 }) {
-  const { me, players } = room;
+  const { me, players, act } = room;
   const enabled = (k: string) => mediaEnabled(s.id, k);
   return (
     <>
@@ -1893,6 +1901,22 @@ function BoardFooter({
             : enabled("audio")
               ? "เปิดไมค์ทีมแล้ว"
               : "กดไมค์เพื่อพูด หรือใช้แชตทีมหมาป่า"}
+        </div>
+      )}
+      {s.gm && s.phase === "night" && (
+        <div className="packNote gmVoice">
+          <span role="status">
+            {s.gmPublic
+              ? "ทุกคนได้ยินและเห็นคุณ"
+              : "เฉพาะหมาป่าได้ยินและเห็นคุณ"}
+          </span>
+          <button
+            type="button"
+            disabled={!online}
+            onClick={() => act("gmPublic", undefined, !s.gmPublic)}
+          >
+            {s.gmPublic ? "กลับไปคุยเฉพาะหมาป่า" : "ประกาศให้ทุกคนได้ยิน"}
+          </button>
         </div>
       )}
       <div className="controls">
@@ -2710,12 +2734,12 @@ function RulesModal({ setModal }: { setModal: SetModal }) {
       </p>
       <h2>กลางคืน</h2>
       <p>
-        คืนแรกเป็นคืนทำความรู้จัก หมาป่าได้รู้จักพวกกันและคุยกันได้ แต่ยังไม่มีใครลงมือและไม่มีใครตาย
-        ตั้งแต่คืนที่สอง หมาป่าปรึกษากันในแชตลับเพื่อเลือกเหยื่อ (ห้อง 6–8 คนมี 2 ตัว ตั้งแต่ 9 คนขึ้นไปมี 3 ตัว) หมอช่วยได้ 1 คน
+        ทุกบทลงมือได้ตั้งแต่คืนแรก หมาป่าล่า หมอปกป้อง และผู้หยั่งรู้ตรวจ จึงอาจมีคนตายตั้งแต่คืนแรก
+        หมาป่าปรึกษากันในแชตลับเพื่อเลือกเหยื่อ (ห้อง 6–8 คนมี 2 ตัว ตั้งแต่ 9 คนขึ้นไปมี 3 ตัว) หมอช่วยได้ 1 คน
         (ห้ามเลือกตัวเอง และห้ามเลือกคนเดิมสองคืนติดกัน) ผู้หยั่งรู้ตรวจได้ 1 คน ส่วนชาวบ้านที่เหลือรอรุ่งเช้า
       </p>
       <h2>กลางวัน</h2>
-      <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อโหวต ผู้ที่ได้คะแนนเกินครึ่งของบัตรที่ลงคะแนนจะถูกขับออก ถ้าเสมอหรือเสียงไม่ถึงครึ่งจะไม่มีใครถูกขับออก คนที่ตายจะถูกเปิดบทบาททันที</p>
+      <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อโหวต ผู้ที่ได้คะแนนเกินครึ่งของบัตรที่ลงคะแนนจะถูกขับออก ถ้าเสมอจะโหวตใหม่ 1 รอบ เลือกได้เฉพาะคนที่คะแนนเสมอกัน ถ้ายังเสมออีกหรือเสียงไม่ถึงครึ่งจะไม่มีใครถูกขับออก คนที่ถูกขับออกหรือถูกฆ่าจะไม่ถูกเปิดเผยบทบาทจนกว่าจะจบเกม</p>
       <p>
         ชาวบ้านชนะเมื่อกำจัดหมาป่าหมด หมาป่าชนะเมื่อเหลือจำนวนเท่ากับหรือมากกว่าฝ่ายชาวบ้าน
       </p>
@@ -3055,6 +3079,8 @@ function App() {
     setChoice("");
     setConfirmKind((v) => (v === "next" ? "" : v));
   }, [s?.rev, s?.id, online, s?.paused]);
+  // A question about ending one phase must not end the next one, such as a second ballot.
+  useEffect(() => setConfirmKind((kind) => (kind === "next" ? "" : kind)), [s?.rev]);
   useEffect(() => {
     if (!s) {
       setConfirmKind("");

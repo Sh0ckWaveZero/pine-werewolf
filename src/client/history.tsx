@@ -1,11 +1,10 @@
 import { useId, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
-import type { GmRound } from "../shared/game";
+import type { GmRound, GmVote } from "../shared/game";
 export type { GmRound };
 import "./history.css";
 
 type GmNight = NonNullable<GmRound["night"]>;
-type GmVote = NonNullable<GmRound["vote"]>;
 type HistoryRow = { term: string; lines: ReactNode[]; outcome?: boolean };
 
 const roleLabels: Record<string, string> = {
@@ -40,7 +39,6 @@ function groupByTarget(
 }
 
 function nightLines(night: GmNight): string[] {
-  if (night.quiet) return ["คืนแนะนำตัว · หมาป่ารู้จักกัน ไม่มีใครลงมือ"];
   const lines: string[] = [];
   for (const [target, names] of groupByTarget(night.wolves))
     lines.push(`หมาป่า · ${names.join(", ")} → ${target}`);
@@ -64,7 +62,6 @@ function nightLines(night: GmNight): string[] {
 }
 
 function dawnLine(night: GmNight): ReactNode {
-  if (night.quiet) return "ไม่มีใครตาย";
   if (night.killed)
     return (
       <>
@@ -130,15 +127,24 @@ function roundRows(round: GmRound, live: boolean): HistoryRow[] {
   } else if (!round.opening && live) {
     rows.push({ term: "คืน", lines: ["ยังไม่ประกาศผล"] });
   }
+  if (round.firstVote) {
+    rows.push({ term: "โหวต", lines: voteLines(round.firstVote) });
+    rows.push({
+      term: "ผลโหวต",
+      lines: [`เสมอ: ${round.firstVote.tied?.join(", ")} — โหวตใหม่`],
+      outcome: true,
+    });
+  }
+  const voteTerm = round.firstVote ? "โหวตใหม่" : "โหวต";
   if (round.vote) {
-    rows.push({ term: "โหวต", lines: voteLines(round.vote) });
+    rows.push({ term: voteTerm, lines: voteLines(round.vote) });
     rows.push({
       term: "ผลโหวต",
       lines: [voteOutcomeLine(round.vote)],
       outcome: true,
     });
   } else if (live && (round.night || round.opening)) {
-    rows.push({ term: "โหวต", lines: ["ยังไม่ประกาศผล"] });
+    rows.push({ term: voteTerm, lines: ["ยังไม่ประกาศผล"] });
   }
   if (round.left?.length)
     rows.push({ term: "ออกจากเกม", lines: [round.left.join(", ")] });

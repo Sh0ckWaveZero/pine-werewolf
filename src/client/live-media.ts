@@ -70,7 +70,7 @@ export class LiveMedia {
   private applyAudience(): void {
     const room = this.room;
     if (!room || !this.connected) return;
-    const key = this.audience ? [...this.audience].sort().join(",") : "*";
+    const key = this.audience ? "only:" + [...this.audience].sort().join(",") : "*";
     if (key === this.appliedAudience) return;
     this.appliedAudience = key;
     try {

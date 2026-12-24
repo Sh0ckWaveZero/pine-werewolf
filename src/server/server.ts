@@ -1,7 +1,7 @@
 import { Conference } from "./live-server";
 import { parseTrustedProxyIPs, resolveClientIP } from "./client-ip";
 import { CreationQuota } from "./creation-quota";
-import { Game, type GameSnapshot, type GmRound } from "../shared/game";
+import { Game, type GameSnapshot, type GmRound, type GmVote, type VoteRecord } from "../shared/game";
 import { DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS } from "../shared/roles";
 import type { ServerWebSocket } from "bun";
 import {
@@ -99,7 +99,7 @@ class Room {
     this.introUntil = 0;
     this.introPaused = false;
     this.introRemainingMs = 0;
-    this.game = new Game(this.players.map((a) => a.id), { openingDay: true, quietFirstNight: true });
+    this.game = new Game(this.players.map((a) => a.id), { openingDay: true });
     this.rev++;
     this.opened.clear();
     this.accepted.clear();
@@ -123,6 +123,8 @@ class Room {
   deadline = 0;
   /** Players who locked in their night action or vote; clears on every phase change. */
   locked = new Set<string>();
+  /** At night the GM's mic and camera reach only the wolves until the GM opens them to the table. */
+  gmPublic = false;
   allLockedSince = 0;
   pausedMs = 0;
   paused = false;
@@ -339,14 +341,14 @@ class Room {
             !this.game.dead.includes(p.id))))
     );
   }
-  /** What `viewer` may learn about `a`'s media: a night-time wolf with an open mic would give the role away. */
+  /** What `viewer` may learn about `a`'s media: a night-time wolf with an open mic would give the role away, and the GM may be talking to the wolves alone. */
   shownAllowed(a: Player, viewer: Player) {
     const ok = this.allowed(a);
     if (
       ok &&
       this.phase === "night" &&
-      a !== this.gm &&
       viewer !== this.gm &&
+      !(a === this.gm && this.gmPublic) &&
       (this.game?.roles[viewer.id] !== "wolf" ||
         this.game.dead.includes(viewer.id))
     )
@@ -368,6 +370,17 @@ class Room {
       target: who.target ? name(who.target) : undefined,
     });
     const fallen = (id: string) => ({ name: name(id), role: g.roles[id] });
+    const ballots = (vote: VoteRecord): GmVote => ({
+      votes: vote.votes.map((ballot) => ({
+        name: name(ballot.id),
+        target: name(ballot.target),
+      })),
+      abstained: vote.abstained.map(name),
+      skipped: vote.skipped.map(name),
+      exiled: vote.exiled ? fallen(vote.exiled) : undefined,
+      tied: vote.tied?.map(name),
+      noMajority: vote.noMajority,
+    });
     return g.history.map((round) => ({
       round: round.round,
       opening: round.opening,
@@ -378,19 +391,9 @@ class Room {
         killed: round.night.killed ? fallen(round.night.killed) : undefined,
         saved: round.night.saved,
         tie: round.night.tie?.map(name),
-        quiet: round.night.quiet,
       },
-      vote: round.vote && {
-        votes: round.vote.votes.map((ballot) => ({
-          name: name(ballot.id),
-          target: name(ballot.target),
-        })),
-        abstained: round.vote.abstained.map(name),
-        skipped: round.vote.skipped.map(name),
-        exiled: round.vote.exiled ? fallen(round.vote.exiled) : undefined,
-        tied: round.vote.tied?.map(name),
-        noMajority: round.vote.noMajority,
-      },
+      firstVote: round.firstVote && ballots(round.firstVote),
+      vote: round.vote && ballots(round.vote),
       left: round.left?.map(name),
     }));
   }
@@ -444,7 +447,7 @@ class Room {
               ? this.dealRemainingMs
             : undefined,
           round: g?.round,
-          quietNight: !!g?.quietNight,
+          gmPublic: gm ? this.gmPublic : undefined,
           left: this.left,
           remainingMs: this.remainingMs(),
           introRemaining: this.introUntil
@@ -466,11 +469,9 @@ class Room {
                 targetName: g.lastVerdict.targetId
                   ? this.describe(g.lastVerdict.targetId)
                   : undefined,
-                // Original rules: whoever dies, by wolves or by vote, is shown with their role.
+                // Whoever falls keeps their role secret until the game is over.
                 targetRole:
-                  (g.lastVerdict.kind === "dawn_kill" ||
-                    g.lastVerdict.kind === "vote_exile") &&
-                  g.lastVerdict.targetId
+                  g.phase === "end" && g.lastVerdict.targetId
                     ? g.roles[g.lastVerdict.targetId]
                     : undefined,
                 noMajority: g.lastVerdict.noMajority,
@@ -489,6 +490,7 @@ class Room {
           history: reveal ?? (gm && g ? this.gmHistory(g) : undefined),
           targets,
           voteProgress,
+          runoff: g?.runoff,
           canChat:
             !this.dealUntil &&
             !this.dealPaused &&
@@ -524,8 +526,7 @@ class Room {
               : gm ||
                   a === p ||
                   (g?.phase === "end" && g.winner) ||
-                  // The dead are shown with their roles, and wolves know their pack.
-                  dead.has(a.id) ||
+                  // Wolves know their pack. The dead stay hidden like everyone else.
                   (wolf && g?.roles[a.id] === "wolf")
                 ? g?.roles[a.id]
                 : undefined,
@@ -544,11 +545,12 @@ class Room {
   step() {
     this.rev++;
     this.locked.clear();
+    this.gmPublic = false;
     this.allLockedSince = 0;
     this.left = {
       deal: 0,
       intro: 0,
-      night: this.game?.quietNight ? 30 : 60,
+      night: 60,
       dawn: 10,
       day: daySeconds(this.size),
       vote: 30,
@@ -743,6 +745,8 @@ class Room {
           }
         }
         if (m.type === "next" && !this.paused) this.advance();
+        if (m.type === "gmPublic" && this.phase === "night")
+          this.gmPublic = !!m.value;
       }
       if (m.type === "mute")
         for (const a of this.players)
@@ -1115,6 +1119,7 @@ const server = Bun.serve<SocketData>({
             "pause",
             "extend",
             "next",
+            "gmPublic",
             "mute",
             "reset",
           ].includes(m.type)

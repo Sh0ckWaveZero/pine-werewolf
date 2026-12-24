@@ -414,7 +414,7 @@ try {
   const otherPages = [];
   for (const page of players) {
     await page.locator(".phaseGuide strong").waitFor({ timeout: 20_000 });
-    // Night 1 is the introduction night, so every guide reads the same: tell wolves apart by their own seat.
+    // The own seat names the role.
     const isWolf = (await page.locator(".self .seatRole.wolf").count()) > 0;
     (isWolf ? wolfPages : otherPages).push(page);
   }
@@ -463,7 +463,7 @@ try {
       );
     }),
   );
-  // Live tracks each page receives from other people: the GM for everyone, plus the other wolf for a wolf.
+  // Live tracks each page receives from other people: the GM and the other wolf for a wolf, nobody for the rest.
   const liveRemotes = (page) =>
     page.evaluate(() =>
       [...document.querySelectorAll(".seat video, .host video")].filter(
@@ -488,11 +488,11 @@ try {
   );
   await new Promise((resolve) => setTimeout(resolve, 4000));
   for (const page of otherPages)
-    assert.equal(await liveRemotes(page), 1, "non-wolf hears only the GM at night");
+    assert.equal(await liveRemotes(page), 0, "non-wolf receives nobody until the GM opens up");
   for (const page of wolfPages)
     assert.equal(await liveRemotes(page), 2, "wolf hears the GM and the other wolf");
   assert.equal(await liveRemotes(gm), 2, "GM hears both wolves");
-  // The fake mic plays a tone, so wolves and the GM see a speaking wolf seat. Other players must see no speaking seat (the GM tile may glow), or a wolf would be exposed.
+  // The fake mic plays a tone, so wolves and the GM see a speaking wolf seat. Other players must see no speaking seat, or a wolf would be exposed.
   const speakingSeats = (page) =>
     page.evaluate(
       () => document.querySelectorAll(".seat.speaking").length,
