@@ -1,5 +1,6 @@
 {
   "name": "pine-werewolf",
+  "version": "1.0.0",
   "packageManager": "bun@1.5.0",
   "private": true,
   "type": "module",

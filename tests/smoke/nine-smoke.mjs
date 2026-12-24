@@ -353,7 +353,7 @@ try {
     await page.waitForSelector(".room.lobby");
     await click(page, "พร้อมเล่น");
     await page
-      .getByRole("button", { name: "ยกเลิกพร้อม", exact: true })
+      .getByRole("button", { name: "พร้อมแล้ว · ยกเลิกพร้อม", exact: true })
       .waitFor();
     players.push(page);
   }

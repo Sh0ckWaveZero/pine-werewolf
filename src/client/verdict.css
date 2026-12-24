@@ -304,6 +304,26 @@ dialog.verdictDialog::backdrop {
   background: linear-gradient(135deg, #c8352b, #6b0f14);
   box-shadow: 0 0 22px #ff3b2e88;
 }
+.verdictRibbon.win.vampires {
+  color: #fff4dc;
+  background: linear-gradient(135deg, #a3163f, #4a0a24);
+  box-shadow: 0 0 22px #e0476e88;
+}
+.verdictRibbon.win.lovers {
+  color: #3b0a1c;
+  background: linear-gradient(135deg, #ffd3e1, #ff8fb4);
+  box-shadow: 0 0 22px #ff8fb488;
+}
+.verdictRibbon.win.cult {
+  color: #fff4dc;
+  background: linear-gradient(135deg, #6a3fd0, #2f1468);
+  box-shadow: 0 0 22px #b58cff88;
+}
+.verdictRibbon.win.tanner {
+  color: #fff4dc;
+  background: linear-gradient(135deg, #8a5024, #4a2810);
+  box-shadow: 0 0 22px #d99a5b88;
+}
 @media (prefers-reduced-motion: no-preference) {
   .verdictRibbon.win {
     animation: ribbonPop 0.9s cubic-bezier(0.2, 1.4, 0.4, 1) both;

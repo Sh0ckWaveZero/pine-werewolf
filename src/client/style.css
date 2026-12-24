@@ -546,10 +546,6 @@ header strong {
   justify-content: space-between;
   gap: 16px;
 }
-.day .board,
-.dawn .board {
-  background: #3250789c;
-}
 .phase {
   flex-wrap: wrap;
   justify-content: space-between;
@@ -734,26 +730,26 @@ header strong {
   width: max(100cqw, 150cqh);
   height: max(100cqh, 66.6667cqw);
   transform: translateX(-50%);
-  background: url(./roles.webp) var(--rx) var(--ry) / 200% 200% no-repeat;
+  background: var(--art, url(./roles.webp)) var(--art-x) var(--art-y) / 200% 200% no-repeat;
 }
 .seatRole.wolf {
-  --rx: 0%;
-  --ry: 0%;
+  --art-x: 0%;
+  --art-y: 0%;
   --tone: #ff594b;
 }
 .seatRole.seer {
-  --rx: 100%;
-  --ry: 0%;
+  --art-x: 100%;
+  --art-y: 0%;
   --tone: #dc99ff;
 }
 .seatRole.doctor {
-  --rx: 0%;
-  --ry: 100%;
+  --art-x: 0%;
+  --art-y: 100%;
   --tone: #59ffd1;
 }
 .seatRole.villager {
-  --rx: 100%;
-  --ry: 100%;
+  --art-x: 100%;
+  --art-y: 100%;
   --tone: #ffc05e;
 }
 .seatRole.deadCard .seatCardFace.front .seatRoleQuad,
@@ -971,7 +967,7 @@ aside input {
 }
 .chatEmpty {
   margin: auto;
-  color: #b7c2d688;
+  color: #b7c2d6;
   font-size: 13px;
 }
 @keyframes chatIn {
@@ -1105,7 +1101,8 @@ aside input {
   }
   .menu {
     width: 100%;
-    margin-bottom: max(65px, 9dvh);
+    /* Room for the footer, which takes two rows here. */
+    margin-bottom: max(105px, 9dvh);
   }
   main h1 {
     font-size: 12.6vw;
@@ -1258,7 +1255,7 @@ aside input {
     padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
     background: #0b1424f7; box-shadow: 0 0 0 100vmax #0009, 0 -12px 40px #0009;
   }
-  .mobileChatSheet[data-open="true"] > :not(.chatHeading):not(.log):not(form) { display: none; }
+  .mobileChatSheet[data-open="true"] > :not(.chatGrip):not(.chatHeading):not(.log):not(form) { display: none; }
   /* Game Master info lives behind the crown icon for players; the GM keeps it inline. */
   .mobileChatSheet[data-gm="false"] > .gmInfo { display: none; }
   .mobileChatSheet[data-info="true"] > :not(.gmInfo) { display: none; }
@@ -1350,7 +1347,7 @@ aside input {
 /* The GM's seat picker in the lobby. */
 .panel > .seatSizer { flex-direction: column; align-items: stretch; gap: 6px; }
 .seatSizer > span { font-size: 13px; font-weight: 600; color: #dbe5f4; }
-.seatSizer > div { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.seatSizer > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(36px, 1fr)); gap: 4px; }
 .seatSizer button { min-width: 0; min-height: 38px; padding: 4px 0; font-variant-numeric: tabular-nums; }
 .seatSizer button.on { color: #261b12; background: linear-gradient(115deg, #f9dfab, #eac07c); border-color: #ffe6b7; }
 /* Ballots in so far, the same for the whole table. */
@@ -1663,4 +1660,69 @@ aside input {
   color: #060d1b;
   background: var(--tone);
   font-size: 14px;
+}
+.whatsNew {
+  position: relative;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.whatsNew i {
+  position: absolute;
+  top: -2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff6a58;
+}
+dialog.newsModal {
+  width: min(560px, calc(100% - 32px));
+  overflow-y: auto;
+}
+.newsModal h1 {
+  text-align: center;
+}
+.newsModal > small {
+  color: #c4d0e4;
+}
+.newsModal ul {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 16px;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+.newsModal li::marker {
+  color: var(--gold);
+}
+.newsVersions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+.newsVersions button {
+  padding: 6px 14px;
+  border-radius: 999px;
+}
+.newsVersions [aria-pressed="true"] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.newsVersions small {
+  margin-left: 6px;
+}
+.newsFoot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 14px;
+  border-top: var(--border);
+}
+@media (max-width: 680px) {
+  footer {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
 }

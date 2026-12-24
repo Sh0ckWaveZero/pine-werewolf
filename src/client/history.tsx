@@ -7,12 +7,7 @@ import "./history.css";
 type GmNight = NonNullable<GmRound["night"]>;
 type HistoryRow = { term: string; lines: ReactNode[]; outcome?: boolean };
 
-const roleLabels: Record<string, string> = {
-  wolf: "หมาป่า",
-  seer: "ผู้หยั่งรู้",
-  doctor: "หมอ",
-  villager: "ชาวบ้าน",
-};
+import { roleLabels } from "../shared/roles";
 
 function roleSpan(role: string): ReactNode {
   return (
@@ -44,32 +39,34 @@ function nightLines(night: GmNight): string[] {
     lines.push(`หมาป่า · ${names.join(", ")} → ${target}`);
   for (const wolf of night.wolves)
     if (!wolf.target) lines.push(`${wolf.name} ไม่ได้เลือก`);
+  if (night.actions) lines.push(...night.actions);
   if (night.doctor)
     lines.push(
       night.doctor.target
-        ? `หมอ · ${night.doctor.name} ป้องกัน ${night.doctor.target}`
-        : `หมอ · ${night.doctor.name} ไม่ได้เลือก`,
+        ? `บอดี้การ์ด · ${night.doctor.name} ป้องกัน ${night.doctor.target}`
+        : `บอดี้การ์ด · ${night.doctor.name} ไม่ได้เลือก`,
     );
   if (night.seer)
     lines.push(
       night.seer.target
         ? night.seer.wolf === undefined
           ? `ผู้หยั่งรู้ · ${night.seer.name} ตรวจ ${night.seer.target}`
-          : `ผู้หยั่งรู้ · ${night.seer.name} ตรวจ ${night.seer.target} — ${night.seer.wolf ? "เป็นหมาป่า" : "ไม่ใช่หมาป่า"}`
+          : `ผู้หยั่งรู้ · ${night.seer.name} ตรวจ ${night.seer.target} — ${night.seer.wolf ? "เป็นฝ่ายล่า" : "ไม่ใช่ฝ่ายล่า"}`
         : `ผู้หยั่งรู้ · ${night.seer.name} ไม่ได้เลือก`,
     );
   return lines;
 }
 
 function dawnLine(night: GmNight): ReactNode {
+  if (night.fallen) return night.fallen.map(a => a.name + " · " + roleLabels[a.role]).join(", ") + " เสียชีวิต";
   if (night.killed)
     return (
       <>
         {night.killed.name} ตาย · {roleSpan(night.killed.role)}
       </>
     );
-  if (night.saved) return "ไม่มีใครตาย · หมอป้องกันทัน";
-  if (night.tie?.length) return "ไม่มีใครตาย · หมาป่าเสมอกัน";
+  if (night.saved) return "ไม่มีใครตาย · บอดี้การ์ดป้องกันทัน";
+  if (night.tie?.length) return "ไม่มีใครตาย · หมาป่าเลือกไม่ตรงกัน";
   // The wolves picked someone who then left, so they did choose although nobody died.
   if (night.wolves.some((wolf) => wolf.target)) return "ไม่มีใครตาย";
   return "ไม่มีใครตาย · หมาป่าไม่ได้เลือก";
@@ -87,10 +84,11 @@ function voteLines(vote: GmVote): string[] {
 }
 
 function voteOutcomeLine(vote: GmVote): ReactNode {
+  if (vote.spared) return vote.spared + " เป็นเจ้าชาย รอดจากการโหวต";
   if (vote.exiled)
     return (
       <>
-        {vote.exiled.name} ถูกขับออก · {roleSpan(vote.exiled.role)}
+        {vote.exiled.name} ถูกขับออก · {roleSpan(vote.exiled.role)}{vote.shot && " · ยิง " + vote.shot}
       </>
     );
   if (vote.tied?.length)
@@ -103,7 +101,7 @@ function summary(round: GmRound): string {
   const parts: string[] = [];
   if (round.night)
     parts.push(
-      round.night.killed ? round.night.killed.name + " ตาย" : "ไม่มีใครตาย",
+      round.night.fallen ? round.night.fallen.map(a => a.name).join(", ") + " ตาย" : round.night.killed ? round.night.killed.name + " ตาย" : "ไม่มีใครตาย",
     );
   if (round.vote)
     parts.push(
@@ -148,6 +146,7 @@ function roundRows(round: GmRound, live: boolean): HistoryRow[] {
   }
   if (round.left?.length)
     rows.push({ term: "ออกจากเกม", lines: [round.left.join(", ")] });
+  if (round.events?.length) rows.push({term:"เหตุการณ์",lines:round.events});
   return rows;
 }
 
@@ -191,7 +190,6 @@ function RoundCard({
       {open && (
         <dl
           id={bodyId}
-          role="region"
           aria-labelledby={headId}
           className="historyBody"
         >
@@ -237,7 +235,7 @@ export function History({
         ประวัติเกม
       </h2>
       <ul className="historyList">
-        {[...rounds].reverse().map((round, index) => (
+        {(reveal ? rounds : [...rounds].reverse()).map((round, index) => (
           <RoundCard
             key={roundKey(round)}
             round={round}

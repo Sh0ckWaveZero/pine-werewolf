@@ -288,7 +288,10 @@ try {
   assert.ok(!secondHead.includes("กำลังเล่น"));
   // Bot votes are random, so only check that the opening card names an outcome.
   await card(1).locator(".historyHead").click();
-  const outcome = await card(1).locator(".historyOutcome").textContent();
+  const outcomes = await card(1).locator(".historyOutcome").allTextContents();
+  assert.ok(outcomes.length === 1 || outcomes.length === 2);
+  if (outcomes.length === 2) assert.match(outcomes[0], /เสมอ.*โหวตใหม่/);
+  const outcome = outcomes.at(-1);
   await card(1).locator(".historyHead").click();
   assert.match(outcome, /ถูกขับออก|เสมอ|ไม่ถึงครึ่ง|คะแนน/);
 

@@ -89,7 +89,10 @@ try {
   }
   await me.locator(".seat.target > button", { hasText: "Seat 1" }).click();
   await click(me, "ยืนยัน");
-  await gm.getByText("โหวตแล้ว 1/8", { exact: true }).waitFor();
+  // The original rules need more than half of all eight seats, not of the ballots cast.
+  await wait(() => players.every((p) => p.s.runoff));
+  for (const p of players.slice(1, 5)) p.send("choose", { target: first });
+  await gm.getByText("โหวตแล้ว 5/8", { exact: true }).waitFor();
   await click(gm, "เปิดผลโหวต");
   await click(gm, "ยืนยัน");
   await gm.locator(".room.night, .room.end").waitFor();
