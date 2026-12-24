@@ -2,6 +2,16 @@
 export type Release = { version: string; date: string; items: string[]; note?: string };
 export const releases: [Release, ...Release[]] = [
   {
+    version: "1.2.0",
+    date: "24 ธันวาคม 2026",
+    items: [
+      "หน้า “วิธีเล่น” กว้างขึ้น แยกแท็บกติกากับบทบาท",
+      "ค้นหาบทและกรองตามฝ่ายได้",
+      "กดดูการ์ดใบเต็มของทุกบทได้จากคู่มือ",
+      "เปิดคู่มือแล้วเริ่มที่บนสุด และปุ่ม “เข้าใจแล้ว” อยู่บนจอตลอด",
+    ],
+  },
+  {
     version: "1.1.0",
     date: "24 ธันวาคม 2026",
     items: [

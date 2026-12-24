@@ -1,26 +1,33 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Square, Volume2 } from "lucide-react";
+import { BookOpen, LoaderCircle, Square, Volume2 } from "lucide-react";
 import { roleLabels, roleText, teamOf, teams, type Role, type Rules } from "../shared/roles";
 import { sharedAudio } from "./audio-core";
 import { playRoleReveal } from "./reveal-audio";
 import { roleGuides } from "./role-guide";
 
 const PLAY_ERROR = "เล่นเสียงพากย์ไม่สำเร็จ ลองกดอีกครั้ง";
-/** Ends the voice that is playing, so two characters never talk over each other. */
+type VoiceState = "idle" | "loading" | "playing";
+/** Ends the voice that is playing or loading, so two clips never download or overlap at once. */
 let stopCurrent: (() => void) | undefined;
 
-/** Plays the role's subtle reveal cue and its neural Thai voice clip. Call inside a tap for iOS autoplay rules. */
-function playRole(role: Role, onEnd: (problem?: string) => void) {
+/** Loads and plays one role's clip on demand inside a user tap (for iOS autoplay rules). */
+function playRole(
+  role: Role,
+  onState: (state: VoiceState) => void,
+  onEnd: (problem?: string) => void,
+) {
   stopCurrent?.();
   const ctx = sharedAudio();
   const stopSound = ctx ? playRoleReveal(ctx, role, 0.24) : undefined;
-  const clip = new Audio(`./assets/voices/${role}.mp3`);
-  clip.preload = "auto";
+  const clip = new Audio();
+  clip.preload = "none";
+  clip.src = `./assets/voices/${role}.mp3`;
   let ended = false;
   const finish = (problem?: string) => {
     if (ended) return;
     ended = true;
     clearTimeout(limit);
+    clip.onplaying = null;
     clip.onended = null;
     clip.onerror = null;
     if (stopCurrent === stop) stopCurrent = undefined;
@@ -30,45 +37,71 @@ function playRole(role: Role, onEnd: (problem?: string) => void) {
     finish();
     stopSound?.();
     clip.pause();
-    clip.currentTime = 0;
+    clip.removeAttribute("src");
+    clip.load();
   };
   const limit = setTimeout(stop, 20000);
   stopCurrent = stop;
+  onState("loading");
+  clip.onplaying = () => {
+    if (!ended) onState("playing");
+  };
   clip.onended = () => finish();
   clip.onerror = () => {
     stopSound?.();
     finish(PLAY_ERROR);
   };
-  clip.play().catch((err: unknown) => {
-    if (ended) return;
-    stopSound?.();
-    const msg = err instanceof Error && err.name === "AbortError" ? "" : PLAY_ERROR;
-    finish(msg);
-  });
+  clip.play().then(
+    () => {
+      if (!ended) onState("playing");
+    },
+    (err: unknown) => {
+      if (ended) return;
+      stopSound?.();
+      const msg = err instanceof Error && err.name === "AbortError" ? "" : PLAY_ERROR;
+      finish(msg);
+    },
+  );
   return stop;
 }
 
 /** Plays or stops the voice of one card. Never automatic: a card read aloud gives the role away. */
 export function VoiceButton({ role }: { role: Role }) {
-  const [playing, setPlaying] = useState(false);
+  const [state, setState] = useState<VoiceState>("idle");
   const [problem, setProblem] = useState("");
   const stop = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => stop.current?.(), []);
+  const active = state !== "idle";
   const toggle = () => {
-    if (playing) return stop.current?.();
+    if (active) return stop.current?.();
     setProblem("");
-    setPlaying(true);
-    stop.current = playRole(role, (trouble = "") => {
-      stop.current = undefined;
-      setPlaying(false);
-      setProblem(trouble);
-    });
+    stop.current = playRole(
+      role,
+      (next) => setState(next),
+      (trouble = "") => {
+        stop.current = undefined;
+        setState("idle");
+        setProblem(trouble);
+      },
+    );
   };
+  const label = state === "loading" ? "กำลังโหลด…" : state === "playing" ? "หยุดเสียง" : "ฟังเสียงพากย์";
   return (
     <>
-      <button type="button" className="voiceButton" onClick={toggle}>
-        {playing ? <Square aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
-        {playing ? "หยุดเสียง" : "ฟังเสียงพากย์"}
+      <button
+        type="button"
+        className={"voiceButton" + (active ? " is-playing" : "")}
+        aria-pressed={active}
+        onClick={toggle}
+      >
+        {state === "loading" ? (
+          <LoaderCircle className="spin" aria-hidden="true" />
+        ) : state === "playing" ? (
+          <Square aria-hidden="true" />
+        ) : (
+          <Volume2 aria-hidden="true" />
+        )}
+        {label}
         <span className="visually-hidden"> {roleLabels[role]}</span>
       </button>
       <small className="voiceProblem" role="status">{problem}</small>
@@ -76,7 +109,7 @@ export function VoiceButton({ role }: { role: Role }) {
   );
 }
 
-function GuideBody({ role }: { role: Role }) {
+export function GuideBody({ role }: { role: Role }) {
   const { when, tips, line } = roleGuides[role];
   return (
     <>
@@ -88,29 +121,6 @@ function GuideBody({ role }: { role: Role }) {
         ))}
       </ul>
     </>
-  );
-}
-
-/** One role in "วิธีเล่น": the summary is what the card does, the body is how to play it. */
-export function RoleGuideItem({ role, rules }: { role: Role; rules: Rules }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="roleGuide" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        <span className={"dealThumb " + role} aria-hidden="true" />
-        <span>
-          <strong>{roleLabels[role]}</strong>
-          <br />
-          {roleText(role, rules)}
-        </span>
-      </summary>
-      {open && (
-        <div className="guideBody">
-          <GuideBody role={role} />
-          <VoiceButton role={role} />
-        </div>
-      )}
-    </details>
   );
 }
 
