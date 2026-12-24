@@ -31,8 +31,6 @@ export type NightRecord = {
   saved?: boolean;
   /** The wolves split their votes, so nobody was bitten. */
   tie?: string[];
-  /** Night 1 under the introduction rule: wolves meet, nobody acts. */
-  quiet?: boolean;
 };
 export type VoteRecord = {
   votes: { id: string; target: string }[];
@@ -49,6 +47,8 @@ export type RoundRecord = {
   /** The vote played on day one, before night 1. */
   opening?: boolean;
   night?: NightRecord;
+  /** The tied ballot that led to a second one; `vote` then holds the second. */
+  firstVote?: VoteRecord;
   vote?: VoteRecord;
   /** Players who quit during this round. */
   left?: string[];
@@ -70,7 +70,6 @@ export type GameSnapshot = {
   seerInfo: Record<string, string>;
   verdictSeq: number;
   openingDay: boolean;
-  quietFirstNight: boolean;
   lastProtected?: string;
 };
 
@@ -85,17 +84,18 @@ export type GmRound = {
     killed?: { name: string; role: string };
     saved?: boolean;
     tie?: string[];
-    quiet?: boolean;
   };
-  vote?: {
-    votes: { name: string; target: string }[];
-    abstained: string[];
-    skipped: string[];
-    exiled?: { name: string; role: string };
-    tied?: string[];
-    noMajority?: boolean;
-  };
+  firstVote?: GmVote;
+  vote?: GmVote;
   left?: string[];
+};
+export type GmVote = {
+  votes: { name: string; target: string }[];
+  abstained: string[];
+  skipped: string[];
+  exiled?: { name: string; role: string };
+  tied?: string[];
+  noMajority?: boolean;
 };
 
 const ABSTAIN = 'abstain';
@@ -120,12 +120,10 @@ export class Game {
 
   /** True until the first vote ends: the game opens with a day, then night 1 follows. */
   private openingDay = false;
-  /** Night 1 is an introduction night: wolves meet, nobody acts and nobody dies. */
-  private readonly quietFirstNight: boolean;
   /** The doctor may not protect the same player on two nights in a row. */
   private lastProtected: string | undefined;
 
-  constructor(ids: string[], options: { openingDay?: boolean; quietFirstNight?: boolean } = {}) {
+  constructor(ids: string[], options: { openingDay?: boolean } = {}) {
     if (ids.length < MIN_PLAYERS || ids.length > MAX_PLAYERS) {
       throw new Error(`เกมนี้เล่นได้ ${MIN_PLAYERS}–${MAX_PLAYERS} คน`);
     }
@@ -139,8 +137,6 @@ export class Game {
     this.shuffle(rolePool);
     this.roles = Object.fromEntries(ids.map((id, index) => [id, rolePool[index]])) as Record<string, Role>;
     this.openingDay = options.openingDay ?? false;
-    this.quietFirstNight = options.quietFirstNight ?? false;
-    if (this.quietFirstNight && !this.openingDay) this.news = 'คืนแรก หมาป่ารู้จักกัน ยังไม่มีใครลงมือ';
     if (this.openingDay) {
       this.phase = 'day';
       this.news = 'เกมเริ่มแล้ว ช่วงกลางวันแรกเริ่มขึ้น';
@@ -165,7 +161,6 @@ export class Game {
       seerInfo: this.seerInfo,
       verdictSeq: this.verdictSeq,
       openingDay: this.openingDay,
-      quietFirstNight: this.quietFirstNight,
       lastProtected: this.lastProtected,
     });
   }
@@ -188,7 +183,6 @@ export class Game {
     }
     const game = new Game(snapshot.playerIds, {
       openingDay: snapshot.openingDay,
-      quietFirstNight: snapshot.quietFirstNight,
     });
     const ids = new Set(snapshot.playerIds);
     if (
@@ -218,9 +212,10 @@ export class Game {
     return game;
   }
 
-  /** True during the first night when the introduction rule is on. */
-  get quietNight(): boolean {
-    return this.quietFirstNight && this.round === 1 && this.phase === 'night';
+  /** The players a second ballot is between, while one is open. */
+  get runoff(): string[] | undefined {
+    const record = this.history[this.history.length - 1];
+    return this.phase === 'vote' && !record.vote ? record.firstVote?.tied : undefined;
   }
 
   /** Valid targets for this player's current action. */
@@ -229,7 +224,6 @@ export class Game {
     const alive = this.alivePlayers();
 
     if (this.phase === 'night') {
-      if (this.quietNight) return [];
       switch (this.roles[id]) {
         case 'wolf':
           return alive.filter((target) => this.roles[target] !== 'wolf');
@@ -243,8 +237,9 @@ export class Game {
     }
 
     if (this.phase === 'vote') {
+      const runoff = this.runoff;
       const candidates = alive.filter((target) =>
-        target !== id,
+        target !== id && (!runoff || runoff.includes(target)),
       );
       return [...candidates, ABSTAIN];
     }
@@ -352,49 +347,44 @@ export class Game {
       targetId: killed ? killTarget : undefined,
     };
 
-    let nightRecord: NightRecord;
-    if (this.quietNight) {
-      nightRecord = { wolves: [], quiet: true };
-    } else {
-      nightRecord = {
-        wolves: alive
-          .filter((id) => this.roles[id] === 'wolf')
-          .map((id) => {
-            const target = this.choices[id];
-            return target === undefined ? { id } : { id, target };
-          }),
-      };
-      if (doctorId) {
-        const target = this.choices[doctorId];
-        nightRecord.doctor = target === undefined ? { id: doctorId } : { id: doctorId, target };
-      }
-      if (seerId) {
-        // A target who left mid-night gives the seer no answer, so none is recorded.
-        nightRecord.seer = inspectedTarget === undefined
-          ? { id: seerId }
-          : alive.includes(inspectedTarget)
-            ? { id: seerId, target: inspectedTarget, wolf: this.roles[inspectedTarget] === 'wolf' }
-            : { id: seerId, target: inspectedTarget };
-      }
-      if (killed && killTarget) nightRecord.killed = killTarget;
-      if (killTarget && killTarget === protectedTarget) nightRecord.saved = true;
-      const tieTargets: string[] = [];
-      if (!killTarget && wolfVotes.length > 0) {
-        const tally = new Map<string, number>();
-        for (const target of wolfVotes) tally.set(target, (tally.get(target) ?? 0) + 1);
-        let highScore = 0;
-        for (const [target, score] of tally) {
-          if (score > highScore) {
-            highScore = score;
-            tieTargets.length = 0;
-            tieTargets.push(target);
-          } else if (score === highScore) {
-            tieTargets.push(target);
-          }
+    const nightRecord: NightRecord = {
+      wolves: alive
+        .filter((id) => this.roles[id] === 'wolf')
+        .map((id) => {
+          const target = this.choices[id];
+          return target === undefined ? { id } : { id, target };
+        }),
+    };
+    if (doctorId) {
+      const target = this.choices[doctorId];
+      nightRecord.doctor = target === undefined ? { id: doctorId } : { id: doctorId, target };
+    }
+    if (seerId) {
+      // A target who left mid-night gives the seer no answer, so none is recorded.
+      nightRecord.seer = inspectedTarget === undefined
+        ? { id: seerId }
+        : alive.includes(inspectedTarget)
+          ? { id: seerId, target: inspectedTarget, wolf: this.roles[inspectedTarget] === 'wolf' }
+          : { id: seerId, target: inspectedTarget };
+    }
+    if (killed && killTarget) nightRecord.killed = killTarget;
+    if (killTarget && killTarget === protectedTarget) nightRecord.saved = true;
+    const tieTargets: string[] = [];
+    if (!killTarget && wolfVotes.length > 0) {
+      const tally = new Map<string, number>();
+      for (const target of wolfVotes) tally.set(target, (tally.get(target) ?? 0) + 1);
+      let highScore = 0;
+      for (const [target, score] of tally) {
+        if (score > highScore) {
+          highScore = score;
+          tieTargets.length = 0;
+          tieTargets.push(target);
+        } else if (score === highScore) {
+          tieTargets.push(target);
         }
       }
-      if (tieTargets.length >= 2) nightRecord.tie = tieTargets;
     }
+    if (tieTargets.length >= 2) nightRecord.tie = tieTargets;
     this.currentRound().night = nightRecord;
     this.choices = {};
   }
@@ -422,9 +412,26 @@ export class Game {
       }
     }
 
+    const voteRecord: VoteRecord = {
+      // Keep a ballot even when its target left mid-vote; the tally above ignores it.
+      votes: alive.flatMap((id) => {
+        const target = this.choices[id];
+        return target !== undefined && target !== ABSTAIN ? [{ id, target }] : [];
+      }),
+      abstained: alive.filter((id) => this.choices[id] === ABSTAIN),
+      skipped: alive.filter((id) => this.choices[id] === undefined),
+    };
+
     const voteRound = this.round;
     // A player is exiled only with more than half of the ballots cast (abstentions do not count).
     const majority = leaders.length === 1 && highScore * 2 > votes.length;
+    // The first tie of the day goes back to the voters once, between the tied players only.
+    if (leaders.length > 1 && !this.runoff) {
+      this.currentRound().firstVote = { ...voteRecord, tied: [...leaders] };
+      this.news = `คะแนนเสมอกัน (${leaders.join(', ')}) คนละ ${highScore} เสียง โหวตใหม่อีก 1 รอบ`;
+      this.choices = {};
+      return;
+    }
     if (majority) {
       const expelled = leaders[0];
       this.dead.push(expelled);
@@ -458,15 +465,6 @@ export class Game {
       };
     }
 
-    const voteRecord: VoteRecord = {
-      // Keep a ballot even when its target left mid-vote; the tally above ignores it.
-      votes: alive.flatMap((id) => {
-        const target = this.choices[id];
-        return target !== undefined && target !== ABSTAIN ? [{ id, target }] : [];
-      }),
-      abstained: alive.filter((id) => this.choices[id] === ABSTAIN),
-      skipped: alive.filter((id) => this.choices[id] === undefined),
-    };
     if (majority) voteRecord.exiled = leaders[0];
     else if (leaders.length > 1) voteRecord.tied = [...leaders];
     else if (leaders.length === 1) voteRecord.noMajority = true;

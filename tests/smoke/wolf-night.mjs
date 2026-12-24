@@ -14,6 +14,14 @@ try {
     const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await p.addInitScript(() => {
       window.playbacks = new Set();
+      window.peers = [];
+      const Peer = window.RTCPeerConnection;
+      window.RTCPeerConnection = class extends Peer {
+        constructor(...args) {
+          super(...args);
+          window.peers.push(this);
+        }
+      };
       const originalPlay = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function () {
         if (this.tagName === "AUDIO") window.playbacks.add(this);
@@ -120,6 +128,43 @@ try {
     );
   }
   console.log("PASS wolf-only voice and chat with GM");
+
+  // The GM's mic starts wolves-only, opens to the table on request, and closes again.
+  // Counts audio arriving over the network, so hiding it in the page is not enough to pass.
+  const voices = (p) =>
+    p.evaluate(async () => {
+      const received = async () => {
+        const bytes = new Map();
+        for (const [i, pc] of window.peers.entries())
+          for (const r of (await pc.getStats()).values())
+            if (r.type === "inbound-rtp" && r.kind === "audio")
+              bytes.set(i + r.id, r.bytesReceived);
+        return bytes;
+      };
+      const before = await received();
+      await new Promise((done) => setTimeout(done, 1500));
+      const after = await received();
+      return [...after].filter(([id, n]) => n > (before.get(id) ?? 0)).length;
+    });
+  async function expectVoices(label, wolfCount, otherCount) {
+    await gm.waitForTimeout(2500);
+    const heard = {
+      wolves: await Promise.all(wolves.map(voices)),
+      others: await Promise.all(others.map(voices)),
+    };
+    console.log(label, JSON.stringify(heard));
+    assert.ok(heard.wolves.every((n) => n === wolfCount), label);
+    assert.ok(heard.others.every((n) => n === otherCount), label);
+  }
+  await gm.locator(".mediaControls button").first().click();
+  await expectVoices("gm private", 2, 0);
+  await gm.screenshot({ path: "/tmp/gm-voice-private.png" });
+  await click(gm, "ประกาศให้ทุกคนได้ยิน");
+  await expectVoices("gm public", 2, 1);
+  await gm.screenshot({ path: "/tmp/gm-voice-public.png" });
+  await click(gm, "กลับไปคุยเฉพาะหมาป่า");
+  await expectVoices("gm private again", 2, 0);
+  console.log("PASS GM night voice reaches the wolves only until opened");
 } finally {
   await browser.close();
 }

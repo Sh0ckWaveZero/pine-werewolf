@@ -9,7 +9,8 @@ export type PhaseGuideInput = {
   playerCount: number;
   /** Seats in the room, the GM not included. */
   seats: number;
-  quietNight?: boolean;
+  /** The tied players, while a second ballot is open. */
+  runoffNames?: string[];
 };
 
 export type PhaseGuide = {
@@ -65,18 +66,6 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
   }
   switch (i.phase) {
     case "night": {
-      if (i.quietNight) {
-        const wolf = i.role === "wolf" && !i.dead;
-        return {
-          tone: "wait",
-          title: "คืนแรก · ทำความรู้จัก",
-          hint: i.gm
-            ? "ไม่มีใครลงมือคืนนี้ หมาป่าได้คุยกัน เมื่อพร้อมกดประกาศผล"
-            : wolf
-              ? "ทักทายพวกพ้องผ่านแชตลับหรือไมค์ ไม่มีใครตายในคืนนี้"
-              : "คืนแรกยังไม่มีใครลงมือ รอฟ้าสาง",
-        };
-      }
       if (i.gm) {
         return {
           tone: "wait",
@@ -115,6 +104,20 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
           : "พูดคุยผ่านแชตหรือกล้อง แล้วเตรียมโหวตคัดออก",
       };
     case "vote":
+      if (i.runoffNames && (i.gm || !i.choiceName)) {
+        const names = i.runoffNames.join(", ");
+        return i.gm
+          ? {
+              tone: "wait",
+              title: "คะแนนเสมอ · โหวตใหม่อีกรอบ",
+              hint: `ผู้เล่นกำลังเลือกระหว่าง ${names} เมื่อพร้อมกดเปิดผลโหวต`,
+            }
+          : {
+              tone: "act",
+              title: "คะแนนเสมอ · โหวตใหม่อีกรอบ",
+              hint: `เลือกได้เฉพาะ ${names} หรือข้ามโหวต ถ้ายังไม่มีใครได้เกินครึ่ง จะไม่มีใครถูกขับออก`,
+            };
+      }
       if (i.gm) {
         return {
           tone: "wait",

@@ -1611,6 +1611,14 @@ aside input {
   font-weight: 600;
   color: #ffc08f;
 }
+/* A second ballot is between the tied seats, so the others step back. */
+.seat.notTied {
+  opacity: 0.4;
+}
+.gmVoice button {
+  min-height: 44px;
+  margin-top: 6px;
+}
 
 /* The seer's latest result: private, so it sits with the board where it is seen at dawn. */
 .seerResult {

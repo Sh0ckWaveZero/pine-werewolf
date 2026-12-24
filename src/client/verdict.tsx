@@ -362,7 +362,7 @@ function VerdictCardFace({
   );
 }
 
-/** The role of whoever fell or was exiled, which the rules show with the verdict. */
+/** The role of whoever fell or was exiled, shown only on the verdict that ends the game. */
 function VerdictRole({
   verdict,
   isDawnKill,
