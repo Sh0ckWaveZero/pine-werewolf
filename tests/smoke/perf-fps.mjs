@@ -39,8 +39,12 @@ try {
   await wait(() => gm.s.people.filter((a) => a.opened).length === 8);
   for (const p of players) p.send("ack");
   await page.getByRole("button", { name: "รับทราบ", exact: true }).click();
-  await wait(() => gm.s.phase === "night", 4000);
+  await wait(() => gm.s.phase === "day");
   const adv = async (ph) => { gm.send("next"); await wait(() => gm.s.phase === ph); };
+  await adv("vote");
+  await adv("night");
+  await page.locator("dialog.verdictDialog[open] .verdictClose").click();
+  await page.locator("dialog.verdictDialog[open]").waitFor({ state: "detached" });
   await adv("dawn");
   await page.locator("dialog.verdictDialog[open]").waitFor();
   await page.locator(".verdictBack").click();
@@ -60,5 +64,5 @@ try {
   await page.waitForTimeout(1500);
   const r2 = [];
   for (let i = 0; i < 3; i++) r2.push(await sample(3000));
-  console.log("1360x820 fps", JSON.stringify(r2)); await page.screenshot({ path: process.env.OUT + "-fire.png" });
-} catch (e) { console.error("ERR", e.message.split("\n")[0]); } finally { await browser.close(); process.exit(0); }
+  console.log("1360x820 fps", JSON.stringify(r2)); await page.screenshot({ path: out + "-fire.png" });
+} catch (e) { console.error("ERR", e.message.split("\n")[0]); process.exitCode = 1; } finally { await browser.close(); process.exit(); }

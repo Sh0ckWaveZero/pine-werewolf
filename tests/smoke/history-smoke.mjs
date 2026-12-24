@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { closeRunoff } from "./close-runoff.mjs";
 const origin = (process.env.ORIGIN || "http://127.0.0.1:3210").replace(
   /\/$/,
   "",
@@ -86,15 +87,22 @@ try {
   assert.deepEqual(gm.s.history, [opening]);
   for (const p of players) assert.equal(p.s.history, undefined);
 
-  // Night 1 only introduces the wolves to each other: nobody may act, so the GM
-  // moves the game on. The game opens with a day, so this is still round 1.
-  await wait(() => gm.s.quietNight === true);
-  for (const p of [gm, ...players]) assert.equal(p.s.targets.length, 0);
+  // Nobody acts on night 1, so the GM moves the game on. The game opens with a
+  // day, so this is still round 1.
+  const idle = (roleName) =>
+    gm.s.people
+      .filter((a) => a.role === roleName && !a.dead)
+      .map((a) => ({ name: a.name }));
+  const idleNight = {
+    wolves: idle("wolf"),
+    ...(idle("doctor").length && { doctor: idle("doctor")[0] }),
+    ...(idle("seer").length && { seer: idle("seer")[0] }),
+  };
   gm.send("next");
   await wait(() => [gm, ...players].every((p) => p.s.phase === "dawn"));
   assert.deepEqual(gm.s.history, [
     opening,
-    { round: 1, night: { wolves: [], quiet: true } },
+    { round: 1, night: idleNight },
   ]);
   assert.equal(gm.s.people.filter((a) => a.dead).length, 1);
 
@@ -123,7 +131,7 @@ try {
   await wait(() => [gm, ...players].every((p) => p.s.phase === "night"));
   const round1 = {
     round: 1,
-    night: { wolves: [], quiet: true },
+    night: idleNight,
     vote: {
       votes: [
         { name: ballotCasters[0].name, target: lead.name },
@@ -139,7 +147,7 @@ try {
   assert.deepEqual(gm.s.history, [opening, round1]);
   assert.equal(gm.s.round, 2);
 
-  // Night 2 is the first night with actions. The night ends by itself once every
+  // Everyone acts on night 2. The night ends by itself once every
   // acting player has chosen and locked in.
   const actors = players.filter((p) => p.s.targets.length);
   const victimId = gm.s.people.find((a) => a.role === "villager" && !a.dead).id;
@@ -264,6 +272,7 @@ try {
   await playerPage.waitForSelector(".room.vote");
   await click(gmPage, "เปิดผลโหวต");
   await click(gmPage, "ยืนยัน");
+  await closeRunoff(gmPage);
   await playerPage.waitForSelector(".room.night");
   await click(gmPage, "ประกาศผล");
   await click(gmPage, "ยืนยัน");
@@ -271,20 +280,22 @@ try {
   await card(1).waitFor();
   assert.ok((await card(0).getAttribute("class")).includes("open"));
   assert.ok((await card(0).locator(".historyHead").textContent()).includes("รอบ 1"));
-  // Night 1 only introduces the wolves, so the round 1 card lists no choices.
-  const quietBody = await card(0).locator(".historyBody").textContent();
-  assert.ok(quietBody.includes("คืนแนะนำตัว"));
-  assert.ok(!quietBody.includes("ไม่ได้เลือก"));
+  // Bots act from night 1, so the round 1 card already lists the wolves.
+  const firstNight = await card(0).locator(".historyBody").textContent();
+  assert.ok(firstNight.includes("หมาป่า ·"));
   const secondHead = await card(1).locator(".historyHead").textContent();
   assert.ok(secondHead.includes("กลางวันแรก"));
   assert.ok(!secondHead.includes("กำลังเล่น"));
   // Bot votes are random, so only check that the opening card names an outcome.
   await card(1).locator(".historyHead").click();
-  const outcome = await card(1).locator(".historyOutcome").textContent();
+  const outcomes = await card(1).locator(".historyOutcome").allTextContents();
+  assert.ok(outcomes.length === 1 || outcomes.length === 2);
+  if (outcomes.length === 2) assert.match(outcomes[0], /เสมอ.*โหวตใหม่/);
+  const outcome = outcomes.at(-1);
   await card(1).locator(".historyHead").click();
   assert.match(outcome, /ถูกขับออก|เสมอ|ไม่ถึงครึ่ง|คะแนน/);
 
-  // Night 2 is the first with actions. Bots may finish it by themselves before
+  // Two votes and two kills can already end the game here. Bots may finish night 2 before
   // the human player acts, so only press the night button while it is still night.
   await click(gmPage, "เริ่มพูดคุย");
   await click(gmPage, "ยืนยัน");
@@ -294,12 +305,13 @@ try {
   await playerPage.waitForSelector(".room.vote");
   await click(gmPage, "เปิดผลโหวต");
   await click(gmPage, "ยืนยัน");
-  await playerPage.waitForSelector(".room.night, .room.dawn");
+  await closeRunoff(gmPage);
+  await playerPage.waitForSelector(".room.night, .room.dawn, .room.end");
   if (await playerPage.locator(".room.night").count()) {
     await click(gmPage, "ประกาศผล");
     await click(gmPage, "ยืนยัน");
   }
-  await playerPage.waitForSelector(".room.dawn");
+  await playerPage.waitForSelector(".room.dawn, .room.end");
   await card(2).waitFor();
   assert.ok((await card(0).locator(".historyHead").textContent()).includes("รอบ 2"));
   assert.ok((await card(0).getAttribute("class")).includes("open"));
@@ -418,7 +430,7 @@ try {
     await dialog.locator(".historyRound").count(),
   );
   const text = await dialog.innerText();
-  assert.ok(text.includes("คืนแนะนำตัว"));
+  assert.ok(text.includes("หมาป่าไม่ได้เลือก"));
   assert.ok(text.includes("ถูกขับออก"));
   // A chat after the game must not close the reveal.
   others[0].send("chat", { text: "gg" });

@@ -27,6 +27,10 @@ export type RoomSnapshot = {
   code: string;
   /** Seats at the table. Absent in snapshots written before seats became adjustable. */
   size?: number;
+  deck?: number;
+  /** Absent in rooms saved before the original rules existed. */
+  rules?: import("../shared/roles").Rules;
+  counts?: import("../shared/roles").Counts;
   phase: string;
   gm: SavedPlayer;
   players: SavedPlayer[];

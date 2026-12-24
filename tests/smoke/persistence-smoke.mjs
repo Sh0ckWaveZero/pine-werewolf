@@ -155,7 +155,10 @@ try {
   gm.send("pause");
   await wait(() => !gm.s.paused, "unpause");
   gm.send("next");
-  await wait(() => player.s.phase === "night", "advance after restart");
+  // The bots vote at random: a tie opens a second ballot, which the GM closes too.
+  await wait(() => gm.s.phase === "night" || gm.s.runoff, "advance after restart");
+  if (gm.s.runoff) gm.send("next");
+  await wait(() => player.s.phase === "night", "night after restart");
   await wait(() => gm.s.phase === "night", "GM history");
   const history = gm.s.history;
   await restart();

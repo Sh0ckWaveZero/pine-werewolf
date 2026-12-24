@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from "react";
 import "./reveal.css";
+import { RoleReview } from "./role-voice";
 import { HoloLayers, startGyro } from "./holo";
 import {
   playDealCue,
@@ -21,14 +22,10 @@ type Seat = {
   accepted?: boolean;
   opened?: boolean;
 };
-const details: Record<string, string[]> = {
-  wolf: ["Werewolf", "หมาป่า", "ร่วมกับฝูงเลือกเหยื่อหนึ่งคนในแต่ละคืน"],
-  seer: ["Seer", "ผู้หยั่งรู้", "ตรวจผู้เล่นหนึ่งคนในแต่ละคืนว่าเป็นหมาป่าหรือไม่"],
-  doctor: ["Doctor", "หมอ", "ปกป้องหนึ่งคนต่อคืน เลือกตัวเองหรือคนเดิมสองคืนติดไม่ได้"],
-  villager: ["Villager", "ชาวบ้าน", "จับพิรุธและโหวตหาหมาป่าในตอนกลางวัน"],
-};
-export function RoleCard({ role }: { role: string }) {
-  const [en, th, text] = details[role];
+import { details, roleText, type Role, type Rules } from "../shared/roles";
+export function RoleCard({ role, rules }: { role: string; rules: Rules }) {
+  const [en, th] = details[role as Role];
+  const text = roleText(role as Role, rules);
   return (
     <div className={"tarot holoCard " + role}>
       <HoloLayers />
@@ -59,6 +56,7 @@ export function Deal({
   players,
   me,
   gm,
+  rules,
   act,
   audio,
   bell,
@@ -67,6 +65,7 @@ export function Deal({
   players: Seat[];
   me: Seat;
   gm: boolean;
+  rules: Rules;
   act: (action: string) => void;
   audio: RefObject<AudioContext | null>;
   bell: ReactNode;
@@ -142,7 +141,7 @@ export function Deal({
       return playRoleReveal(audio.current, me.role);
   }, [me.role, me.accepted, audio]);
   return (
-    <section className="deal">
+    <section className="deal" role="main">
       <div className="dealSound">{bell}</div>
       <div className="dealTitle">
         <small>✦　WEREWOLF　✦</small>
@@ -153,7 +152,7 @@ export function Deal({
       ) : gm ? (
         <DealList players={players} />
       ) : (
-        <PlayerDeal me={me} act={act} audio={audio} />
+        <PlayerDeal rules={rules} me={me} act={act} audio={audio} />
       )}
       <DealFoot time={time} ready={ready} gm={gm} me={me} act={act} />
     </section>
@@ -184,7 +183,7 @@ function DealList({ players }: { players: Seat[] }) {
           )}
           <strong>
             {a.name}
-            {a.role && <small>{details[a.role][1]}</small>}
+            {a.role && <small>{details[a.role as Role][1]}</small>}
           </strong>
           <span>
             {a.bot || a.accepted
@@ -202,10 +201,12 @@ function DealList({ players }: { players: Seat[] }) {
 /** The player's own card: face down until tapped, then their role. */
 function PlayerDeal({
   me,
+  rules,
   act,
   audio,
 }: {
   me: Seat;
+  rules: Rules;
   act: (action: string) => void;
   audio: RefObject<AudioContext | null>;
 }) {
@@ -227,7 +228,9 @@ function PlayerDeal({
           {me.accepted ? "รอผู้เล่นคนอื่น" : "แตะเพื่อพลิกการ์ด"}
         </button>
       ) : (
-        <RoleCard role={me.role} />
+        <RoleReview role={me.role as Role} rules={rules}>
+          <RoleCard role={me.role} rules={rules} />
+        </RoleReview>
       )}
     </div>
   );

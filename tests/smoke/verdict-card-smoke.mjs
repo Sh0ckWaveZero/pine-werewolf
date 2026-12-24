@@ -1,4 +1,5 @@
 import { chromium } from "playwright-core";
+import { closeRunoff } from "./close-runoff.mjs";
 import assert from "node:assert/strict";
 
 // The verdict card: a player's opens by itself, the GM's only on request, and both turn and close.
@@ -46,6 +47,7 @@ try {
   await guest.locator(".seat:not(.self) > button").first().click();
   await click(guest, "ยืนยัน");
   await click(guest, "ยืนยันโหวต");
+  await closeRunoff(gm);
 
   // A player's card opens by itself.
   const card = guest.locator("dialog.verdictDialog[open]");

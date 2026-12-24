@@ -1,4 +1,5 @@
 import { chromium } from "playwright-core";
+import { closeRunoff } from "./close-runoff.mjs";
 const browser = await chromium.launch({
   channel: "chrome",
   args: [
@@ -75,6 +76,7 @@ try {
   await p.waitForSelector(".room.vote");
   await click(gm, "เปิดผลโหวต");
   await click(gm, "ยืนยัน");
+  await closeRunoff(gm);
   await p.waitForSelector(".room.night");
   await p.waitForFunction(
     () => !document.querySelector(".self video").srcObject.getTracks().length,
@@ -91,6 +93,7 @@ try {
   await p.screenshot({ path: "/tmp/playing.png", fullPage: true });
   await click(gm, "เปิดผลโหวต");
   await click(gm, "ยืนยัน");
+  await closeRunoff(gm);
   console.log("passed");
 } finally {
   await browser.close();

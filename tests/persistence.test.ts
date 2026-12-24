@@ -8,7 +8,7 @@ import { RoomPersistence, type RoomSnapshot } from "../src/server/persistence";
 
 function sample(): RoomSnapshot {
   const ids = Array.from({ length: 8 }, (_, index) => "player-" + index);
-  const game = new Game(ids, { openingDay: true, quietFirstNight: true });
+  const game = new Game(ids, { openingDay: true });
   game.next();
   game.choose(ids[0], ids[1]);
   return {
