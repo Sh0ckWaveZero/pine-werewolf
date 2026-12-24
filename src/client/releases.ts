@@ -2,6 +2,11 @@
 export type Release = { version: string; date: string; items: string[]; note?: string };
 export const releases: [Release, ...Release[]] = [
   {
+    version: "1.2.1",
+    date: "24 ธันวาคม 2026",
+    items: ["รูปตัวอย่างตอนแชร์ลิงก์เป็นชื่อเกมและจำนวนผู้เล่นปัจจุบัน"],
+  },
+  {
     version: "1.2.0",
     date: "24 ธันวาคม 2026",
     items: [
