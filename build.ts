@@ -18,8 +18,14 @@ function asset(ext: string, kind: "entry-point" | "asset") {
   return "./assets/" + basename(file.path);
 }
 
+const styles = result.outputs
+  .filter((out) => out.path.endsWith(".css") && out.kind === "asset")
+  .sort((a, b) => Number(basename(b.path).startsWith("main-")) - Number(basename(a.path).startsWith("main-")))
+  .map((out) => `<link rel="stylesheet" href="./assets/${basename(out.path)}" />`)
+  .join("\n    ");
+
 const html = (await Bun.file("index.html").text())
-  .replace("<!-- app-style -->", `<link rel="stylesheet" href="${asset(".css", "asset")}" />`)
+  .replace("<!-- app-style -->", styles)
   .replace("<!-- app-script -->", `<script type="module" src="${asset(".js", "entry-point")}"></script>`);
 
 await rm("dist", { recursive: true, force: true });

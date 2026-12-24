@@ -1,4 +1,6 @@
 import React, {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -72,7 +74,8 @@ import { Intro } from "./intro";
 import { SeasonCanvas, SeasonPicker, useSeason } from "./season-picker";
 import { phaseGuide } from "./phase-guide";
 import { releases } from "./releases";
-import { RoleGuideItem, RoleReview } from "./role-voice";
+import { RoleReview } from "./role-voice";
+const RoleCatalog = lazy(() => import("./role-catalog"));
 import { reconnectDelay } from "./reconnect";
 import { installAudioUnlock, sharedAudio } from "./audio-core";
 import { playDealCue } from "./reveal-audio";
@@ -2928,23 +2931,37 @@ function WhatsNewModal({ setModal }: { setModal: SetModal }) {
 }
 function RulesModal({ rules, setModal }: { rules: Rules; setModal: SetModal }) {
   const original = rules === "original";
+  const [tab, setTab] = useState<"rules" | "roles">("rules");
   return (
     <ModalDialog
       key="rules"
-      className="modal"
+      className="modal rulesModal"
       labelledBy="rulesTitle"
       onClose={() => setModal("")}
     >
-      <button
-        type="button"
-        className="close"
-        title="ปิด"
-        aria-label="ปิด"
-        onClick={() => setModal("")}
-      >
-        <X aria-hidden="true" />
-      </button>
-      <h1 id="rulesTitle">วิธีเล่น · {rulesNames[rules]}</h1>
+      <header className="rulesHead">
+        <h1 id="rulesTitle">วิธีเล่น · {rulesNames[rules]}</h1>
+        <button type="button" className="close" title="ปิด" aria-label="ปิด" onClick={() => setModal("")}>
+          <X aria-hidden="true" />
+        </button>
+        <div className="rulesTabs" role="group" aria-label="หัวข้อ">
+          {/* Focus starts up here: focusing a button at the end would open the guide scrolled to the bottom. */}
+          <button type="button" data-autofocus="" aria-pressed={tab === "rules"} onClick={() => setTab("rules")}>
+            กติกา
+          </button>
+          <button type="button" aria-pressed={tab === "roles"} onClick={() => setTab("roles")}>
+            บทบาท {ROLES.length} บท
+          </button>
+        </div>
+      </header>
+      {/* The key gives each tab its own scroll position, starting at the top. */}
+      <section key={tab} className="rulesBody" aria-label={tab === "rules" ? "กติกา" : "บทบาท"} tabIndex={0}>
+        {tab === "roles" ? (
+          <Suspense fallback={<p className="roleLoading">กำลังโหลดคู่มือบทบาท…</p>}>
+            <RoleCatalog rules={rules} />
+          </Suspense>
+        ) : (
+          <div className="rulesText">
       <p>
         ผู้สร้างห้องเป็น Moderator (GM) โดยอัตโนมัติ ไม่ได้รับการ์ดและไม่นับเป็นผู้เล่น โอนหน้าที่ให้ผู้เล่นในห้องรอเพื่อสลับที่กันได้ GM เลือกจำนวนที่นั่ง {MIN_PLAYERS}–{MAX_PLAYERS} ได้ ส่งลิงก์ให้ผู้เล่น หรือเติมบอต
         แล้วเริ่มเมื่อทุกที่นั่งพร้อม
@@ -2959,30 +2976,21 @@ function RulesModal({ rules, setModal }: { rules: Rules; setModal: SetModal }) {
         {original && " ทั้งฝูงต้องเลือกเหยื่อคนเดียวกัน ถ้าเลือกไม่ตรงกันจะไม่มีใครตาย จากนั้นแม่มดตื่น 20 วินาทีเพื่อเลือกใช้ยา ช่วงนี้มีทุกคืนถ้าชุดไพ่มีแม่มดหรือคนเมา แม้แม่มดจะตายแล้ว "}
         หากลูกหมาป่าตาย ให้ฝูงเลือกเหยื่อต่างกันเพื่อโจมตีได้สองคนในคืนถัดไป หากเหลือหมาป่าตัวเดียวให้เลือกสองที่นั่งต่อกัน
       </p>
-      <h2>บทบาททั้ง {ROLES.length} บท</h2>
-      <p>แตะบทเพื่อดูวิธีเล่นและฟังเสียงพากย์</p>
-      {teams.map((name, team) => (
-        <section key={name} aria-label={"ฝ่าย" + name}>
-          <h3>ฝ่าย{name}</h3>
-          {ROLES.filter((r) => teamOf(r) === team).map((r) => (
-            <RoleGuideItem key={r} role={r} rules={rules} />
-          ))}
-        </section>
-      ))}
-      <p>{original ? "ห้ามทุกคนบอกใบ้หรือพูดถึงสมาคมลับ" : "สมาชิกสมาคมลับห้ามบอกใบ้หรือเปิดเผยตัว"} เมื่อ Moderator ระบุผู้ละเมิด สมาชิกที่เหลือจะลงมติลับในคืนถัดไป ต้องมีเสียงลงโทษเกินครึ่งของผู้มีสิทธิ์ ผู้ถูกลงโทษตายและแพ้ทันที</p>
       <h2>กลางวัน</h2>
       <p>คุยกันเพื่อหาหมาป่า แล้วแตะที่นั่งเพื่อโหวต ผู้ที่ได้คะแนนเกินครึ่งของ{original ? "ผู้มีสิทธิ์โหวตทั้งหมด" : "น้ำหนักคะแนนที่ลง"}จะถูกขับออก{original && " การข้ามโหวตจึงนับเป็นการไว้ชีวิต"} ถ้าเสมอจะโหวตใหม่ 1 รอบ เลือกได้เฉพาะคนที่คะแนนเสมอกัน ถ้ายังเสมออีกหรือเสียงไม่ถึงครึ่งจะไม่มีใครถูกขับออก คนที่ถูกขับออกหรือถูกฆ่าจะไม่ถูกเปิดเผยบทบาทจนกว่าจะจบเกม ยกเว้นเจ้าชายที่รอดครั้งแรก</p>
       <p>
         {original && "เมื่อนายพรานตายจะมีเวลา 30 วินาทีเลือกยิงก่อนตัดสินผลแพ้ชนะ "}ตรวจผู้ชนะตามลำดับ ช่างฟอกหนังที่ถูก{original ? "ฆ่า" : "โหวตออก"} → คู่รักต่างฝ่ายสองคนสุดท้าย → ลัทธิที่ชวนทุกคนสำเร็จ → แวมไพร์อย่างน้อยครึ่งโต๊ะ → หมาป่าอย่างน้อยครึ่งโต๊ะ → ชาวบ้านเมื่อกำจัดฝ่ายล่ากับผู้นำลัทธิหมด
       </p>
-      <button
-        type="button"
-        className="gold"
-        data-autofocus=""
-        onClick={() => setModal("")}
-      >
-        เข้าใจแล้ว
-      </button>
+      <h2>สมาคมลับ</h2>
+      <p>{original ? "ห้ามทุกคนบอกใบ้หรือพูดถึงสมาคมลับ" : "สมาชิกสมาคมลับห้ามบอกใบ้หรือเปิดเผยตัว"} เมื่อ Moderator ระบุผู้ละเมิด สมาชิกที่เหลือจะลงมติลับในคืนถัดไป ต้องมีเสียงลงโทษเกินครึ่งของผู้มีสิทธิ์ ผู้ถูกลงโทษตายและแพ้ทันที</p>
+          </div>
+        )}
+      </section>
+      <div className="rulesFoot">
+        <button type="button" className="gold" onClick={() => setModal("")}>
+          เข้าใจแล้ว
+        </button>
+      </div>
     </ModalDialog>
   );
 }
