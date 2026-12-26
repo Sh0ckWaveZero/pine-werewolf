@@ -1,0 +1,56 @@
+.nightCall {
+  padding: 4px 6px;
+}
+.nightCall h2 {
+  font-size: 20px;
+  color: var(--gold);
+}
+.nightCall p {
+  margin-top: 4px;
+  font-size: 18px;
+  line-height: 1.6;
+}
+.nightCall ul,
+.nightCall ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.nightCall .nobody {
+  font-size: 14px;
+  color: #c4d0e4;
+}
+.nightCall ol {
+  color: #93a2bd;
+}
+.nightCall ol [aria-current] {
+  color: var(--gold);
+  font-weight: 700;
+}
+/* On the GM's board only the seats that are awake stay lit. */
+.seat.asleep > button:first-child {
+  opacity: 0.35;
+}
+@media (max-width: 680px) {
+  .nightCall p {
+    font-size: 16px;
+  }
+}
+/* A GM on a phone wakes role after role, so the button stays under the thumb. */
+@media (max-width: 900px) {
+  .room.night .panel > .gold {
+    position: fixed;
+    z-index: 15;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+  }
+  .room.night:has(.nightCall) {
+    padding-bottom: 76px;
+  }
+}

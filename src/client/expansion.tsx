@@ -1,3 +1,5 @@
+import { SceneSound } from "./scene-sound";
+import { SkyScene, SceneSkip } from "./sky-scene";
 import { useEffect, useState, useRef } from "react";
 import { Sparkles } from "lucide-react";
 import {
@@ -108,9 +110,10 @@ function Sky({ phase }: { phase: string }) {
       className={"skyChange " + phase}
       aria-label="เปลี่ยนช่วงเวลา"
     >
-      <i aria-hidden="true" />
+      <SkyScene />
       <strong>{phase === "night" ? "พระจันทร์ขึ้น" : "พระอาทิตย์ขึ้น"}</strong>
-      <button onClick={() => ref.current?.close()}>ข้าม</button>
+      <SceneSkip onSkip={() => ref.current?.close()} />
+      <SceneSound scene={phase === "night" ? "night" : "dawn"} />
     </dialog>
   );
 }

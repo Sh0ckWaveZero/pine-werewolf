@@ -1,3 +1,4 @@
+import { playNight } from "./night.mjs";
 import assert from "node:assert/strict";
 const origin = process.env.ORIGIN || "http://127.0.0.1:3447";
 const sockets = [];
@@ -79,16 +80,28 @@ try {
   assert.equal(hag.s.signal, "ใช่");
   await advance("vote");
   await advance("night");
+  // The masons meet when the GM wakes them, not before.
+  assert.equal(m2.s.info, "");
+  assert.equal(gm.s.call, "cupid");
+  await playNight(gm, wait, { stopAt: "mason" });
+  await wait(() => m2.s.awake);
+  assert.equal(hag.s.awake, false);
   assert.ok(m2.s.info.includes(m1.s.people.find((a) => a.id === m1.s.id).name));
   assert.equal(m2.s.trial, m1.s.id);
   assert.equal(hag.s.trial, undefined);
   m2.send("jury", undefined, true);
-  hag.send("choose", wolf.s.id);
-  wolf.send("choose", cursed.s.id);
-  await wait(
-    () => m2.s.juryVote && gm.s.people.filter((a) => a.choice).length === 2,
-  );
-  await advance("dawn");
+  await wait(() => m2.s.juryVote);
+  const picks = { hag: [hag, wolf.s.id], wolf: [wolf, cursed.s.id] };
+  await playNight(gm, wait, {
+    act: async (call) => {
+      const [p, target] = picks[call] ?? [];
+      if (!p) return;
+      await wait(() => p.s.awake);
+      p.send("choose", target);
+      await wait(() => gm.s.people.find((a) => a.id === p.s.id).choice === target);
+    },
+  });
+  await wait(() => [gm, ...players].every((p) => p.s.phase === "dawn"));
   assert.ok(m1.s.lost);
   assert.ok(wolf.s.away);
   assert.ok(!wolf.s.canChat);

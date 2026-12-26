@@ -1,18 +1,5 @@
-// Runs only against an explicitly configured remote LiveKit project.
-import { RoomServiceClient } from "livekit-server-sdk";
-const {
-  LIVEKIT_URL: url,
-  LIVEKIT_API_KEY: key,
-  LIVEKIT_API_SECRET: secret,
-} = process.env;
-if (!url?.startsWith("wss://") || !key || !secret)
-  throw Error("ตั้งค่า LiveKit Cloud ใน .env.cloud ก่อนเปิดห้องออนไลน์");
-const client = new RoomServiceClient(
-  url.replace(/^wss:/, "https:"),
-  key,
-  secret,
-);
-await client.listRooms(["ww-connectivity-check"]);
+// Opens the game to the internet through a temporary Cloudflare tunnel.
+export {};
 const port = Number(process.env.PORT || 3230);
 const tunnel = Bun.spawn(
   [

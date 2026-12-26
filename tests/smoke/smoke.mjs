@@ -1,10 +1,9 @@
+import { playNightPage } from "./night.mjs";
 import { chromium } from "playwright-core";
 import { closeRunoff } from "./close-runoff.mjs";
 const browser = await chromium.launch({
   channel: "chrome",
   args: [
-    "--use-fake-device-for-media-stream",
-    "--use-fake-ui-for-media-stream",
     "--enable-unsafe-swiftshader",
   ],
 });
@@ -37,35 +36,9 @@ try {
   await click(p, "เข้าห้อง");
   await click(p, "พร้อมเล่น");
   await click(gm, "เติมบอตให้ครบ 8 คน");
-  await click(p, "กล้อง");
-  await click(p, "ไมค์");
-  await gm.waitForFunction(
-    () => document.querySelector(".seat video")?.videoWidth > 0,
-  );
-  console.log("received camera");
-  await gm.waitForFunction(() =>
-    document
-      .querySelector(".seat video")
-      ?.srcObject?.getAudioTracks()
-      .some((t) => !t.muted),
-  );
-  console.log("received audio");
+  await gm.locator(".discordPanel").waitFor();
   await gm.screenshot({ path: "/tmp/lobby.png" });
-  await gm.waitForFunction(
-    () => document.querySelector(".seat video").style.opacity === "1",
-  );
-  await click(p, "กล้อง");
-  await gm.waitForFunction(
-    () => document.querySelector(".seat video").style.opacity === "0",
-  );
-  await click(p, "กล้อง");
-  await gm.waitForFunction(
-    () => document.querySelector(".seat video").style.opacity === "1",
-  );
-  await click(gm, "กล้อง");
-  await p.waitForFunction(
-    () => document.querySelector(".host video").videoWidth > 0,
-  );
+  await p.screenshot({ path: "/tmp/lobby-mobile.png" });
   await click(gm, "เริ่มเกม");
   await p.waitForSelector(".prologue");
   await gm.getByRole("button", { name: "ข้ามบทนำ" }).click();
@@ -78,11 +51,10 @@ try {
   await click(gm, "ยืนยัน");
   await closeRunoff(gm);
   await p.waitForSelector(".room.night");
-  await p.waitForFunction(
-    () => !document.querySelector(".self video").srcObject.getTracks().length,
-  );
-  await click(gm, "ประกาศผล");
-  await click(gm, "ยืนยัน");
+  await gm.locator(".discordPanel", { hasText: "ปิดไมค์ทุกคน" }).waitFor();
+  if (await p.locator(".discordPanel").count()) throw Error("a player sees the GM's mute list");
+  await gm.screenshot({ path: "/tmp/night-gm.png" });
+  await playNightPage(gm);
   // The GM gets no pop-up card, only a highlighted replay button.
   await gm.locator(".verdictReplay.fresh").waitFor();
   await click(gm, "เริ่มพูดคุย");

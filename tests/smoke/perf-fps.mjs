@@ -1,3 +1,4 @@
+import { playNight } from "./night.mjs";
 import { chromium } from "playwright-core";
 const origin = process.env.ORIGIN || "http://127.0.0.1:3246";
 const out = process.env.OUT || "/tmp/verdict";
@@ -45,7 +46,7 @@ try {
   await adv("night");
   await page.locator("dialog.verdictDialog[open] .verdictClose").click();
   await page.locator("dialog.verdictDialog[open]").waitFor({ state: "detached" });
-  await adv("dawn");
+  await playNight(gm, wait);
   await page.locator("dialog.verdictDialog[open]").waitFor();
   await page.locator(".verdictBack").click();
   await page.getByRole("button", { name: /^รับทราบ/ }).click();

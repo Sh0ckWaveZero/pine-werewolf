@@ -1,3 +1,4 @@
+import { playNightPage } from "./night.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const origin = process.env.ORIGIN || "http://127.0.0.1:3447";
@@ -95,11 +96,22 @@ try {
   };
   const wolf = by["หมาป่า"], witch = by["แม่มด"], hunter = by["นายพราน"];
   await clear(wolf.p);
-  await witch.p.getByText("แม่มด · รอถึงตาคุณ").waitFor();
+  await witch.p.getByText("GM กำลังปลุกหมาป่า").waitFor();
+  await gm.locator(".nightCall h2", { hasText: "ปลุกหมาป่า" }).waitFor();
+  await gm.screenshot({ path: "/tmp/night-call-gm.png" });
+  // On a phone the wake button is on screen without scrolling.
+  const size = gm.viewportSize();
+  await gm.setViewportSize({ width: 390, height: 844 });
+  await gm.waitForTimeout(400);
+  const wakeButton = await gm.locator(".panel > .gold").boundingBox();
+  assert.ok(wakeButton.y > 700 && wakeButton.y + wakeButton.height <= 844, JSON.stringify(wakeButton));
+  await gm.screenshot({ path: "/tmp/night-call-phone.png" });
+  await gm.setViewportSize(size);
+  await witch.p.screenshot({ path: "/tmp/night-asleep.png" });
   await seat(wolf.p, hunter.name).click();
   await click(wolf.p, "ยืนยัน");
   await gm.locator(".seat", { hasText: wolf.name }).getByText("→ " + hunter.name).waitFor();
-  await step("ประกาศผล");
+  await step("ปลุกแม่มด");
   await clear(witch.p);
   await witch.p.getByText("แม่มด · เลือกใช้ยา").waitFor();
   const save = witch.p.getByRole("button", { name: "ใช้ยาช่วย " + hunter.name });

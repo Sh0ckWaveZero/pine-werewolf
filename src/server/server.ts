@@ -1,9 +1,9 @@
+import { callOf, nightCalls } from "../shared/night";
 import { POWER } from "./app.js";
-import { Conference } from "./live-server";
 import { parseTrustedProxyIPs, resolveClientIP } from "./client-ip";
 import { CreationQuota } from "./creation-quota";
 import { Game, type GameSnapshot, type GmRound, type GmVote, type VoteRecord } from "../shared/game";
-import { DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS, decks, deckError, roleCountsFor, ROLES, type Counts, type Role, type Rules, isWolf, roleLabels } from "../shared/roles";
+import { daySeconds, DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS, decks, deckError, roleCountsFor, ROLES, type Counts, type Role, type Rules, isWolf, roleLabels } from "../shared/roles";
 import type { ServerWebSocket } from "bun";
 import {
   RoomPersistence,
@@ -11,23 +11,18 @@ import {
   type SavedPlayer,
 } from "./persistence";
 type SocketData = {
-  external?: boolean;
   clientIP?: string;
   room?: Room;
   p?: Player;
 };
 type Socket = ServerWebSocket<SocketData>;
 type Player = {
-  camera?: boolean;
-  joined?: boolean;
-  lastTicket?: number;
   id: string;
   name: string;
   token: string;
   ws?: Socket;
   bot: boolean;
   ready: boolean;
-  mute: boolean;
   /** Quit mid-game: the seat stays until the room resets, but the session is dead. */
   left?: boolean;
 };
@@ -59,30 +54,8 @@ const make = (name: string, bot = false): Player => ({
   token: crypto.randomUUID(),
   bot,
   ready: bot,
-  mute: false,
 });
-/** Twelve voices need longer than eight: the day grows by half a minute per seat above eight. */
-const daySeconds = (seats: number) => 180 + 30 * Math.max(0, seats - DEFAULT_PLAYERS);
 class Room {
-  conference = new Conference();
-  authorize(p: Player, joined = false) {
-    const socket = p.ws;
-    if (!socket) return;
-    this.conference.sync(
-      p.id,
-      this.allowed(p),
-      (ok) => {
-        if (socket === p.ws)
-          socket.send(JSON.stringify({ type: "mediaStatus", ok }));
-      },
-      joined,
-      !this.away(p),
-    );
-  }
-  drop(p: Player) {
-    this.conference.drop(p.id);
-    p.joined = false;
-  }
   players: Player[] = [];
   /** Seats at the table, GM not included. Fixed once the game starts. */
   size = DEFAULT_PLAYERS;
@@ -128,8 +101,10 @@ class Room {
   deadline = 0;
   /** Players who locked in their night action or vote; clears on every phase change. */
   locked = new Set<string>();
-  /** At night the GM's mic and camera reach only the wolves until the GM opens them to the table. */
-  gmPublic = false;
+  /** The step of the first day's role introduction: the welcome, one per role, the closing words. The clock stands still meanwhile. */
+  tour?: number;
+  /** Which of tonight's calls is on. */
+  call = 0;
   allLockedSince = 0;
   pausedMs = 0;
   paused = false;
@@ -195,13 +170,14 @@ class Room {
       token: player.token,
       bot: player.bot,
       ready: player.ready,
-      mute: player.mute,
       left: player.left,
     });
     const snapshot: RoomSnapshot = {
       version: 1,
       code: this.code,
       size: this.size, deck: this.deck, counts: this.counts, rules: this.rules,
+      tour: this.tour,
+      call: this.call,
       phase: this.phase,
       gm: savePlayer(this.gm),
       players: this.players.map(savePlayer),
@@ -303,9 +279,6 @@ class Room {
       throw new Error("Invalid saved room");
     const restorePlayer = (saved: SavedPlayer): Player => ({
       ...saved,
-      camera: false,
-      joined: false,
-      lastTicket: 0,
       ws: undefined,
     });
     const room = new Room(snapshot.code, restorePlayer(snapshot.gm));
@@ -318,7 +291,9 @@ class Room {
     room.rev = snapshot.rev;
     room.left = snapshot.left;
     room.pausedMs = snapshot.remainingMs;
-    room.paused = !!room.game && room.game.phase !== "end" && snapshot.phase !== "deal";
+    room.paused = !!room.game && room.game.phase !== "end" && snapshot.phase !== "deal" && snapshot.tour === undefined;
+    room.tour = snapshot.tour;
+    room.call = snapshot.call ?? 0;
     room.deadline = 0;
     if (room.paused) room.left = Math.ceil(room.pausedMs / 1000);
     room.introPaused = snapshot.phase === "intro";
@@ -338,35 +313,12 @@ class Room {
     const powers = this.game?.powers;
     return this.phase !== "end" && powers?.exiled === p.id && !powers.recalled && !this.game?.dead.includes(p.id);
   }
-  allowed(p: Player) {
-    if (this.dealUntil || this.dealPaused || this.away(p)) return false;
-    return (
-      p === this.gm ||
-      (!p.mute &&
-        (this.phase === "end" ||
-          this.phase === "lobby" ||
-          (["day", "vote"].includes(this.phase) && this.game?.powers.silenced !== p.id &&
-            !this.game?.dead.includes(p.id)) ||
-          // Wolves talk among themselves at night. Their tracks are limited to wolves and the GM.
-          (this.phase === "night" &&
-            isWolf(this.game?.roles[p.id]) &&
-            !this.game?.dead.includes(p.id))))
+  /** The people the GM keeps muted on Discord while the rest of the table talks. */
+  silent() {
+    const g = this.game;
+    return this.players.filter(
+      (a) => !a.bot && (g?.dead.includes(a.id) || g?.powers.silenced === a.id || this.away(a)),
     );
-  }
-  /** What `viewer` may learn about `a`'s media: a night-time wolf with an open mic would give the role away, and the GM may be talking to the wolves alone. */
-  shownAllowed(a: Player, viewer: Player) {
-    if (this.away(viewer)) return false;
-    const ok = this.allowed(a);
-    if (
-      ok &&
-      this.phase === "night" &&
-      viewer !== this.gm &&
-      !(a === this.gm && this.gmPublic) &&
-      (!isWolf(this.game?.roles[viewer.id]) ||
-        this.game?.dead.includes(viewer.id))
-    )
-      return false;
-    return ok;
   }
   describe(text = "") {
     return this.players.reduce(
@@ -438,7 +390,6 @@ class Room {
     const dead = new Set(g?.dead ?? []);
     for (const p of this.all) {
       if (!p.ws) continue;
-      if (p.joined) this.authorize(p);
       const gm = p === this.gm,
         wolf = isWolf(g?.roles[p.id]),
         alive = !dead.has(p.id);
@@ -453,13 +404,14 @@ class Room {
         (alive || g.shooter === p.id) &&
         !gm &&
         ["night", "vote", "hunt"].includes(this.phase)
-          ? g.targets(p.id)
+          ? this.asleep(p.id) ? [] : g.targets(p.id)
           : [];
       p.ws.send(
         JSON.stringify({
           type: "state",
           code: this.code,
           size: this.size, deck: this.deck, counts: this.counts, rules: this.rules,
+          silent: gm ? this.silent().map((a) => a.name) : undefined,
           power: gm && !g ? POWER : undefined,
           away,
           blockedVote: powers?.exiled === p.id && this.phase !== "end",
@@ -490,7 +442,13 @@ class Room {
               ? this.dealRemainingMs
             : undefined,
           round: g?.round,
-          gmPublic: gm ? this.gmPublic : undefined,
+          timeUp: this.timeUp,
+          tour: this.tour,
+          call: this.called,
+          calls: gm && this.phase === "night" ? this.calls : undefined,
+          awake: this.phase === "night" && alive && !gm ? !this.asleep(p.id) : undefined,
+          canTour: gm && this.openingDay ? true : undefined,
+          allLocked: gm ? this.allLocked() : undefined,
           left: this.left,
           remainingMs: this.remainingMs(),
           introRemaining: this.introUntil
@@ -531,7 +489,7 @@ class Room {
                 winner: g.lastVerdict.winner,
               }
             : undefined,
-          info: g && !gm && !this.dealUntil && !this.dealPaused ? this.describe(g.info(p.id)) : "",
+          info: g && !gm && !this.dealUntil && !this.dealPaused ? this.describe(this.met(live?.roles[p.id]) ? g.info(p.id) : "") : "",
           history: reveal ?? (gm && g ? this.gmHistory(g) : undefined),
           targets,
           voteProgress,
@@ -543,7 +501,7 @@ class Room {
             !this.introUntil &&
             !this.introPaused &&
             (this.phase === "night"
-              ? !!wolf && alive
+              ? gm || (wolf && alive && !this.asleep(p.id))
               : !["dawn", "hunt"].includes(this.phase) && (alive || this.phase === "end")),
           chat: away ? [] : this.chat.filter((c) => !c.secret || gm || (wolf && alive)),
           people: this.all.map((a) => ({
@@ -552,9 +510,6 @@ class Room {
             online: !!a.ws || a.bot,
             bot: a.bot,
             ready: a.ready,
-            camera: a.camera && this.shownAllowed(a, p),
-            mute: a.mute,
-            allowed: this.shownAllowed(a, p),
             dead: dead.has(a.id),
             fate: g?.fate[a.id],
             opened:
@@ -574,10 +529,10 @@ class Room {
                   (g?.phase === "end" && g.winner) ||
                   // Wolves know their pack. The dead stay hidden like everyone else.
                   ghost ||
-                  (live?.roles[p.id] === "vampire" && live.roles[a.id] === "vampire") ||
-                  (wolf && isWolf(g?.roles[a.id])) ||
+                  (this.met("vampire") && live?.roles[p.id] === "vampire" && live.roles[a.id] === "vampire") ||
+                  (this.met("wolf") && wolf && isWolf(g?.roles[a.id])) ||
                   // Under the original rules the pack also knows its minion.
-                  (wolf && live?.original && live.roles[a.id] === "minion")
+                  (this.met("wolf") && wolf && live?.original && live.roles[a.id] === "minion")
                 ? g?.roles[a.id]
                 : undefined,
             choice:
@@ -601,12 +556,13 @@ class Room {
   step() {
     this.rev++;
     this.locked.clear();
-    this.gmPublic = false;
+    this.tour = undefined;
     this.allLockedSince = 0;
+    this.call = 0;
     this.left = {
       deal: 0,
       intro: 0,
-      night: this.game?.powers.brew ? 20 : 60,
+      night: this.callSeconds,
       dawn: 10,
       day: daySeconds(this.size),
       vote: 30,
@@ -655,7 +611,6 @@ class Room {
   }
   /** Take a non-GM player out for good. Mid-game they forfeit and stay as a dead seat until reset. */
   leave(p: Player) {
-    this.drop(p);
     this.locked.delete(p.id);
     const g = this.game;
     if (!g) {
@@ -686,7 +641,6 @@ class Room {
       }
     }
     p.ws = undefined;
-    p.camera = false;
     this.broadcast();
   }
   /** True when every live player with an action has chosen and locked in (bots count as locked, at least one human must act). */
@@ -695,6 +649,11 @@ class Room {
     if (this.paused || !g || !["night", "vote", "hunt"].includes(this.phase)) return false;
     // The witch's turn always runs its full time: ending early would show she is still alive.
     if (g.powers.brew) return false;
+    // A role with nobody left, or nothing to decide, is only a pause the GM reads out.
+    if (this.phase === "night")
+      return this.players.every(
+        (a) => a.bot || this.asleep(a.id) || !g.targets(a.id).length || (g.choices[a.id] !== undefined && this.locked.has(a.id)),
+      );
     if (this.players.some(a => !a.bot && g.juror(a.id) && g.powers.jury?.[a.id] === undefined)) return false;
     const actors = this.players.filter((a) => g.targets(a.id).length > 0);
     return (
@@ -705,7 +664,59 @@ class Room {
       )
     );
   }
+  /** The hunter's shot ends by itself. Every other phase waits for the GM, who has microphones to change on Discord first. */
+  get endsItself() {
+    return this.phase === "hunt";
+  }
+  /** The clock ran out and the phase is waiting for the GM. */
+  get timeUp() {
+    return ["night", "dawn", "day", "vote"].includes(this.phase) && !this.endsItself && !this.left && this.tour === undefined;
+  }
+  get openingDay() {
+    return this.phase === "day" && this.game?.dayNumber === 0;
+  }
+  /** Moves the role introduction to a step, or ends it when there is none and starts the day's clock afresh. */
+  setTour(step?: number) {
+    this.tour = step;
+    this.paused = false;
+    this.pausedMs = 0;
+    this.left = step === undefined ? daySeconds(this.size) : 0;
+    this.deadline = this.left ? Date.now() + this.left * 1000 : 0;
+  }
+  /** Tonight's calls in order. Under the original rules the witch is always last, once the victims are known. */
+  get calls() {
+    return nightCalls(this.counts ?? roleCountsFor(this.size, this.deck), this.rules, this.game?.round ?? 1);
+  }
+  /** The role awake now. */
+  get called() {
+    if (this.phase !== "night") return undefined;
+    return this.game?.powers.brew ? "witch" : this.calls[this.call];
+  }
+  get callSeconds() {
+    return this.called === "wolf" ? 60 : this.called === "witch" ? 20 : 30;
+  }
+  /** At night only the called role may act. */
+  asleep(id: string) {
+    return this.phase === "night" && callOf(this.game?.roles[id]) !== this.called;
+  }
+  /** Whether a role has met its own side yet: that happens when the GM first wakes it. */
+  met(role?: Role) {
+    const g = this.game, own = callOf(role);
+    if (!g || g.phase === "end" || !own || !["wolf", "vampire", "mason", "minion"].includes(own)) return true;
+    if (g.dayNumber === 0) return false;
+    return this.phase !== "night" || g.round > 1 || !!g.powers.brew || this.calls.indexOf(own) <= this.call;
+  }
   advance() {
+    const upcoming = this.phase === "night" && !this.game!.powers.brew ? this.calls[this.call + 1] : undefined;
+    // The original witch wakes inside the game itself, which first settles who was attacked.
+    if (upcoming && !(this.rules === "original" && upcoming === "witch")) {
+      this.call++;
+      this.rev++;
+      this.locked.clear();
+      this.left = this.callSeconds;
+      this.deadline = Date.now() + this.left * 1000;
+      return;
+    }
     this.game!.next();
     this.step();
   }
@@ -725,7 +736,6 @@ class Room {
   }
   act(p: Player, m: any) {
     const g = this.game;
-    if (m.type === "camera") p.camera = this.allowed(p) && !!m.value;
     if (this.introUntil || this.introPaused) {
       if (p === this.gm && m.type === "skipIntro" && m.rev === this.rev)
         this.deal();
@@ -763,7 +773,8 @@ class Room {
       if (
         (g?.powers.silenced === p.id && this.phase !== "end") ||
         ["dawn", "hunt"].includes(this.phase) ||
-        (secret && !isWolf(g?.roles[p.id])) ||
+        (secret && p !== this.gm && this.asleep(p.id)) ||
+        (secret && p !== this.gm && !isWolf(g?.roles[p.id])) ||
         (g?.dead.includes(p.id) && this.phase !== "end")
       )
         return;
@@ -785,6 +796,7 @@ class Room {
       p !== this.gm &&
       (!g.dead.includes(p.id) || g.shooter === p.id) &&
       ["night", "vote", "hunt"].includes(this.phase) &&
+      !this.asleep(p.id) &&
       g.targets(p.id).includes(m.target)
     ) {
       g.choose(p.id, m.target);
@@ -804,11 +816,16 @@ class Room {
       p !== this.gm &&
       (!g.dead.includes(p.id) || g.shooter === p.id) &&
       ["night", "vote", "hunt"].includes(this.phase) &&
+      !this.asleep(p.id) &&
       (g.phase !== "night" || g.roles[p.id] !== "cupid" || !!g.powers.cupidFirst) &&
-      g.choices[p.id] !== undefined
+      g.choices[p.id] !== undefined &&
+      !g.powers.looked?.includes(p.id)
     ) {
       if (m.value === false) this.locked.delete(p.id);
-      else this.locked.add(p.id);
+      else {
+        this.locked.add(p.id);
+        if (g.phase === "night") g.look(p.id);
+      }
     }
     if (p === this.gm && this.rev === m.rev) {
       if (!g && m.type === "roleCount" && ROLES.includes(m.target) && Number.isInteger(m.value)) {
@@ -825,7 +842,6 @@ class Room {
         this.gm = this.players[index];
         this.players[index] = p;
         this.gm.ready = p.ready = false;
-        this.gm.mute = p.mute = false;
         this.rev++;
       }
       if (!g && m.type === "deck" && Number.isInteger(m.value) && decks[m.value] && (m.value !== this.deck || this.counts)) {
@@ -847,7 +863,6 @@ class Room {
       if (!g && m.type === "remove")
         this.players = this.players.filter((a) => {
           if (a.id !== m.target) return true;
-          this.drop(a);
           a.ws?.close(4001);
           a.ws = undefined;
           return false;
@@ -864,34 +879,30 @@ class Room {
         this.introRemainingMs = 0;
         this.introUntil = Date.now() + 7000;
         this.introTimer = setTimeout(() => this.deal(), 7000);
-        for (const a of this.players) a.camera = false;
       }
       if (g && g.phase !== "end") {
-        if (m.type === "pause") this.setPaused(!this.paused);
-        if (m.type === "extend") {
+        if (m.type === "tour" && this.openingDay) {
+          const steps = ROLES.filter((r) => (this.counts ?? roleCountsFor(this.size, this.deck))[r]).length + 2;
+          if (Number.isInteger(m.value) && m.value >= 0 && m.value < steps) this.setTour(m.value);
+          else if (m.value === undefined && this.tour !== undefined) this.setTour();
+        }
+        if (m.type === "pause" && this.tour === undefined) this.setPaused(!this.paused);
+        if (m.type === "extend" && this.tour === undefined) {
           if (this.paused) {
             this.pausedMs = (this.pausedMs || this.left * 1000) + 30000;
             this.left = Math.ceil(this.pausedMs / 1000);
-          } else if (this.deadline) {
-            this.deadline += 30000;
+          } else {
+            this.deadline = (this.deadline || Date.now()) + 30000;
             this.left = Math.ceil((this.deadline - Date.now()) / 1000);
           }
         }
         if (m.type === "next" && !this.paused) this.advance();
-        if (m.type === "gmPublic" && this.phase === "night")
-          this.gmPublic = !!m.value;
       }
-      if (m.type === "mute")
-        for (const a of this.players)
-          if (a.id === m.target || m.target === "all") a.mute = !!m.value;
       if (g?.phase === "end" && m.type === "reset") {
         this.game = undefined;
         this.chat = [];
         this.players = this.players.filter((a) => !a.left);
-        for (const a of this.players) {
-          a.ready = a.bot;
-          a.mute = false;
-        }
+        for (const a of this.players) a.ready = a.bot;
         this.step();
       }
     }
@@ -938,7 +949,6 @@ const roomTicker = setInterval(() => {
         r.persist(now);
       }
       else if (now - r.emptySince > 1_800_000) {
-        void r.conference.close();
         rooms.delete(r.code);
         roomPersistence.delete(r.code);
       }
@@ -948,7 +958,7 @@ const roomTicker = setInterval(() => {
       r.emptySince = 0;
       r.persist(now);
     }
-    if (r.allLocked()) {
+    if (r.endsItself && r.allLocked()) {
       if (!r.allLockedSince) r.allLockedSince = now;
       else if (now - r.allLockedSince >= 1500) {
         r.advance();
@@ -959,7 +969,8 @@ const roomTicker = setInterval(() => {
     if (r.paused || !r.deadline) continue;
     const remaining = r.deadline - now;
     if (remaining <= 0) {
-      r.advance();
+      if (r.endsItself) r.advance();
+      else r.left = r.deadline = 0;
       r.broadcast();
     } else {
       const nextLeft = Math.ceil(remaining / 1000);
@@ -1022,7 +1033,6 @@ const server = Bun.serve<SocketData>({
       origin === expectedOrigin &&
       s.upgrade(req, {
         data: {
-          external: expectedOrigin.startsWith("https:"),
           clientIP: resolveClientIP(
             s.requestIP(req)?.address,
             req.headers.get("x-forwarded-for"),
@@ -1144,7 +1154,6 @@ const server = Bun.serve<SocketData>({
                 old.all.some((player) => player.ws)
               )
                 return fail("ห้องเต็ม กรุณาลองอีกครั้ง");
-              void old.conference.close();
               rooms.delete(code);
               roomPersistence.delete(code);
             }
@@ -1165,7 +1174,6 @@ const server = Bun.serve<SocketData>({
             if (m.type === "resume") {
               p = r.all.find((a) => a.token === m.token);
               if (!p) return fail("เซสชันหมดอายุ");
-              if (p.ws) r.drop(p);
               p.ws?.close(4003);
             } else if (m.type === "join" && name) {
               if (r.game || r.players.length >= r.size)
@@ -1178,7 +1186,6 @@ const server = Bun.serve<SocketData>({
           }
           ws.data = { ...ws.data, room: r, p };
           p.ws = ws;
-          p.lastTicket = 0;
           if (m.type === "resume" && p === r.gm)
             r.resumeTransitionTimers();
           if (m.type === "create")
@@ -1191,40 +1198,9 @@ const server = Bun.serve<SocketData>({
           return;
         }
         if (p.ws !== ws) return;
-        if (m.type === "mediaTicket") {
-          if (
-            ws.data.external &&
-            !process.env.LIVEKIT_URL?.startsWith("wss://")
-          ) {
-            ws.send(
-              JSON.stringify({ type: "mediaStatus", ok: false, offline: true }),
-            );
-            return;
-          }
-          if (p.lastTicket) return;
-          p.lastTicket = Date.now();
-          const owner = p;
-          r.conference
-            .ticket(p.id)
-            .then((ticket) => {
-              if (owner.ws === ws) ws.send(JSON.stringify(ticket));
-            })
-            .catch(() =>
-              ws.send(JSON.stringify({ type: "mediaStatus", ok: false })),
-            );
-          return;
-        }
-        if (m.type === "mediaJoined") {
-          if (!p.lastTicket || p.joined) return;
-          p.joined = true;
-          r.authorize(p, true);
-          return;
-        }
-
         if (m.type === "leave") {
           if (p === r.gm) {
             clearTimeout(r.introTimer);
-            void r.conference.close();
             rooms.delete(r.code);
             roomPersistence.delete(r.code);
             for (const a of r.all) a.ws?.close(4001);
@@ -1236,7 +1212,6 @@ const server = Bun.serve<SocketData>({
         }
         if (
           [
-            "camera",
             "ready",
             "chat",
             "choose",
@@ -1254,9 +1229,8 @@ const server = Bun.serve<SocketData>({
             "finishDeal",
             "pause",
             "extend",
+            "tour",
             "next",
-            "gmPublic",
-            "mute",
             "reset",
           ].includes(m.type)
         )
@@ -1272,9 +1246,7 @@ const server = Bun.serve<SocketData>({
       const { room: r, p } = ws.data;
       if (r && p && p.ws === ws) {
         if (rooms.get(r.code) !== r) return;
-        r.drop(p);
         p.ws = undefined;
-        p.camera = false;
         if (p === r.gm) {
           r.pauseTransitionTimers();
           if (r.left) r.setPaused(true);
@@ -1312,9 +1284,8 @@ async function shutdown(signal: string) {
   });
 
   const stopAccepting = server.stop(false);
-  const closeConferences = activeRooms.map((room) => room.conference.close());
   for (const socket of sockets) socket.close(1012, "Service restart");
-  const drain = Promise.allSettled([stopAccepting, ...closeConferences]);
+  const drain = Promise.allSettled([stopAccepting]);
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   const outcome = await Promise.race([
     drain.then((results) => ({ timedOut: false as const, results })),

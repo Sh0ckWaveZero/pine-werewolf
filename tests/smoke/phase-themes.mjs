@@ -1,3 +1,4 @@
+import { playNightPage } from "./night.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { closeRunoff } from "./close-runoff.mjs";
@@ -40,7 +41,7 @@ try {
   await closeRunoff(p);
   await p.locator(".skyChange.night[open]").waitFor();
   await click("ข้าม");
-  await step("ประกาศผล");
+  await playNightPage(p);
   await p.locator(".skyChange.dawn[open]").waitFor();
   await click("ข้าม");
   const report = p.locator(".morningReport strong");

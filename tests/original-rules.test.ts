@@ -164,7 +164,7 @@ test('the witch is told what to do on every part of the night', () => {
     phase: 'night', gm: false, dead: false, role: 'witch', original: true, ready: true, paused: false,
     choiceName: '', playerCount: 8, seats: 8, ...more,
   });
-  expect(guide({}).title).toContain('รอถึงตาคุณ');
+  expect(guide({ called: 'หมาป่า' })).toMatchObject({ tone: 'wait', title: 'หลับตา' });
   expect(guide({ stage: 'witch', hasPrey: true })).toMatchObject({ tone: 'act', title: 'แม่มด · เลือกใช้ยา' });
   expect(guide({ stage: 'witch', role: 'villager' }).tone).toBe('wait');
 });

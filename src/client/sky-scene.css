@@ -1,0 +1,140 @@
+.skyScene {
+  --scene: url(./blood-moon.webp);
+  --glow: #ff371f;
+  --length: 2.4s;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #0c090e;
+}
+.dawn .skyScene {
+  --scene: url(./sunrise.webp);
+  --glow: #ffb74f;
+}
+.prologue .skyScene {
+  --length: 7s;
+}
+.skyScene::before,
+.skyScene::after,
+.skyVillage,
+.skyVillage::after,
+.skyEmbers {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.skyScene::before {
+  background: var(--scene) center 32% / cover;
+  filter: blur(18px) brightness(.45);
+  transform: scale(1.12);
+}
+.skyVillage {
+  width: min(100%, 103dvh);
+  margin: auto;
+  background: var(--scene) center 29% / cover;
+}
+@media (min-aspect-ratio: 103/100) {
+  .skyVillage {
+    mask-image: linear-gradient(to right, transparent, black 20% 80%, transparent);
+  }
+}
+.skyVillage::after {
+  background: radial-gradient(circle at 50% 29%, var(--glow), transparent 35%);
+  mix-blend-mode: screen;
+  opacity: .16;
+}
+.skyScene .skyClouds,
+.skyScene .skyFog {
+  position: absolute;
+  width: 155%;
+  left: -27%;
+  height: 13%;
+  top: 29%;
+  opacity: .32;
+  mix-blend-mode: screen;
+}
+.skyScene .skyFog {
+  top: 42%;
+  height: 24%;
+  opacity: .43;
+}
+.skyScene::after {
+  background: linear-gradient(transparent 38%, #07071180 54%, #04050dcc 95%),
+    radial-gradient(ellipse at center, transparent 44%, #06051180);
+}
+.skyEmbers {
+  inset: 15% 0 -25%;
+  background:
+    radial-gradient(circle at 16% 33%, #ffa55d 1px, transparent 2px) 0 0 / 241px 183px,
+    radial-gradient(circle at 69% 71%, #ffcc84 1px, transparent 1.6px) 0 0 / 159px 267px;
+  mask-image: linear-gradient(transparent, black 50%, transparent);
+}
+@keyframes skyRise {
+  from { transform: translateY(6%) scale(1.14); opacity: .55; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+@keyframes skyWind {
+  from { transform: translateX(-10%); }
+  to { transform: translateX(10%); }
+}
+@keyframes skyLight {
+  0%, 100% { opacity: .08; }
+  43% { opacity: .35; }
+}
+@keyframes skySparks {
+  from { transform: translate(-2%, 12%); opacity: 0; }
+  35% { opacity: .8; }
+  to { transform: translate(3%, -18%); opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skyVillage { animation: skyRise var(--length) ease-out both; }
+  .skyVillage::after { animation: skyLight var(--length) ease-in-out both; }
+  .skyClouds { animation: skyWind var(--length) linear both; }
+  .skyFog { animation: skyWind var(--length) linear reverse both; }
+  .skyEmbers { animation: skySparks var(--length) linear both; }
+  .skyScene > *, .skyVillage::after { animation-delay: var(--elapsed, 0s); }
+}
+
+button.sceneSkip {
+  min-height: 46px;
+  min-width: 116px;
+  padding: 8px 22px;
+  gap: 8px;
+  border: 1px solid #c79b5a99;
+  border-radius: 999px;
+  color: #ffe6b7;
+  background: linear-gradient(#35211b99, #110c10cc), #150f12;
+  box-shadow: inset 0 1px #ffe0a61a, 0 4px 16px #0005;
+  font-size: 16px;
+  line-height: 1.5;
+  text-shadow: 0 1px 3px #000;
+}
+.sceneSkip svg {
+  width: 18px;
+  height: 18px;
+  color: #eab975;
+}
+button.sceneSkip:hover:enabled {
+  background: linear-gradient(#503124, #23151a);
+  border-color: #f1c585;
+}
+button.sceneSkip:focus-visible {
+  outline: 2px solid #ffda93;
+  outline-offset: -2px;
+  box-shadow: 0 0 18px #e59c473d;
+}
+
+button.sceneSound {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid #c79b5a99;
+  border-radius: 50%;
+  background: #170f12cc;
+  color: #ffe6b7;
+  z-index: 2;
+}

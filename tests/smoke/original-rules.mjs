@@ -1,3 +1,4 @@
+import { playNight } from "./night.mjs";
 import assert from "node:assert/strict";
 const origin = process.env.ORIGIN || "http://127.0.0.1:3447";
 const sockets = [];
@@ -71,10 +72,24 @@ try {
   const [w1, w2] = role("wolf"), [witch] = role("witch"), [hunter] = role("hunter"), [minion] = role("minion");
   const [v1, v2] = role("villager");
   const seen = (viewer, who) => viewer.s.people.find((a) => a.id === who.s.id);
-  assert.equal(seen(w1, minion).role, "minion");
+  // Nobody knows their own side until the GM wakes them on the first night.
+  for (const other of [w2, minion]) assert.equal(seen(w1, other).role, undefined);
+  assert.equal(minion.s.info, "");
   assert.equal(seen(v1, minion).role, undefined);
   await to("vote");
   await to("night");
+  assert.deepEqual(gm.s.calls, ["minion", "wolf", "witch"]);
+  assert.ok(minion.s.awake && minion.s.info);
+  w1.send("choose", hunter.s.id);
+  w1.send("chat", { text: "too early" });
+  await Bun.sleep(150);
+  assert.equal(seen(w1, w1).choice, undefined, "a sleeping wolf cannot hunt");
+  assert.equal(gm.s.chat.length, 0, "or talk to the pack");
+  assert.equal(seen(w1, w2).role, undefined);
+  await playNight(gm, wait, { stopAt: "wolf" });
+  await wait(() => w1.s.awake && w2.s.awake);
+  assert.equal(seen(w1, w2).role, "wolf");
+  assert.equal(seen(w1, minion).role, "minion");
   w1.send("choose", hunter.s.id);
   await wait(() => seen(w2, w1).choice === hunter.s.id);
   assert.equal(seen(v1, w1).choice, undefined);
@@ -124,11 +139,12 @@ try {
     await wait(() => gm.s.rev > rev);
     // Bots vote at random and may tie, which opens a second ballot first.
     if (gm.s.phase === "vote") await to("night");
+    await playNight(gm, wait, { stopAt: "wolf" });
     await wait(() => humans.every((p) => p.s.rev === gm.s.rev));
     const target = humans[0].s.targets.at(-1);
     for (const wolf of humans) wolf.send("choose", target);
     await wait(() => pack().every((a) => a.choice === target));
-    await to("dawn");
+    await playNight(gm, wait);
     assert.ok(gm.s.people.find((a) => a.id === target).dead);
     break;
   }
