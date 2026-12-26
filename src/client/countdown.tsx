@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 import { sharedAudio } from "./audio-core";
+import { playPhaseCue } from "./phase-audio";
 import "./countdown.css";
 
 function playHeartbeat(
@@ -243,42 +244,7 @@ export function useCountdown(
     const ctx = audio.current;
     if (!before || before === phase || muted || !ctx || ctx.state !== "running")
       return;
-    const notes: Record<string, number[]> = {
-      night: [293.66, 220, 146.83],
-      dawn: [392, 493.88, 587.33],
-      day: [329.63, 392, 523.25],
-      vote: [196, 196, 246.94],
-      end:
-        winner === "wolves"
-          ? [220, 207.65, 164.81, 110]
-          : [261.63, 329.63, 392, 523.25],
-    };
-    const melody = notes[phase];
-    if (!melody) return;
-    const out = ctx.createGain();
-    out.connect(ctx.destination);
-    melody.forEach((freq, i) => {
-      const at = ctx.currentTime + 0.08 + i * (phase === "vote" ? 0.14 : 0.24);
-      for (const ratio of [1, 2, 3]) {
-        const osc = ctx.createOscillator(),
-          gain = ctx.createGain();
-        osc.frequency.value = freq * ratio;
-        gain.gain.setValueAtTime(0.0001, at);
-        gain.gain.linearRampToValueAtTime(0.064 / (ratio * ratio), at + 0.02);
-        gain.gain.exponentialRampToValueAtTime(
-          0.0001,
-          at + (phase === "vote" ? 0.33 : 1.25) / Math.sqrt(ratio),
-        );
-        osc.connect(gain).connect(out);
-        osc.start(at);
-        osc.stop(at + 1.3);
-      }
-    });
-    return () => {
-      if (ctx.state !== "closed") {
-        out.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02);
-      }
-    };
+    return playPhaseCue(ctx, phase, winner);
   }, [phase, winner, muted]);
 
   const leftRef = useRef(displayLeft);

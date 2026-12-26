@@ -1263,42 +1263,49 @@ aside input {
   .mobileChatSheet form { position: sticky; bottom: 0; background: #0b1424; padding-bottom: env(safe-area-inset-bottom); }
 }
 .choice {
-  width: min(400px, calc(100% - 32px));
+  width: min(420px, calc(100% - 28px));
   padding: 0;
-  color: #fff4dc;
-  background: radial-gradient(ellipse at top, #293b55, #0c1628 72%);
-  border: 0;
-  border-radius: 18px;
-  box-shadow: 0 24px 90px #000a;
   text-align: center;
 }
 .choice section {
-  padding: 32px clamp(18px, 5vw, 32px);
+  position: relative;
+  isolation: isolate;
+  padding: 0 clamp(16px, 5vw, 28px) 26px;
+  background: linear-gradient(transparent 40%, #06030d66);
 }
-.choice .ornament img {
-  width: 54px;
-}
-.choice .ornament i {
-  width: 48px;
+.choiceScene {
+  margin: 0 calc(-1 * clamp(16px, 5vw, 28px));
 }
 .choice h1 {
+  margin: 0 0 6px;
+  color: var(--rim);
   font-size: 18px;
-  font-weight: 400;
-  margin: 18px 0 6px;
+  font-weight: 500;
+  text-wrap: balance;
 }
 .choice strong {
   display: block;
-  font-size: 26px;
+  font-size: clamp(22px, 6vw, 27px);
+  line-height: 1.45;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .choiceActions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-  margin-top: 26px;
+  margin-top: 24px;
 }
 .choiceActions button {
-  padding: 11px 6px;
+  min-height: 48px;
+  padding: 10px 6px;
+  border: 1px solid #fce3bd55;
+  background: #ffffff0d;
+  color: #fff4dc;
+}
+@media (max-height: 480px) {
+  .choiceActions { margin-top: 14px; }
+  .choice section { padding-bottom: 16px; }
 }
 
 .phaseName svg {
@@ -1394,6 +1401,17 @@ aside input {
   overflow: visible;
   pointer-events: none;
   filter: drop-shadow(0 2px 2px #000e) drop-shadow(0 0 5px #b71f2b66);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .verdictClawOverlay, .wolf .aura .clawMarks {
+    animation-name: clawStrike;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+  }
+  @keyframes clawStrike {
+    from { clip-path: polygon(100% 0, 100% 0, 100% 0); }
+    to { clip-path: polygon(100% 0, -100% 0, 100% 200%); }
+  }
 }
 .clawShadow { fill: #08090d; }
 .clawHighlight { fill: none; stroke: #ffd6a8; stroke-width: .7; stroke-linecap: round; opacity: .8; }

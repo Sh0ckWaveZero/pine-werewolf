@@ -1,9 +1,11 @@
 /* Daylight keeps the same forest and dark glass panels as every other phase: only the light changes.
    --light tints the forest, --shade settles the top and bottom so the header and panels stay readable. */
-.room:is(.day, .dawn, .hunt, .vote) {
+#root:has(.room:is(.day, .dawn, .hunt, .vote)) {
   --light: #f0a850;
   --shade: #2a1d2c;
   --panel-tint: #1d1a29;
+}
+.room:is(.day, .dawn, .hunt, .vote) {
   background:
     linear-gradient(
       180deg,
@@ -20,21 +22,23 @@
     url(../forest.webp) 65% center/cover fixed;
   background-blend-mode: normal, screen, normal;
 }
-.room.dawn {
+#root:has(.room.dawn) {
   --light: #e58a78;
   --shade: #1d1a38;
   --panel-tint: #1b1a30;
 }
-.room.hunt {
+#root:has(.room.hunt) {
   --light: #c2502f;
   --shade: #240f16;
   --panel-tint: #211520;
 }
 /* Sunset: a violet sky over a burning horizon, so the light sits low instead of high. */
-.room.vote {
+#root:has(.room.vote) {
   --light: #f0703a;
   --shade: #2b1236;
   --panel-tint: #24142c;
+}
+.room.vote {
   background:
     linear-gradient(
       180deg,

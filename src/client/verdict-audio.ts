@@ -1,3 +1,5 @@
+import { strikeDelay, strikeDuration } from "./claws";
+import { playClawStrike } from "./claw-audio";
 import type { VictorySide } from "./victory";
 import type { VerdictKind } from "../shared/game";
 import { sharedAudio } from "./audio-core";
@@ -86,7 +88,7 @@ export function playVerdictArrive(muted: boolean): void {
   scheduleNote(ctx, now + 0.02, 0.22, 220, 220, "triangle", 0.022, 0.06, 620);
 }
 
-/** Growl with a throaty tremolo, three claw slashes, then a heavy thud. */
+/** Growl with a throaty tremolo, one claw strike, then a heavy thud. */
 function playWolfAttack(ctx: AudioContext, at: number) {
   const growl = (
     start: number,
@@ -127,25 +129,10 @@ function playWolfAttack(ctx: AudioContext, at: number) {
   growl(at, 0.62, 118, 58, 0.085, 900, 27);
   growl(at + 0.02, 0.55, 176, 84, 0.04, 1400, 33);
 
-  // Claw slashes: short bright noise swipes that sweep downward.
-  for (const [offset, level] of [[0.1, 0.06], [0.19, 0.07], [0.28, 0.085]]) {
-    const src = ctx.createBufferSource();
-    src.buffer = getFlipBuffer(ctx);
-    const bp = ctx.createBiquadFilter();
-    bp.type = "bandpass";
-    bp.Q.value = 0.9;
-    bp.frequency.setValueAtTime(5200, at + offset);
-    bp.frequency.exponentialRampToValueAtTime(1500, at + offset + 0.085);
-    const gain = ctx.createGain();
-    gain.gain.value = level;
-    src.connect(bp).connect(gain).connect(ctx.destination);
-    autoDisconnect(src, [src, bp, gain]);
-    src.start(at + offset);
-    src.stop(at + offset + 0.09);
-  }
-
-  scheduleNote(ctx, at + 0.34, 0.5, 72, 38, "sine", 0.13, 0.01);
-  scheduleNote(ctx, at + 0.34, 0.3, 140, 70, "triangle", 0.05, 0.01, 420);
+  playClawStrike(ctx, at, ctx.destination);
+  const impact = at + strikeDelay + strikeDuration;
+  scheduleNote(ctx, impact, 0.5, 72, 38, "sine", 0.13, 0.01);
+  scheduleNote(ctx, impact, 0.3, 140, 70, "triangle", 0.05, 0.01, 420);
 }
 
 export function playVerdictFlip(kind: VerdictKind, muted: boolean): void {
@@ -172,7 +159,7 @@ export function playVerdictFlip(kind: VerdictKind, muted: boolean): void {
   src.stop(now + 0.09);
 
   if (kind === "dawn_kill") {
-    playWolfAttack(ctx, now + 0.03);
+    playWolfAttack(ctx, now);
     return;
   }
 
@@ -258,6 +245,7 @@ export function playVictory(side: VictorySide, muted: boolean): void {
     return;
   }
 
+  playClawStrike(ctx, ctx.currentTime, ctx.destination);
   // Wolves: low drone, a heavy hit, and a rising howl that sags at the end.
   scheduleNote(ctx, now, 2.4, 73.42, 69.3, "sawtooth", 0.05, 0.08, 420);
   scheduleNote(ctx, now, 0.5, 98, 49, "sine", 0.13, 0.006);

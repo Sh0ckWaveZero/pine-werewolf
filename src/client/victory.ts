@@ -1,3 +1,4 @@
+import { clawCuts, strikeDelay, strikeDuration } from "./claws";
 type Shape = "confetti" | "ember" | "bat" | "heart" | "spark" | "leaf";
 type Theme = {
   shape: Shape;
@@ -106,49 +107,6 @@ function drawPiece(ctx: CanvasRenderingContext2D, shape: Shape, r: number, beat:
   ctx.fill();
 }
 
-/** One claw slash growing from its top end to its bottom end. */
-function slash(
-  ctx: CanvasRenderingContext2D,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  width: number,
-  progress: number,
-  alpha: number,
-) {
-  if (progress <= 0 || alpha <= 0) return;
-  const steps = 26;
-  const left: [number, number][] = [];
-  const right: [number, number][] = [];
-  const nx = -(y1 - y0);
-  const ny = x1 - x0;
-  const len = Math.hypot(nx, ny) || 1;
-  for (let i = 0; i <= steps; i++) {
-    const u = (i / steps) * progress;
-    const half = width * Math.pow(Math.sin(Math.PI * Math.min(1, u * 0.96 + 0.02)), 0.7);
-    const x = x0 + (x1 - x0) * u;
-    const y = y0 + (y1 - y0) * u;
-    left.push([x + (nx / len) * half, y + (ny / len) * half]);
-    right.push([x - (nx / len) * half, y - (ny / len) * half]);
-  }
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  const g = ctx.createLinearGradient(x0, y0, x1, y1);
-  g.addColorStop(0, "#ff5a4a");
-  g.addColorStop(1, "#8c1117");
-  ctx.fillStyle = g;
-  ctx.shadowColor = "#ff2a1a";
-  ctx.shadowBlur = 16;
-  ctx.beginPath();
-  ctx.moveTo(left[0][0], left[0][1]);
-  for (const [x, y] of left) ctx.lineTo(x, y);
-  for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
 /**
  * Victory overlay on `canvas`. `intense` is the reveal (rays or claw slashes
  * plus a burst); otherwise it is the gentle layer that stays for the end screen.
@@ -214,11 +172,9 @@ export function mountVictory(
     pieces = Array.from({ length: n }, () => makePiece(intense));
   };
 
-  const claws = [
-    { x0: 0.16, y0: -0.04, x1: 0.58, y1: 1.02, w: 10, at: 0.15 },
-    { x0: 0.3, y0: -0.06, x1: 0.72, y1: 1.0, w: 13, at: 0.24 },
-    { x0: 0.44, y0: -0.04, x1: 0.86, y1: 1.02, w: 10, at: 0.33 },
-  ];
+  const claws = theme.claws && intense
+    ? clawCuts.map(({ points }) => new Path2D("M" + points + "Z"))
+    : [];
 
   const frame = (t: number, dt: number) => {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -310,10 +266,27 @@ export function mountVictory(
     }
 
     if (power && theme.claws) {
-      for (const c of claws) {
-        const p = clamp01((t - c.at) / 0.42);
-        const alpha = 1 - clamp01((t - 0.8) / 1.0);
-        slash(ctx, c.x0 * w, c.y0 * h, c.x1 * w, c.y1 * h, c.w, p, alpha * 0.7);
+      const p = clamp01((t - strikeDelay) / strikeDuration);
+      const alpha = 1 - clamp01((t - 0.8) / 1.0);
+      if (p > 0 && alpha > 0) {
+        ctx.save();
+        ctx.scale(w / 100, h / 100);
+        ctx.beginPath();
+        ctx.moveTo(100, 0);
+        ctx.lineTo(100 - 200 * p, 0);
+        ctx.lineTo(100, 200 * p);
+        ctx.closePath();
+        ctx.clip();
+        ctx.globalAlpha = alpha * power * 0.62;
+        const heat = ctx.createLinearGradient(0, 0, 100, 0);
+        heat.addColorStop(0, "#a91620");
+        heat.addColorStop(0.48, "#ff552b");
+        heat.addColorStop(1, "#9f101b");
+        ctx.fillStyle = heat;
+        ctx.shadowBlur = 16;
+        ctx.shadowColor = "#ff2a1a";
+        for (const path of claws) ctx.fill(path);
+        ctx.restore();
       }
     }
   };

@@ -37,7 +37,7 @@ section.deal:has(.dealStart) .dealFoot {
   z-index: 2;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   padding-block: 10px 16px;
-  background: #0c1627;
+  background: var(--ink);
 }
 dialog.gmTour {
   padding-bottom: 0;
