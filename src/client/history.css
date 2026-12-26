@@ -26,12 +26,8 @@
   scrollbar-color: #efca8766 transparent;
 }
 .historyRound {
-  border: 1px solid #e6c99333;
   border-radius: 10px;
   background: #0c1628b8;
-}
-.historyRound.current {
-  border-color: #efca8766;
 }
 .historyRound h3 {
   margin: 0;
@@ -65,7 +61,6 @@
   padding: 1px 6px;
   border-radius: 99px;
   background: #17644388;
-  border: 1px solid #72e0a966;
   color: #d9ffeb;
   flex: none;
 }

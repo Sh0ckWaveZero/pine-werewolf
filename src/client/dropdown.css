@@ -11,7 +11,7 @@
   text-align: left;
   color: #fff4dc;
   background: #172035;
-  border: 1px solid #e6c99366;
+  border: 1px solid transparent;
   border-radius: 10px;
 }
 .room .dropdown:hover,

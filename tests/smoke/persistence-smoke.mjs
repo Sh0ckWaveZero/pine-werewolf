@@ -27,9 +27,6 @@ async function start() {
       HOST: "127.0.0.1",
       PUBLIC_ORIGIN: "",
       ROOM_DB_PATH: dbPath,
-      LIVEKIT_URL: "ws://127.0.0.1:7880",
-      LIVEKIT_API_KEY: "test",
-      LIVEKIT_API_SECRET: "local-restart-test",
     },
     stdout: "pipe",
     stderr: "inherit",
@@ -72,6 +69,7 @@ async function open(message) {
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.type === "state") c.s = m;
+    if (m.type === "tick") c.tick = m.left;
     if (m.type === "error") c.error = m.error;
   };
   ws.onclose = (e) => (c.closed = e.code);
@@ -126,6 +124,23 @@ try {
   await wait(() => player.s.phase === "day", "day");
   player.send("chat", { text: "before restart" });
   await wait(() => gm.s.chat.some((c) => c.text === "before restart"), "chat");
+  // A role introduction survives a crash: same card, clock still, no pause to undo.
+  gm.send("tour", { value: 0 });
+  await wait(() => gm.s.tour === 0, "tour");
+  gm.send("tour", { value: 2 });
+  await wait(() => player.s.tour === 2, "tour step");
+  await restart("SIGKILL");
+  player = await resume(guest);
+  gm = await resume(token);
+  assert.equal(player.s.tour, 2);
+  assert.equal(gm.s.paused, false);
+  assert.equal(gm.s.left, 0);
+  await Bun.sleep(2200);
+  assert.equal(gm.tick, undefined);
+  assert.equal(gm.s.tour, 2);
+  gm.send("tour");
+  await wait(() => player.s.tour === undefined && player.s.left === 180, "tour finished");
+  await wait(() => player.tick < 180, "clock runs again");
   gm.send("next");
   await wait(() => player.s.phase === "vote", "vote");
   const target = player.s.targets[0];
@@ -160,6 +175,8 @@ try {
   if (gm.s.runoff) gm.send("next");
   await wait(() => player.s.phase === "night", "night after restart");
   await wait(() => gm.s.phase === "night", "GM history");
+  gm.send("next");
+  await wait(() => gm.s.call === "seer", "second call");
   const history = gm.s.history;
   await restart();
   player = await resume(guest);
@@ -168,6 +185,7 @@ try {
   assert.equal(player.s.history, undefined);
   gm = await resume(token);
   assert.deepEqual(gm.s.history, history);
+  assert.equal(gm.s.call, "seer");
   gm.send("leave");
   await wait(() => gm.closed === 4001, "delete room");
   await restart();
@@ -232,7 +250,7 @@ try {
     kept.close();
   }
   console.log(
-    "PASS lobby, intro, deal, SIGKILL recovery, votes, roles, chat, history, deletion, expiry, seat count, unreadable rows",
+    "PASS lobby, intro, deal, role introduction, SIGKILL recovery, votes, roles, chat, history, deletion, expiry, seat count, unreadable rows",
   );
 } finally {
   if (child) {

@@ -23,10 +23,6 @@ import {
   Plus,
   X,
   Copy,
-  Mic,
-  MicOff,
-  Video,
-  VideoOff,
   Send,
   LogOut,
   Moon,
@@ -51,9 +47,16 @@ import "@fontsource/noto-sans-thai/thai-400.css";
 import "@fontsource/noto-sans-thai/thai-600.css";
 import "./style.css";
 import { Dropdown } from "./dropdown";
+import { DiscordPanel } from "./discord";
+import { ModalDialog } from "./modal-dialog";
+import { RoleTour } from "./role-tour";
+import { NightCall } from "./night-call";
+import { callOf } from "../shared/night";
+import "./role-tour.css";
 import { ChatExpand, ChatGrip, useChatSize } from "./chat-size";
 import { TeamEditor, RoleNotice, PhaseExtras, MotionButton, useMotion, type Motion, HealButtons, prompts } from "./expansion";
 import {
+  daySeconds,
   DEFAULT_PLAYERS,
   MAX_PLAYERS,
   MIN_PLAYERS,
@@ -114,14 +117,17 @@ const next: Record<string, string> = {
   vote: "เปิดผลโหวต",
   hunt: "ประกาศผลการยิง",
 };
+/** The GM's button that moves the game on: at night it wakes the next role until none is left. */
+function nextLabel(s: State) {
+  const upcoming = s.call && s.calls?.[s.calls.indexOf(s.call) + 1];
+  return upcoming ? "ปลุก" + role[upcoming] : next[s.phase];
+}
 type Person = {
-  camera?: boolean;
   id: string;
   name: string;
   bot: boolean;
   ready: boolean;
   online: boolean;
-  allowed: boolean;
   opened?: boolean;
   accepted?: boolean;
   role?: string;
@@ -129,7 +135,6 @@ type Person = {
   locked?: boolean;
   dead: boolean;
   fate?: "wolf" | "vote" | "power" | "left";
-  mute: boolean;
 };
 export type State = {
   power?: Counts;
@@ -165,11 +170,25 @@ export type State = {
   introRemaining?: number;
   rev: number;
   round: number;
-  /** GM only: whether the GM's night-time mic and camera reach the whole table. */
-  gmPublic?: boolean;
+  /** GM only: names to keep muted on Discord while the others talk. */
+  silent?: string[];
   /** The tied players' ids, while a second ballot is open. */
   runoff?: string[];
   left: number;
+  /** The clock ran out and the phase waits for the GM. */
+  timeUp?: boolean;
+  /** The step of the role introduction, while the GM gives one. */
+  tour?: number;
+  /** GM only: the first day, when the roles can be introduced. */
+  canTour?: boolean;
+  /** The role the GM has woken, at night. */
+  call?: Role;
+  /** GM only: every role to wake tonight, in order. */
+  calls?: Role[];
+  /** This player's role is the one awake. */
+  awake?: boolean;
+  /** GM only: everyone with something to choose has locked it in. */
+  allLocked?: boolean;
   remainingMs?: number;
   paused: boolean;
   news: string;
@@ -194,83 +213,8 @@ export type State = {
   }[];
   people: Person[];
 };
-type MediaLike = {
-  readonly streams: Map<string, MediaStream>;
-  readonly speaking: ReadonlySet<string>;
-  sync(
-    self: string,
-    peers: string[],
-    allowed: boolean,
-    resume?: boolean,
-    audience?: string[],
-    stopTracks?: boolean,
-  ): void;
-  connect(url: string, token: string): Promise<void>;
-  toggle(kind: "audio" | "video"): Promise<void>;
-  close(): void;
-};
-function createLazyMedia(
-  sendMsg: (m: object) => void,
-  changed: () => void,
-  error: (msg: string) => void,
-): MediaLike {
-  const empty = new Map<string, MediaStream>();
-  const nobody: ReadonlySet<string> = new Set();
-  let inner: MediaLike | null = null;
-  let loading: Promise<MediaLike> | null = null;
-  let lastSync:
-    | [string, string[], boolean, boolean?, string[]?, boolean?]
-    | null = null;
-  let closed = false;
-  function load(): Promise<MediaLike> {
-    if (inner) return Promise.resolve(inner);
-    if (!loading) {
-      loading = import("./live-media").then(({ LiveMedia }) => {
-        const instance = new LiveMedia(sendMsg, changed, error);
-        if (closed) {
-          instance.close();
-        } else {
-          inner = instance;
-          if (lastSync) instance.sync(...lastSync);
-          changed();
-        }
-        return instance;
-      });
-    }
-    return loading;
-  }
-  return {
-    get streams() {
-      return inner ? inner.streams : empty;
-    },
-    get speaking() {
-      return inner ? inner.speaking : nobody;
-    },
-    sync(self, peers, allowed, resume, audience, stopTracks) {
-      if (closed) return;
-      lastSync = [self, peers, allowed, resume, audience, stopTracks];
-      if (inner) inner.sync(self, peers, allowed, resume, audience, stopTracks);
-      else void load();
-    },
-    async connect(url, token) {
-      if (closed) return;
-      const instance = await load();
-      if (!closed) await instance.connect(url, token);
-    },
-    async toggle(kind) {
-      if (closed) return;
-      const instance = await load();
-      if (!closed) await instance.toggle(kind);
-    },
-    close() {
-      closed = true;
-      lastSync = null;
-      inner?.close();
-    },
-  };
-}
 installAudioUnlock();
-let ws: WebSocket, media: MediaLike, ctx: AudioContext | undefined;
+let ws: WebSocket, ctx: AudioContext | undefined;
 function send(m: object) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m));
 }
@@ -329,204 +273,15 @@ function Scene({ fire = false, lit = true }) {
   useEffect(() => handle.current?.setLit(lit), [lit]);
   return <div ref={ref} className={fire ? "fire" : "sky"} aria-hidden />;
 }
-function hasLiveAudio(p: Person): boolean {
-  return !!media.streams
-    .get(p.id)
-    ?.getAudioTracks()
-    .some((t) => t.enabled && t.readyState === "live");
-}
-/** True while this player is talking and the rules let their mic through. */
-function isSpeaking(p: Person): boolean {
-  return !p.mute && p.allowed && hasLiveAudio(p) && media.speaking.has(p.id);
-}
-/** Why the rules keep this seat's mic and camera shut right now. */
-function lockReason(p: Person, phase: string): string {
-  if (p.dead) return "เสียชีวิต ใช้ไมค์และกล้องไม่ได้";
-  if (phase === "night" || phase === "dawn") return "ช่วงกลางคืน ห้ามพูด";
-  if (phase === "intro" || phase === "deal") return "กำลังแจกบท ปิดไมค์และกล้อง";
-  return "ปิดตามกติกาช่วงนี้";
-}
-/** Mic and camera on a seat: on, off by choice, shut by the rules, or muted by the GM. */
-function SeatMedia({
+/** What a seat shows: the role card, a face-down card, or a mark for the dead. */
+function SeatPicture({
   p,
-  self,
-  phase,
-  inline = false,
-}: {
-  p: Person;
-  self: boolean;
-  phase: string;
-  inline?: boolean;
-}) {
-  const state = (on: boolean) =>
-    p.mute ? "muted" : !p.allowed ? "blocked" : on ? "on" : "off";
-  const kinds = [
-    {
-      key: "mic",
-      st: state(hasLiveAudio(p)),
-      name: "ไมค์",
-      On: Mic,
-      Off: MicOff,
-    },
-    {
-      key: "cam",
-      st: state(hasLiveVideo(p, self)),
-      name: "กล้อง",
-      On: Video,
-      Off: VideoOff,
-    },
-  ] as const;
-  const why = {
-    on: "เปิดอยู่",
-    off: "ปิดอยู่",
-    blocked: lockReason(p, phase),
-    muted: "GM ระงับ",
-  };
-  return (
-    <div className={inline ? "seatMedia inline" : "seatMedia"}>
-      {kinds.map(({ key, st, name, On, Off }) => (
-        <i
-          key={key}
-          className={
-            key === "mic" && st === "on" && isSpeaking(p) ? "on speaking" : st
-          }
-          title={`${name}: ${key === "mic" && st === "on" && isSpeaking(p) ? "กำลังพูด" : why[st]}`}
-          role="img"
-          aria-label={`${p.name} ${name}: ${why[st]}`}
-        >
-          {st === "on" ? <On aria-hidden="true" /> : <Off aria-hidden="true" />}
-          {(st === "blocked" || st === "muted") && (
-            <Lock className="lock" aria-hidden="true" />
-          )}
-        </i>
-      ))}
-    </div>
-  );
-}
-function hasLiveVideo(p: Person, self: boolean): boolean {
-  const stream = media.streams.get(p.id);
-  return !!(
-    p.allowed &&
-    (self || p.camera) &&
-    stream
-      ?.getVideoTracks()
-      .some((t) => t.enabled && !t.muted && t.readyState === "live")
-  );
-}
-function VoicePlayback({ people, self }: { people: Person[]; self: string }) {
-  const speakers = useRef(new Map<string, HTMLAudioElement>());
-  const [blocked, setBlocked] = useState(false);
-  function play(el: HTMLAudioElement) {
-    void el.play().catch((error) => {
-      if (error.name === "NotAllowedError" && el.srcObject) setBlocked(true);
-    });
-  }
-  useEffect(() => {
-    const active = new Set<string>();
-    for (const p of people) {
-      if (!p.allowed || !p.online || p.id === self) continue;
-      const track = media.streams
-        .get(p.id)
-        ?.getAudioTracks()
-        .find((t) => t.readyState === "live");
-      if (!track) continue;
-      active.add(p.id);
-      const el = speakers.current.get(p.id) ?? new Audio();
-      speakers.current.set(p.id, el);
-      if ((el.srcObject as MediaStream | null)?.getAudioTracks()[0] !== track) {
-        el.srcObject = new MediaStream([track]);
-        play(el);
-      } else if (el.paused && !blocked) play(el);
-    }
-    for (const [id, el] of speakers.current)
-      if (!active.has(id)) {
-        el.pause();
-        el.srcObject = null;
-        speakers.current.delete(id);
-      }
-    if (!active.size && blocked) setBlocked(false);
-  });
-  useEffect(
-    () => () => {
-      for (const el of speakers.current.values()) {
-        el.pause();
-        el.srcObject = null;
-      }
-      speakers.current.clear();
-    },
-    [],
-  );
-  return blocked ? (
-    <button
-      className="gold"
-      onClick={() => {
-        setBlocked(false);
-        speakers.current.forEach(play);
-      }}
-    >
-      <Volume2 />
-      แตะเพื่อฟังเสียงผู้เล่น
-    </button>
-  ) : null;
-}
-function Feed({
-  p,
-  self,
   card = false,
   flipped = false,
 }: {
   p: Person;
-  self: boolean;
   card?: boolean;
   flipped?: boolean;
-}) {
-  const ref = useRef<HTMLVideoElement>(null),
-    stream = media.streams.get(p.id);
-  useEffect(() => {
-    const v = ref.current!;
-    if (v.srcObject !== stream) v.srcObject = stream ?? null;
-    if (stream) v.play().catch(() => {});
-  });
-  const [, redraw] = useState(0);
-  const videoTrack = stream?.getVideoTracks()[0];
-  useEffect(() => {
-    if (!videoTrack) return;
-    const update = () => redraw((n) => n + 1);
-    videoTrack.addEventListener("mute", update);
-    videoTrack.addEventListener("unmute", update);
-    if (!videoTrack.muted) update();
-    return () => {
-      videoTrack.removeEventListener("mute", update);
-      videoTrack.removeEventListener("unmute", update);
-    };
-  }, [videoTrack]);
-  const show = hasLiveVideo(p, self);
-  return (
-    <>
-      <video
-        ref={ref}
-        autoPlay
-        playsInline
-        muted
-        data-remote={!self && p.allowed ? "yes" : undefined}
-        width={320}
-        height={240}
-        aria-hidden="true"
-        style={{ opacity: show ? 1 : 0 }}
-      />
-      {!show && <SeatPicture p={p} card={card} flipped={flipped} />}
-    </>
-  );
-}
-/** What a seat shows while no camera is on: the role card, a face-down card, or a mark for the dead. */
-function SeatPicture({
-  p,
-  card,
-  flipped,
-}: {
-  p: Person;
-  card: boolean;
-  flipped: boolean;
 }) {
   if (card && p.role)
     return (
@@ -571,72 +326,6 @@ const supportsPopover =
   Object.hasOwn(HTMLElement.prototype, "popover");
 const gameRoot = new URL("./", location.href);
 const invite = new URLSearchParams(location.search).get("room") || "";
-function ModalDialog({
-  className,
-  labelledBy,
-  describedBy,
-  ariaLabel,
-  onClose,
-  children,
-}: {
-  className?: string;
-  labelledBy?: string;
-  describedBy?: string;
-  ariaLabel?: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const onCloseRef = useRef(onClose);
-
-  // The latest close callback for the dialog's close listener, written after
-  // commit so render stays pure.
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  });
-
-  useEffect(() => {
-    const dialog = ref.current!;
-    let active = true;
-
-    if (!dialog.open) dialog.showModal();
-    const target =
-      dialog.querySelector<HTMLElement>("[data-autofocus], [autofocus]") ??
-      dialog.querySelector<HTMLElement>(
-        "button.gold, input:not([type=hidden])",
-      );
-    target?.focus();
-
-    const handleCancel = (e: Event) => {
-      e.preventDefault();
-    };
-    const handleClose = () => {
-      if (active) onCloseRef.current();
-    };
-    dialog.addEventListener("cancel", handleCancel);
-    dialog.addEventListener("close", handleClose);
-
-    return () => {
-      active = false;
-      dialog.removeEventListener("cancel", handleCancel);
-      dialog.removeEventListener("close", handleClose);
-      if (dialog.open) dialog.close();
-    };
-  }, []);
-
-  return (
-    <dialog
-      ref={ref}
-      className={className}
-      aria-labelledby={labelledBy}
-      aria-describedby={describedBy}
-      aria-label={ariaLabel}
-      {...({ closedby: "none" } as Record<string, string>)}
-    >
-      {children}
-    </dialog>
-  );
-}
 function ChoiceModal({
   title,
   name,
@@ -704,13 +393,6 @@ type SetConfirmKind = React.Dispatch<React.SetStateAction<"" | "leave" | "next">
 type VerdictCard = "auto" | "manual" | null;
 type SetVerdictCard = React.Dispatch<React.SetStateAction<VerdictCard>>;
 
-/** Whether one of a player's own tracks of a kind is live and enabled. */
-function mediaEnabled(id: string, kind: string) {
-  return !!media.streams
-    .get(id)
-    ?.getTracks()
-    .some((t) => t.kind === kind && t.enabled && t.readyState === "live");
-}
 /** Asks the server which saved rooms are still live, when a socket is open. */
 function probeSavedRooms(
   setLiveRooms: React.Dispatch<React.SetStateAction<LiveRoomSummary[]>>,
@@ -778,8 +460,6 @@ export type Room = ReturnType<typeof roomFacts>;
 /** What the game socket needs from the app to pass on what the server says. */
 type SocketHost = {
   setStatus: React.Dispatch<React.SetStateAction<boolean>>;
-  setAv: React.Dispatch<React.SetStateAction<string>>;
-  refresh: React.Dispatch<React.SetStateAction<number>>;
   toast: Toast;
   setLiveRooms: React.Dispatch<React.SetStateAction<LiveRoomSummary[]>>;
   setState: React.Dispatch<React.SetStateAction<State | undefined>>;
@@ -790,8 +470,7 @@ type SocketHost = {
 };
 /** Opens the game socket and keeps it reconnecting. Returns what closes it for good. */
 function openGameSocket(h: SocketHost) {
-  const activeCodeRef = { current: "" },
-    lastMediaPhaseRef = { current: { room: "", phase: "" } };
+  const activeCodeRef = { current: "" };
   let stopped = false;
   let reconnectAttempt = 0;
   let reconnectTimer: number | undefined;
@@ -815,13 +494,6 @@ function openGameSocket(h: SocketHost) {
     const endpoint = new URL("ws", gameRoot);
     endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const socket = (ws = new WebSocket(endpoint));
-    let requested = false;
-    const current = (media = createLazyMedia(
-      send,
-      () => h.refresh((n) => n + 1),
-      h.toast,
-    ));
-    h.setAv("connecting");
     socket.onopen = () => {
       if (stopped) {
         socket.close(1000, "Page closed");
@@ -894,21 +566,6 @@ function openGameSocket(h: SocketHost) {
         );
         return;
       }
-      if (m.type === "ticket") {
-        current
-          .connect(m.url, m.token)
-          .then(() => {
-            if (ws === socket) send({ type: "mediaJoined" });
-          })
-          .catch(() => {
-            if (ws === socket) h.setAv("error");
-          });
-        return;
-      }
-      if (m.type === "mediaStatus") {
-        h.setAv(m.ok ? "ready" : m.offline ? "offline" : "error");
-        return;
-      }
       if (m.type !== "state") return;
       h.resumingRef.current = null;
       activeCodeRef.current = m.code;
@@ -921,49 +578,6 @@ function openGameSocket(h: SocketHost) {
         gm: !!m.gm,
       });
       h.setLiveRooms([]);
-      const stopWolfTracks =
-        isWolf(me.role) &&
-        !me.dead &&
-        lastMediaPhaseRef.current.room === m.code &&
-        lastMediaPhaseRef.current.phase === "vote" &&
-        m.phase === "night";
-      media.sync(
-        m.id,
-        m.away ? [] : m.people
-          .filter((p: Person) => p.id !== m.id && p.online && !p.bot)
-          .map((p: Person) => p.id),
-        me.allowed,
-        m.gm,
-        // Apply the private night audience before changing or stopping any local tracks.
-        isWolf(me.role) &&
-          !me.dead &&
-          (m.phase === "night" || m.phase === "dawn")
-          ? [
-              m.people[0].id,
-              ...m.people
-                .filter(
-                  (p: Person) =>
-                    p.allowed &&
-                    !p.dead &&
-                    p.id !== m.id &&
-                    p.id !== m.people[0].id,
-                )
-                .map((p: Person) => p.id),
-            ]
-          : m.gm && m.phase === "night" && !m.gmPublic
-            ? m.people
-                .filter((p: Person) => isWolf(p.role) && !p.dead && !p.bot)
-                .map((p: Person) => p.id)
-            : undefined,
-        // A mic left open for public introductions must not carry into the
-        // private wolf channel. Players can choose to turn it back on.
-        stopWolfTracks,
-      );
-      lastMediaPhaseRef.current = { room: m.code, phase: m.phase };
-      if (!requested) {
-        requested = true;
-        send({ type: "mediaTicket" });
-      }
       if (m.phase === "intro") h.setModal("");
       h.setState(m);
       // The reveal stays open while players chat after the game; it clears with the phase.
@@ -977,12 +591,8 @@ function openGameSocket(h: SocketHost) {
     };
     socket.onclose = (e) => {
       clearStableTimer();
-      if (ws !== socket) {
-        current.close();
-        return;
-      }
+      if (ws !== socket) return;
       h.setStatus(false);
-      current.close();
       if (stopped) return;
       if (e.code === 4001) {
         clearTabSession();
@@ -1013,7 +623,6 @@ function openGameSocket(h: SocketHost) {
     clearStableTimer();
     if (ws && ws.readyState < WebSocket.CLOSING)
       ws.close(1000, "Page closed");
-    media?.close();
   };
 }
 
@@ -1267,16 +876,6 @@ function useReadyCue(s: State | undefined, room: Room, muted: boolean) {
     previousOwnReady.current = { code: s.code, ready };
   }, [s?.code, lobby, s?.gm, me?.ready, muted]);
 }
-/** Keeps the server told whether this player's camera is sending. */
-function useCameraSync(s: State | undefined, room: Room, online: boolean) {
-  const { me } = room;
-  const camera = s && !!mediaEnabled(s.id, "video");
-  useEffect(() => {
-    if (s && online && !!me?.camera !== camera)
-      send({ type: "camera", value: camera });
-  }, [camera, online, s?.id, me?.camera]);
-}
-
 /** The season, sound and fullscreen switches, shared by the menu and the room. */
 function Tools({
   season,
@@ -1441,9 +1040,6 @@ function RoomHeader({
   setInviteLink,
   setModal,
   season,
-  room,
-  av,
-  online,
   setChoice,
   setConfirmKind,
   inert,
@@ -1487,7 +1083,7 @@ function RoomHeader({
         choose={season.choose}
       />
       {wide && (
-        <RoomControls s={s} room={room} av={av} online={online} setChoice={setChoice} setConfirmKind={setConfirmKind} />
+        <RoomControls setChoice={setChoice} setConfirmKind={setConfirmKind} />
       )}
     </header>
   );
@@ -1571,11 +1167,13 @@ function PhaseTools({ s, room, panels, setModal, countdown, sky }: PhaseProps & 
       <div className="phaseTools">
         <SheetButtons s={s} room={room} panels={panels} setModal={setModal} />
         <MotionButton {...sky} />
-      {!!s.left && (
-        <span className={"clock " + countdown.level}>
+      {(!!s.left || s.timeUp) && (
+        <span className={"clock " + (s.timeUp ? "timeUp" : countdown.level)}>
           <Timer aria-hidden="true" />
           {s.paused
             ? "พักเกม"
+            : s.timeUp
+              ? "หมดเวลา"
             : Math.floor(countdown.displayLeft / 60) +
               ":" +
               String(countdown.displayLeft % 60).padStart(2, "0")}
@@ -1674,12 +1272,21 @@ function PhaseGuide({ s, room, online }: PhaseProps) {
         shooting: s.phase === "hunt" && s.targets.length > 0,
         ready: !!me?.ready,
         paused: s.paused,
+        due: s.timeUp ? "time" : s.allLocked ? "locked" : undefined,
+        nextLabel: nextLabel(s),
+        called: s.call && role[s.call],
+        awake: s.awake,
+        canTour: s.canTour,
         choiceName: me?.choice ? playerNameOf(s, me.choice) : "",
         playerCount: players.length,
         seats,
         runoffNames: s.runoff?.map((id) => playerNameOf(s, id)),
       })
     : null;
+  if (s?.gm && s.call && s.calls)
+    return (
+      <NightCall call={s.call} calls={s.calls} round={s.round} players={players} playerName={(id) => playerNameOf(s, id)} />
+    );
   return (
     <>
       {guide?.title && !(lobby && !s.gm && online) && (
@@ -1730,6 +1337,8 @@ function LockButton({
                     ? "ยืนยันโหวต"
                     : s.phase === "hunt"
                     ? "ยืนยันการยิง"
+                    : ["seer", "mystic", "apprentice"].includes(me.role ?? "")
+                    ? "ยืนยันและดูผล"
                     : "ยืนยัน · พร้อมแล้ว"}
               </button>
             )}
@@ -1809,7 +1418,7 @@ function SeatRing({
   setChoice: SetChoice;
   countdown: Countdown;
 }) {
-  const { players, lobby, end, actionable, targetIds, ring, daylight, act, playerName } =
+  const { me, players, lobby, end, actionable, targetIds, ring, daylight, act, playerName } =
     room;
   return (
     <div
@@ -1827,11 +1436,11 @@ function SeatRing({
         const a = players[i],
           target = actionable && a && targetIds.has(a.id),
           canTarget = !!(a && target && !s.paused),
+          picked = !!a && !lobby && !end && me?.choice === a.id,
           showingCard = !!(
             a &&
             !lobby &&
-            a.role &&
-            !hasLiveVideo(a, a.id === s.id)
+            a.role
           ),
           isFlipped = !!(a && showingCard && flippedSeats[a.id]);
         return (
@@ -1841,10 +1450,11 @@ function SeatRing({
               "seat" +
               (a?.id === s.id ? " self" : "") +
               (target ? " target" : "") +
+              (picked ? " picked" : "") +
+              (s.gm && s.call && a && callOf(a.role) !== s.call ? " asleep" : "") +
               (a && s.runoff && !s.runoff.includes(a.id) ? " notTied" : "") +
               (a?.dead ? " dead" : "") +
-              (end && a && s.winners ? (s.winners.includes(a.id) ? " won" : " lost") : "") +
-              (a && isSpeaking(a) ? " speaking" : "")
+              (end && a && s.winners ? (s.winners.includes(a.id) ? " won" : " lost") : "")
             }
             style={{ gridArea: `${row} / ${column}` }}
           >
@@ -1866,7 +1476,7 @@ function SeatRing({
                       : undefined
                   }
                   aria-pressed={
-                    showingCard && !canTarget ? isFlipped : undefined
+                    canTarget ? picked : showingCard ? isFlipped : undefined
                   }
                   onClick={() => {
                     if (canTarget) {
@@ -1877,9 +1487,8 @@ function SeatRing({
                     }
                   }}
                 >
-                  <Feed
+                  <SeatPicture
                     p={a}
-                    self={a.id === s.id}
                     card={!lobby}
                     flipped={isFlipped}
                   />
@@ -1888,11 +1497,6 @@ function SeatRing({
                     {a.id === s.id ? " (คุณ)" : ""}
                   </span>
                 </button>
-                <SeatMedia
-                  p={a}
-                  self={a.id === s.id}
-                  phase={s.phase}
-                />
                 {end && s.winners?.includes(a.id) && (
                   <b className="winTag">
                     <Trophy aria-hidden="true" /> ชนะ
@@ -1916,21 +1520,6 @@ function SeatRing({
                               : ""}
                   {a.choice ? " → " + playerName(a.choice) : ""}
                 </small>
-                {s.gm && !a.bot && (
-                  <button
-                    type="button"
-                    className="mini"
-                    title={a.mute ? "เปิดไมค์/กล้อง" : "ปิดไมค์/กล้อง"}
-                    aria-label={`${a.mute ? "เปิดไมค์/กล้อง" : "ปิดไมค์/กล้อง"} ${a.name}`}
-                    onClick={() => act("mute", a.id, !a.mute)}
-                  >
-                    {a.mute ? (
-                      <MicOff aria-hidden="true" />
-                    ) : (
-                      <Mic aria-hidden="true" />
-                    )}
-                  </button>
-                )}
                 {s.gm && lobby && (
                   <button
                     type="button"
@@ -1964,42 +1553,13 @@ const watchWide = (changed: () => void) => {
 const useWide = () => useSyncExternalStore(watchWide, () => wideScreen.matches);
 type ControlsProps = {
   s: State;
-  room: Room;
-  av: string;
-  online: boolean;
   setChoice: SetChoice;
   setConfirmKind: SetConfirmKind;
 };
-/** Mic, camera and leave: in the header on wide screens, under the seats in thumb reach on phones. */
-function RoomControls({ s, room, av, online, setChoice, setConfirmKind }: ControlsProps) {
-  const { me } = room;
-  const enabled = (k: string) => mediaEnabled(s.id, k);
+/** Leave: in the header on wide screens, under the seats in thumb reach on phones. */
+function RoomControls({ setChoice, setConfirmKind }: Omit<ControlsProps, "s">) {
   return (
     <div className="controls">
-      <div className="mediaControls">
-        {(["audio", "video"] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            className={enabled(k) ? "active" : ""}
-            disabled={!me?.allowed || !online || av !== "ready"}
-            onClick={() => media.toggle(k)}
-          >
-            {k === "audio" ? (
-              enabled(k) ? (
-                <Mic aria-hidden="true" />
-              ) : (
-                <MicOff aria-hidden="true" />
-              )
-            ) : enabled(k) ? (
-              <Video aria-hidden="true" />
-            ) : (
-              <VideoOff aria-hidden="true" />
-            )}
-            {k === "audio" ? "ไมค์" : "กล้อง"}
-          </button>
-        ))}
-      </div>
       <button
         type="button"
         className="leaveBtn"
@@ -2016,79 +1576,30 @@ function RoomControls({ s, room, av, online, setChoice, setConfirmKind }: Contro
     </div>
   );
 }
-/** Below the seats: the media connection, the wolves' pack note, and mic, camera and leave. */
-function BoardFooter({
-  s,
-  room,
-  av,
-  online,
-  setChoice,
-  setConfirmKind,
-}: {
-  s: State;
-  room: Room;
-  av: string;
-  online: boolean;
-  setChoice: SetChoice;
-  setConfirmKind: SetConfirmKind;
-}) {
-  const { me, players, act } = room;
+/** Below the seats: the wolves' pack note, and on phones the leave button. */
+function BoardFooter({ s, room, setChoice, setConfirmKind }: ControlsProps & { room: Room }) {
+  const { me, players } = room;
   const wide = useWide();
-  const enabled = (k: string) => mediaEnabled(s.id, k);
   return (
     <>
-      {av === "offline" ? (
-        <small style={{ textAlign: "center" }}>
-          เล่นผ่านแชตได้ · รอเชื่อมต่อ LiveKit Cloud
-        </small>
-      ) : av === "error" ? (
-        <button type="button" onClick={() => location.reload()}>
-          เชื่อมต่อ LiveKit ไม่สำเร็จ · ลองใหม่
-        </button>
-      ) : av !== "ready" ? (
-        <small style={{ textAlign: "center" }}>
-          กำลังเชื่อมต่อ LiveKit…
-        </small>
-      ) : null}
-      <VoicePlayback people={s.people} self={s.id} />
       {s.phase === "night" && isWolf(me?.role) && !me?.dead && (
         <div className="packNote">
           {players
-            .filter((p) => p.id !== s.id && p.allowed && !p.dead)
+            .filter((p) => p.id !== s.id && isWolf(p.role) && !p.dead)
             .map((p) => (
               <span key={p.id}>
                 {p.bot
                   ? "คู่หมาป่าเป็นบอต จึงคุยตอบไม่ได้"
                   : !p.online
                     ? p.name + " ออฟไลน์"
-                    : "คุยกับ " + p.name + " · ผู้คุมได้ยินด้วย"}
+                    : "คุยกับ " + p.name + " · ผู้คุมเห็นด้วย"}
               </span>
             ))}
-          {me.mute
-            ? "ผู้คุมปิดไมค์ไว้"
-            : enabled("audio")
-              ? "เปิดไมค์ทีมแล้ว"
-              : "กดไมค์เพื่อพูด หรือใช้แชตทีมหมาป่า"}
-        </div>
-      )}
-      {s.gm && s.phase === "night" && (
-        <div className="packNote gmVoice">
-          <span role="status">
-            {s.gmPublic
-              ? "ทุกคนได้ยินและเห็นคุณ"
-              : "เฉพาะหมาป่าได้ยินและเห็นคุณ"}
-          </span>
-          <button
-            type="button"
-            disabled={!online}
-            onClick={() => act("gmPublic", undefined, !s.gmPublic)}
-          >
-            {s.gmPublic ? "กลับไปคุยเฉพาะหมาป่า" : "ประกาศให้ทุกคนได้ยิน"}
-          </button>
+          ใช้แชตทีมหมาป่า อย่าพูดใน Discord
         </div>
       )}
       {!wide && (
-        <RoomControls s={s} room={room} av={av} online={online} setChoice={setChoice} setConfirmKind={setConfirmKind} />
+        <RoomControls setChoice={setChoice} setConfirmKind={setConfirmKind} />
       )}
     </>
   );
@@ -2123,7 +1634,7 @@ function GameMasterPanel(props: HostProps) {
     </>
   );
 }
-/** Who runs the game, with their camera and mic. */
+/** Who runs the game. */
 function GameMasterInfo({ s, room, panels }: HostProps) {
   const { gm } = room;
   const { setMobileInfoOpen } = panels;
@@ -2143,8 +1654,8 @@ function GameMasterInfo({ s, room, panels }: HostProps) {
      </button>
    </h2>
    <div className="host">
-     <div className={gm && isSpeaking(gm) ? "speaking" : undefined}>
-       <Feed p={gm!} self={s.gm} />
+     <div>
+       <SeatPicture p={gm!} />
      </div>
      <section>
        <small>
@@ -2152,9 +1663,6 @@ function GameMasterInfo({ s, room, panels }: HostProps) {
        </small>
        {gm?.name}
        {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
-       {gm && (
-         <SeatMedia p={gm} self={s.gm} phase={s.phase} inline />
-       )}
      </section>
    </div>
     </>
@@ -2234,6 +1742,7 @@ function ControlPanel({ s, room, setChoice, setConfirmKind }: HostProps) {
     <>
       {s.gm ? (
         <div className="panel">
+          <DiscordPanel phase={s.phase} silent={s.silent ?? []} />
           {lobby ? (
             <LobbyControls room={room} />
           ) : end ? (
@@ -2338,7 +1847,7 @@ function LobbyControls({ room }: { room: Room }) {
     </>
   );
 }
-/** In play: pause, more time, the next phase and everyone's mic and camera. */
+/** In play: pause, more time and the next phase. */
 function GameControls({
   s,
   room,
@@ -2350,9 +1859,15 @@ function GameControls({
   setChoice: SetChoice;
   setConfirmKind: SetConfirmKind;
 }) {
-  const { players, act } = room;
+  const { act } = room;
   return (
     <>
+          {s.canTour && (
+            <button type="button" onClick={() => act("tour", undefined, 0)}>
+              <BookOpen aria-hidden="true" />
+              แนะนำบท
+            </button>
+          )}
           <div>
             <button type="button" onClick={() => act("pause")}>
               {s.paused ? (
@@ -2372,21 +1887,13 @@ function GameControls({
             disabled={s.paused}
             onClick={() => {
               setChoice("");
-              setConfirmKind("next");
+              // Only cutting a phase short needs a second look.
+              if (s.timeUp || s.allLocked) act("next");
+              else setConfirmKind("next");
             }}
           >
-            {next[s.phase]}
+            {nextLabel(s)}
             <ChevronRight aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              act("mute", "all", !players.every((a) => a.mute))
-            }
-          >
-            {players.every((a) => a.mute)
-              ? "เปิดไมค์/กล้องทุกคน"
-              : "ปิดไมค์/กล้องทุกคน"}
           </button>
     </>
   );
@@ -2514,7 +2021,6 @@ function GameRoom({
   s,
   room,
   online,
-  av,
   countdown,
   toast,
   setInviteLink,
@@ -2533,7 +2039,6 @@ function GameRoom({
   s: State;
   room: Room;
   online: boolean;
-  av: string;
   countdown: Countdown;
   toast: Toast;
   setInviteLink: React.Dispatch<React.SetStateAction<string>>;
@@ -2562,9 +2067,6 @@ function GameRoom({
         setInviteLink={setInviteLink}
         setModal={setModal}
         season={season}
-        room={room}
-        av={av}
-        online={online}
         setChoice={setChoice}
         setConfirmKind={setConfirmKind}
         inert={sheetOpen}
@@ -2592,8 +2094,6 @@ function GameRoom({
           <BoardFooter
             s={s}
             room={room}
-            av={av}
-            online={online}
             setChoice={setChoice}
             setConfirmKind={setConfirmKind}
           />
@@ -2645,7 +2145,6 @@ type LayerProps = {
   choice: string;
   confirmKind: "" | "leave" | "next";
   online: boolean;
-  sound: boolean;
   verdictCard: VerdictCard;
   setVerdictCard: SetVerdictCard;
   countdown: Countdown;
@@ -2658,6 +2157,18 @@ function GameLayer(props: LayerProps) {
       <StageEffects {...props} />
       {props.s && <RoleNotice s={props.s} room={props.room} />}
       <DealAndIntro {...props} />
+      {props.s?.tour !== undefined && (
+        <RoleTour
+          at={props.s.tour}
+          gm={props.s.gm}
+          counts={props.room.counts}
+          rules={props.room.rules}
+          daySeconds={daySeconds(props.room.seats)}
+          online={props.online}
+          go={(step) => props.room.act("tour", undefined, step)}
+          finish={() => props.room.act("tour")}
+        />
+      )}
       <ChoiceDialog {...props} />
       <LeaveDialog {...props} />
       <NextPhaseDialog {...props} />
@@ -2687,7 +2198,7 @@ function StageEffects({ s, room, verdictCard, setVerdictCard, countdown }: Layer
   );
 }
 /** The deal, then the intro that counts the players and the wolves. */
-function DealAndIntro({ s, room, online, sound, countdown }: LayerProps) {
+function DealAndIntro({ s, room, online, countdown }: LayerProps) {
   const { me, players, act } = room;
   return (
     <>
@@ -2709,7 +2220,6 @@ function DealAndIntro({ s, room, online, sound, countdown }: LayerProps) {
           remaining={s.introRemaining ?? 7000}
           players={players.length}
           wolves={room.counts.drunk ? undefined : room.counts.wolf + room.counts.cub + room.counts.wolfman}
-          audio={sound ? ctx : undefined}
           skip={s.gm && online ? () => act("skipIntro") : undefined}
         />
       )}
@@ -2779,8 +2289,8 @@ function NextPhaseDialog({ s, room, confirmKind, online, setConfirmKind }: Layer
     <>
       {s && confirmKind === "next" && !s.paused && online && next[s.phase] && (
         <ChoiceModal
-          title="จบช่วงนี้ก่อนเวลา?"
-          name={next[s.phase]}
+          title={s.call ? role[s.call] + "ยังไม่เสร็จ ไปต่อเลย?" : "จบช่วงนี้ก่อนเวลา?"}
+          name={nextLabel(s)}
           cancel={() => setConfirmKind("")}
           confirmChoice={() => {
             setConfirmKind("");
@@ -2966,14 +2476,19 @@ function RulesModal({ rules, setModal }: { rules: Rules; setModal: SetModal }) {
         ผู้สร้างห้องเป็น Moderator (GM) โดยอัตโนมัติ ไม่ได้รับการ์ดและไม่นับเป็นผู้เล่น โอนหน้าที่ให้ผู้เล่นในห้องรอเพื่อสลับที่กันได้ GM เลือกจำนวนที่นั่ง {MIN_PLAYERS}–{MAX_PLAYERS} ได้ ส่งลิงก์ให้ผู้เล่น หรือเติมบอต
         แล้วเริ่มเมื่อทุกที่นั่งพร้อม
       </p>
+      <h2>พูดคุยกันผ่าน Discord</h2>
+      <p>
+        GM เชิญทุกคนเข้าห้องเสียงใน Discord ของกลุ่มและเป็นคนจัดการไมค์ กลางวันและช่วงโหวตพูดได้ ช่วงอื่นให้ทุกคนปิดไมค์ คนที่ตายหรือถูกปิดเสียงห้ามพูดจนกว่า GM จะบอก หมาป่าคุยกันในแชตลับเท่านั้น
+      </p>
       <h2>เริ่มเกม</h2>
       <p>
         หลังแจกบท เกมเริ่มด้วยช่วงกลางวัน 180 วินาทีขึ้นไปให้ทุกคนพูดคุยกัน แล้วลงคะแนน 30 วินาที จากนั้นเข้าสู่คืนที่ 1
       </p>
+      <p>นาฬิกาบอกเวลาที่ควรใช้ในแต่ละช่วง พอหมดเวลา GM จะปรับไมค์ใน Discord แล้วกดไปช่วงต่อไปเอง มีเพียงช่วงนายพรานยิงที่จบเองเมื่อหมดเวลา</p>
       <h2>กลางคืน</h2>
       <p>
-        ฝูงหมาป่าใช้แชตลับเลือกเหยื่อ ชุดคลาสสิกในห้อง 4–5 คนมีหมาป่า 1 ตัว ห้อง 6–8 คนมี 2 ตัว และห้อง 9–12 คนมี 3 ตัว
-        {original && " ทั้งฝูงต้องเลือกเหยื่อคนเดียวกัน ถ้าเลือกไม่ตรงกันจะไม่มีใครตาย จากนั้นแม่มดตื่น 20 วินาทีเพื่อเลือกใช้ยา ช่วงนี้มีทุกคืนถ้าชุดไพ่มีแม่มดหรือคนเมา แม้แม่มดจะตายแล้ว "}
+        GM ปลุกทีละบทตามลำดับ เลือกเป้าหมายได้เฉพาะตอนที่บทของคุณถูกปลุก บทที่ตายแล้วยังถูกเรียกตามปกติ ฝูงหมาป่าใช้แชตลับเลือกเหยื่อ ชุดคลาสสิกในห้อง 4–5 คนมีหมาป่า 1 ตัว ห้อง 6–8 คนมี 2 ตัว และห้อง 9–12 คนมี 3 ตัว
+        {original && " ทั้งฝูงต้องเลือกเหยื่อคนเดียวกัน ถ้าเลือกไม่ตรงกันจะไม่มีใครตาย แม่มดถูกปลุกเป็นบทสุดท้ายเพื่อเลือกใช้ยา ช่วงนี้มีทุกคืนถ้าชุดไพ่มีแม่มดหรือคนเมา แม้แม่มดจะตายแล้ว "}
         หากลูกหมาป่าตาย ให้ฝูงเลือกเหยื่อต่างกันเพื่อโจมตีได้สองคนในคืนถัดไป หากเหลือหมาป่าตัวเดียวให้เลือกสองที่นั่งต่อกัน
       </p>
       <h2>กลางวัน</h2>
@@ -3308,12 +2823,10 @@ function App() {
     [full, fullscreen] = useState(false),
     season = useSeason(),
     [online, status] = useState(false),
-    [av, setAv] = useState("connecting"),
     [draft, write] = useState(""),
     [gmSeenVerdict, setGmSeenVerdict] = useState(0),
     [verdictCard, setVerdictCard] = useState<VerdictCard>(null),
-    [flippedSeats, setFlippedSeats] = useState<Record<string, boolean>>({}),
-    [, refresh] = useState(0);
+    [flippedSeats, setFlippedSeats] = useState<Record<string, boolean>>({});
   const lastVerdictSeqRef = useRef<number | null>(null),
     verdictRoomRef = useRef("");
   useEffect(() => {
@@ -3360,8 +2873,6 @@ function App() {
     () =>
       openGameSocket({
         setStatus: status,
-        setAv,
-        refresh,
         toast,
         setLiveRooms,
         setState: state,
@@ -3383,7 +2894,6 @@ function App() {
     s?.remainingMs,
   );
   useReadyCue(s, room, countdown.muted);
-  useCameraSync(s, room, online);
   useEffect(() => write(""), [s?.phase]);
   // Tell the table when someone drops or comes back. A tab that was offline itself missed
   // those changes, so it starts again from the next one it sees live.
@@ -3475,7 +2985,6 @@ function App() {
           room={room}
           key={s.code}
           online={online}
-          av={av}
           countdown={countdown}
           toast={toast}
           setInviteLink={setInviteLink}
@@ -3498,7 +3007,6 @@ function App() {
         choice={choice}
         confirmKind={confirmKind}
         online={online}
-        sound={sound}
         verdictCard={verdictCard}
         setVerdictCard={setVerdictCard}
         countdown={countdown}

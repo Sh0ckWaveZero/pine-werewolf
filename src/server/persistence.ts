@@ -9,7 +9,6 @@ export type SavedPlayer = {
   token: string;
   bot: boolean;
   ready: boolean;
-  mute: boolean;
   left?: boolean;
 };
 
@@ -31,6 +30,10 @@ export type RoomSnapshot = {
   /** Absent in rooms saved before the original rules existed. */
   rules?: import("../shared/roles").Rules;
   counts?: import("../shared/roles").Counts;
+  /** The step of the role introduction, while the GM gives one. */
+  tour?: number;
+  /** Which of tonight's calls is on. */
+  call?: number;
   phase: string;
   gm: SavedPlayer;
   players: SavedPlayer[];

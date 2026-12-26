@@ -1,3 +1,4 @@
+import { playNight } from "./night.mjs";
 import assert from "node:assert/strict";
 const origin = (process.env.ORIGIN || "http://127.0.0.1:3210").replace(
   /\/$/,
@@ -140,7 +141,6 @@ try {
     assert.equal(s.left, 0);
     assert.equal(s.canChat, false);
     assert.ok(s.people.every((a) => !a.role && !a.choice));
-    assert.equal(s.people.filter((a) => a.allowed).length, 1);
   }
   async function openingDay() {
     // Deal -> opening day -> opening vote (nobody votes, so nobody is exiled) -> night 1.
@@ -148,6 +148,22 @@ try {
     assert.equal(gm.s.left, 180);
     assert.equal(gm.s.round, 1);
     assert.equal(gm.s.verdict, undefined);
+    // The GM introduces the roles: every screen follows, and the day's clock waits.
+    players[0].send("tour", { value: 0 });
+    gm.send("tour", { value: 99 });
+    await Bun.sleep(100);
+    assert.equal(gm.s.tour, undefined);
+    gm.send("tour", { value: 0 });
+    gm.send("tour", { value: 1 });
+    await wait(() => [gm, ...players].every((p) => p.s.tour === 1));
+    assert.ok(players.every((p) => p.s.left === 0 && !p.s.timeUp && !p.s.canTour));
+    players[0].send("tour");
+    gm.send("extend");
+    await Bun.sleep(1100);
+    assert.equal(gm.s.tour, 1);
+    assert.equal(gm.s.left, 0);
+    gm.send("tour");
+    await wait(() => players.every((p) => p.s.tour === undefined && p.s.left === 180));
     gm.send("next");
     await wait(() => [gm, ...players].every((p) => p.s.phase === "vote"));
     gm.send("next");
@@ -160,7 +176,7 @@ try {
   gm.send("skipIntro");
   await wait(() => [gm, ...players].every((p) => p.s.phase === "deal"));
   for (const p of [gm, ...players]) {
-    assert.ok(p.s.people.every((a) => !a.allowed && (p === gm || !a.role)));
+    assert.ok(p.s.people.every((a) => p === gm || !a.role));
     if (p === gm) assert.equal(p.s.people.filter((a) => a.role).length, 8);
     assert.equal(p.s.left, 0);
     assert.equal(p.s.canChat, false);
@@ -186,30 +202,13 @@ try {
   for (const p of players) {
     // Wolves know their pack; everyone else knows only themselves.
     assert.equal(p.s.people.filter((a) => a.role).length, wolves.includes(p) ? 2 : 1);
-    // Wolves may use media at night and see each other's open mic.
-    // Everyone else sees no open mic: the GM talks to the wolves alone until opening up.
-    assert.equal(
-      p.s.people.filter((a) => a.allowed).length,
-      wolves.includes(p) ? 3 : 0,
-    );
   }
-  const gmHeard = (p) => p.s.people[0].allowed;
-  players[0].send("gmPublic", { value: true });
-  await Bun.sleep(100);
-  assert.equal(gm.s.gmPublic, false);
-  gm.send("gmPublic", { value: true });
-  await wait(() => players.every(gmHeard));
-  assert.equal(players[0].s.gmPublic, undefined);
-  gm.send("gmPublic", { value: false });
-  await wait(() => players.every((p) => gmHeard(p) === wolves.includes(p)));
-  // Left open on purpose: the next night must start private again.
-  gm.send("gmPublic", { value: true });
-  await wait(() => players.every(gmHeard));
-  assert.equal(gm.s.people.filter((a) => a.allowed).length, 3);
   wolves[0].send("chat", { text: "secret" });
   await wait(() => wolves[1].s.chat.some((c) => c.text === "secret" && c.secret));
   assert.ok(gm.s.chat.some((c) => c.text === "secret" && c.secret));
   assert.ok(wolves[1].s.chat.some((c) => c.text === "secret" && c.secret));
+  gm.send("chat", { text: "from the GM" });
+  await wait(() => wolves.every((p) => p.s.chat.some((c) => c.text === "from the GM" && c.secret)));
   const ordinary = players.find((p) => !wolves.includes(p));
   ordinary.send("next");
   gm.send("pause");
@@ -218,11 +217,14 @@ try {
   assert.equal(ordinary.s.chat.filter((c) => c.secret).length, 0);
   gm.send("pause");
   async function advance(phase) {
-    gm.send("next");
+    if (gm.s.phase === "night") await playNight(gm, wait);
+    else gm.send("next");
     await wait(() => [gm, ...players].every((p) => p.s.phase === phase));
   }
   // Night 1 already has actions; here nobody uses them, so nobody dies.
-  assert.equal(players.filter((p) => p.s.targets.length).length, 4);
+  assert.deepEqual(gm.s.calls, ["wolf", "seer", "doctor"]);
+  assert.equal(players.filter((p) => p.s.targets.length).length, 2);
+  assert.ok(players.every((p) => p.s.calls === undefined && p.s.call === "wolf"));
   await advance("dawn");
   assert.equal(gm.s.verdict.kind, "dawn_safe");
   assert.equal(gm.s.people.filter((a) => a.dead).length, 0);
@@ -255,28 +257,50 @@ try {
   assert.equal(gm.s.verdict.kind, "vote_none");
   assert.equal(gm.s.verdict.tiedNames.length, 2);
   assert.equal(gm.s.history.at(-1).firstVote.tied.length, 2);
-  assert.equal(gm.s.gmPublic, false);
   assert.equal(gm.s.left, 60);
   assert.ok(players.some((p) => p.s.targets.length), "night 2 has actions");
   let victim;
   for (let i = 0; i < 2; i++) {
     if (i === 0) {
-      // Night ends by itself once every acting player has chosen and locked in.
-      const actors = players.filter((p) => p.s.targets.length);
       // Kill a villager to verify the dawn announcement keeps the role secret.
       victim = gm.s.people.find((a) => a.role === "villager").id;
-      for (const p of actors) {
-        const t = wolves.includes(p)
-          ? victim
-          : p.s.targets.find((id) => id !== victim);
-        p.send("choose", { target: t });
-      }
-      await wait(
-        () => gm.s.people.filter((a) => a.choice).length === actors.length,
-      );
-      for (const p of actors) p.send("lock", { value: true });
-      await wait(() => [gm, ...players].every((p) => p.s.phase === "dawn"));
-    } else await advance("dawn");
+      await playNight(gm, wait, {
+        act: async (call) => {
+          await wait(() => players.every((p) => p.s.rev === gm.s.rev));
+          const actors = players.filter((p) => p.s.targets.length);
+          assert.equal(actors.length, call === "wolf" ? 2 : 1);
+          for (const p of actors) p.send("choose", { target: call === "wolf" ? victim : p.s.targets.find((id) => id !== victim) });
+          await wait(() => actors.every((p) => gm.s.people.find((a) => a.id === p.s.id).choice));
+          for (const p of actors) p.send("lock", { value: true });
+          await wait(() => gm.s.allLocked);
+          assert.ok(players.every((p) => p.s.allLocked === undefined));
+          if (call === "seer") {
+            const [seer] = actors, { info } = seer.s;
+            const picked = seer.s.people.find((a) => a.id === seer.s.id).choice;
+            assert.match(info, /: (เป็น|ไม่ใช่)หมาป่า/);
+            assert.ok(players.every((p) => p === seer || !p.s.info.includes("หมาป่า")));
+            // The answer is out, so neither taking it back nor asking again works.
+            assert.deepEqual(seer.s.targets, []);
+            seer.send("lock", { value: false });
+            seer.send("choose", { target: victim });
+            await Bun.sleep(150);
+            assert.equal(seer.s.info, info);
+            assert.equal(gm.s.people.find((a) => a.id === seer.s.id).choice, picked);
+          }
+          // The table waits for the GM, even though everyone awake is done.
+          await Bun.sleep(800);
+          assert.equal(gm.s.call, call);
+        },
+      });
+    }
+    await (i ? advance("dawn") : wait(() => [gm, ...players].every((p) => p.s.phase === "dawn")));
+    if (i === 0) {
+      // Running out of time does not start the day either, and the GM can still add time.
+      await wait(() => [gm, ...players].every((p) => p.s.timeUp), 12_000);
+      assert.equal(gm.s.phase, "dawn");
+      gm.send("extend");
+      await wait(() => !gm.s.timeUp && gm.s.left === 30);
+    }
     if (i === 0) assert.equal(gm.s.verdict.kind, "dawn_kill");
     for (const p of players) {
       assert.equal(p.s.verdict.targetRole, undefined);
@@ -291,6 +315,12 @@ try {
       );
     }
     await advance("day");
+    // Only the GM learns who to keep muted.
+    gm.send("tour", { value: 0 });
+    await Bun.sleep(50);
+    assert.equal(gm.s.tour, undefined);
+    if (i === 0) assert.deepEqual(gm.s.silent, [gm.s.people.find((a) => a.id === victim).name]);
+    assert.ok(players.every((p) => p.s.silent === undefined));
     await advance("vote");
     const target = wolves[i].s.id;
     for (const p of players)
@@ -328,7 +358,7 @@ try {
   assert.equal(gm.s.left, 60);
   assert.equal(gm.s.round, 1);
   console.log(
-    "PASS: GM + 8, room capacity, opening day then night 1, chat/media/actions/timeout, private night chat, pause, votes, end and reset",
+    "PASS: GM + 8, room capacity, opening day then night 1, chat/mute list/actions/timeout, private night chat, pause, votes, end and reset",
   );
 } finally {
   for (const c of clients) c.ws.close();
