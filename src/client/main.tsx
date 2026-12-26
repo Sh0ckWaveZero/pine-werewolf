@@ -82,6 +82,7 @@ import { releases } from "./releases";
 import { RoleReview } from "./role-voice";
 const RoleCatalog = lazy(() => import("./role-catalog"));
 import { reconnectDelay } from "./reconnect";
+import { startAmbience } from "./phase-audio";
 import { installAudioUnlock, sharedAudio } from "./audio-core";
 import { playDealCue } from "./reveal-audio";
 import {
@@ -97,6 +98,7 @@ import {
 } from "./session";
 import { roleLabels as role } from "../shared/roles";
 import "./responsive.css";
+import "./popup-theme.css";
 const phases: Record<string, string> = {
   lobby: "ห้องรอ",
   day: "กลางวัน",
@@ -228,32 +230,9 @@ export type State = {
   people: Person[];
 };
 installAudioUnlock();
-let ws: WebSocket, ctx: AudioContext | undefined;
+let ws: WebSocket;
 function send(m: object) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m));
-}
-function ambient() {
-  if (ctx) {
-    ctx.close();
-    ctx = undefined;
-    return false;
-  }
-  ctx = new AudioContext();
-  for (const freq of [110, 164.81, 220.3, 261.63, 329.63]) {
-    const o = ctx.createOscillator(),
-      gain = ctx.createGain(),
-      lfo = ctx.createOscillator(),
-      depth = ctx.createGain();
-    o.frequency.value = freq;
-    gain.gain.value = 0.012;
-    depth.gain.value = 0.011;
-    lfo.frequency.value = 0.05 + Math.random() * 0.1;
-    lfo.connect(depth).connect(gain.gain);
-    o.connect(gain).connect(ctx.destination);
-    lfo.start();
-    o.start();
-  }
-  return true;
 }
 function DeadIcon({ fate }: { fate?: string }) {
   return fate === "wolf" ? <ClawMarks /> : <Skull aria-hidden="true" />;
@@ -349,11 +328,13 @@ const supportsPopover =
 const gameRoot = new URL("./", location.href);
 const invite = new URLSearchParams(location.search).get("room") || "";
 function ChoiceModal({
+  phase,
   title,
   name,
   cancel,
   confirmChoice,
 }: {
+  phase: string;
   title: string;
   name: string;
   cancel: () => void;
@@ -363,7 +344,7 @@ function ChoiceModal({
   const nameId = useId();
   return (
     <ModalDialog
-      className="choice"
+      className={`choice ${phase}`}
       labelledBy={titleId}
       describedBy={nameId}
       onClose={cancel}
@@ -377,13 +358,7 @@ function ChoiceModal({
         >
           <X aria-hidden="true" />
         </button>
-        <div className="ornament">
-          <i />
-          <span>✦</span>
-          <img src="./assets/wolf-moon.svg" alt="" width={64} height={64} />
-          <span>✦</span>
-          <i />
-        </div>
+        <div className="choiceScene" aria-hidden="true" />
         <h1 id={titleId}>{title}</h1>
         <strong id={nameId}>{name}</strong>
         <div className="choiceActions">
@@ -2288,6 +2263,7 @@ function ChoiceDialog({ s, room, choice, online, setChoice }: LayerProps) {
     <>
       {choice && actionable && s?.targets.includes(choice) && !s.paused && online && (
         <ChoiceModal
+          phase={s.phase}
           title={
             choice === "abstain"
               ? s.phase === "hunt" ? "ไม่ยิงใครเลย?" : s.phase === "night" ? "ไม่ใช้ยาพิษคืนนี้?" : "ยืนยันการข้ามโหวต?"
@@ -2319,6 +2295,7 @@ function LeaveDialog({ s, room, confirmKind, setConfirmKind }: LayerProps) {
     <>
       {s && confirmKind === "leave" && (
         <ChoiceModal
+          phase={s.phase}
           title={s.gm ? "ต้องการปิดห้อง?" : "ต้องการออกจากห้อง?"}
           name={
             s.gm
@@ -2344,6 +2321,7 @@ function NextPhaseDialog({ s, room, confirmKind, online, setConfirmKind }: Layer
     <>
       {s && confirmKind === "next" && !s.paused && online && next[s.phase] && (
         <ChoiceModal
+          phase={s.phase}
           title={s.call ? role[s.call] + "ยังไม่เสร็จ ไปต่อเลย?" : "จบช่วงนี้ก่อนเวลา?"}
           name={nextLabel(s)}
           cancel={() => setConfirmKind("")}
@@ -2370,7 +2348,7 @@ function InviteLinkModal({
   return (
     <ModalDialog
       key="invite"
-      className="modal"
+      className="modal scenicModal"
       labelledBy="inviteTitle"
       onClose={() => setInviteLink("")}
     >
@@ -2468,7 +2446,7 @@ function WhatsNewModal({ setModal }: { setModal: SetModal }) {
   const close = () => setModal("");
   return (
     <ModalDialog key="news" className="modal newsModal" labelledBy="newsTitle" onClose={close}>
-      <h1 id="newsTitle">มีอะไรใหม่ · v{shown.version}</h1>
+      <h1 id="newsTitle" tabIndex={-1} data-autofocus="">มีอะไรใหม่ · v{shown.version}</h1>
       {releases.length > 1 && (
         <div className="newsVersions">
           {releases.map((r, i) => (
@@ -2631,7 +2609,7 @@ function RoomFormModal({
   return (
     <ModalDialog
       key={modal}
-      className="modal"
+      className="modal scenicModal"
       labelledBy="roomModalTitle"
       onClose={() => setModal("")}
     >
@@ -2963,6 +2941,9 @@ function App() {
     s?.winner ?? "",
     s?.remainingMs,
   );
+  useEffect(() => {
+    if (sound) return startAmbience(s?.phase ?? "lobby");
+  }, [sound, s?.phase]);
   useReadyCue(s, room, countdown.muted);
   useEffect(() => write(""), [s?.phase]);
   // Tell the table when someone drops or comes back. A tab that was offline itself missed
@@ -3038,7 +3019,7 @@ function App() {
       <Tools
         season={season}
         sound={sound}
-        onToggleSound={() => audio(ambient())}
+        onToggleSound={() => audio(!sound && !!sharedAudio())}
         full={full}
       />
       {!s ? (

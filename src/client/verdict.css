@@ -37,27 +37,27 @@ dialog.verdictDialog::backdrop {
 .verdictHead h2 {
   margin-top: 2px;
 }
-.verdictCard {
-  justify-content: center;
+.tarot.verdictCard {
+  justify-content: flex-end;
   padding: 22px 20px;
+  background:
+    linear-gradient(transparent 22%, #070c1655 35%, #070c16ed 53%, #070c16 65%),
+    var(--verdict-scene) var(--scene-position, center top) / var(--scene-size, 100% auto) no-repeat,
+    #070c16;
 }
 .verdictCard.exile {
   --tone: #ff594b;
-  background:
-    radial-gradient(circle at 50% 24%, #441319cc, transparent 58%),
-    #070c16;
+  --verdict-scene: url(./blood-moon.webp);
 }
 .verdictCard.tie {
   --tone: #ffb84d;
-  background:
-    radial-gradient(circle at 50% 24%, #422b0dcc, transparent 58%),
-    #070c16;
+  --verdict-scene: url(../forest.webp);
+  --scene-position: right top;
+  --scene-size: auto 63%;
 }
 .verdictCard.safe {
   --tone: #6ad3ff;
-  background:
-    radial-gradient(circle at 50% 24%, #102a46cc, transparent 58%),
-    #070c16;
+  --verdict-scene: url(./sunrise.webp);
 }
 .verdictBody {
   position: relative;
@@ -137,6 +137,7 @@ dialog.verdictDialog::backdrop {
   background: linear-gradient(135deg, #f6dca3, #d7a659);
 }
 .verdictTally {
+  max-height: clamp(84px, 13dvh, 120px);
   width: 100%;
   margin-top: 10px;
   padding: 10px 12px;
@@ -215,38 +216,7 @@ dialog.verdictDialog::backdrop {
   width: 100%;
   height: 100%;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .verdictClawOverlay .clawSlash {
-    clip-path: inset(0 0 100% 0);
-    animation: clawStrike 0.38s cubic-bezier(0.16, 0.9, 0.28, 1) both;
-  }
-  .verdictClawOverlay .clawTwo {
-    animation-delay: 70ms;
-  }
-  .verdictClawOverlay .clawThree {
-    animation-delay: 140ms;
-  }
-  .verdictClawOverlay .clawFour { animation-delay: 210ms; }
-  @keyframes clawStrike {
-    from {
-      opacity: 0;
-      clip-path: inset(0 0 100% 0);
-    }
-    28% {
-      opacity: 1;
-    }
-    to {
-      opacity: 1;
-      clip-path: inset(0);
-    }
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .verdictClawOverlay .clawSlash {
-    animation: none;
-    opacity: 1;
-  }
-}
+
 
 .verdictDialog .dealFoot button.autoClosing {
   position: relative;

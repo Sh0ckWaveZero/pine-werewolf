@@ -1,0 +1,146 @@
+/* Dialogs and popovers are siblings of the board. Their palette follows the room. */
+#root {
+  --ink: var(--panel-tint, #101829);
+  --glow: var(--light, #84adf9);
+  --rim: color-mix(in srgb, var(--glow) 35%, #f6cf8a);
+  --edge: color-mix(in srgb, var(--rim) 55%, var(--ink));
+  --mist: color-mix(in srgb, var(--glow) 13%, var(--ink));
+  --popup-surface: linear-gradient(155deg, var(--mist), var(--ink) 55%, #090811);
+  --moonlight: linear-gradient(color-mix(in srgb, var(--glow) 48%, transparent), var(--shade, #132354));
+  --forest-veil: radial-gradient(ellipse, color-mix(in srgb, var(--ink) 72%, transparent), #060510f5 85%);
+}
+
+dialog:is(.modal, .choice) {
+  color: #fff4dc;
+  background: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  box-shadow: 0 24px 90px #000c;
+}
+dialog.modal {
+  background: var(--popup-surface);
+  scrollbar-color: var(--edge) var(--ink);
+}
+dialog.scenicModal {
+  padding: 0 clamp(20px, 6vw, 34px) 28px;
+  background: var(--ink);
+}
+.choiceScene,
+dialog.scenicModal::before {
+  display: block;
+  height: clamp(105px, 31vw, 144px);
+  background:
+    linear-gradient(transparent 42%, var(--ink)),
+    linear-gradient(90deg, var(--ink), transparent 35% 65%, var(--ink)),
+    var(--moonlight),
+    url(../forest.webp) right top / 165% auto no-repeat;
+  background-blend-mode: normal, normal, color, normal;
+}
+dialog.scenicModal::before {
+  content: "";
+  margin-inline: clamp(-34px, -6vw, -20px);
+}
+dialog.scenicModal h1 {
+  text-align: center;
+  margin-bottom: 6px;
+}
+dialog.modal :is(h1, h2),
+dialog.verdictDialog .verdictHead h2 {
+  color: var(--rim);
+  text-wrap: balance;
+}
+dialog.modal input {
+  color: #fff4dc;
+  background: #06040c80;
+  border: 1px solid var(--edge);
+  min-height: 46px;
+}
+dialog.modal input::placeholder { color: #cec4bb; }
+
+dialog:is(.modal, .choice, .verdictDialog) .close {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: #fff4dc;
+  background: #090711a8;
+  border: 1px solid #fff0cf45;
+  z-index: 5;
+}
+dialog:is(.modal, .choice) .close { top: 10px; right: 10px; }
+dialog :is(button, input, a):focus-visible {
+  outline: 2px solid #fff4dc;
+  outline-offset: 3px;
+}
+dialog button.gold,
+dialog.roleDialog .cardReview > button,
+dialog.rulesModal .rulesTabs button[aria-pressed="true"]:enabled {
+  color: #261506;
+  background: linear-gradient(155deg, #ffe8ae, var(--rim));
+  border: 1px solid #ffedbf;
+  box-shadow: 0 3px 16px #0004;
+  min-height: 46px;
+}
+dialog.choice .gold { min-height: 48px; }
+
+/* Long text stays on an opaque surface. Artwork only occupies the header. */
+dialog.rulesModal {
+  --rules-bg: var(--ink);
+  background: var(--rules-bg);
+}
+.rulesModal .rulesHead { border-color: var(--edge); }
+.rulesModal .rulesFoot, .newsModal .newsFoot {
+  border-color: var(--edge);
+}
+.rulesModal .rulesHead,
+dialog:is(.historyModal, .newsModal, .roleTour) {
+  background-image:
+    linear-gradient(transparent, var(--ink) 145px),
+    linear-gradient(90deg, var(--ink), transparent),
+    var(--moonlight), url(../forest.webp);
+  background-size: 100% 100%, 100% 150px, 100% 150px, max(360px, 80%) auto;
+  background-position: top, top, top, right top;
+  background-repeat: no-repeat;
+  background-color: var(--ink);
+  background-blend-mode: normal, normal, color, normal;
+}
+dialog.newsModal h1:focus { outline: none; }
+dialog.newsModal h1, dialog.roleTour .tourHead, .historyModal .historyTitle {
+  text-shadow: 0 2px 8px #000, 0 0 16px #000;
+}
+dialog:not(.gmTour).roleTour .tourHead { padding-inline: 22px; }
+dialog.gmTour::backdrop { background: var(--ink); }
+dialog.roleDialog::backdrop {
+  background: var(--forest-veil), url(../forest.webp) center / cover;
+}
+dialog.verdictDialog, dialog.roleNotice, section.deal {
+  background: var(--forest-veil), var(--moonlight), url(../forest.webp) center / cover;
+  background-blend-mode: normal, color, normal;
+}
+dialog.skyChange .sceneSound, dialog.skyChange .sceneSkip {
+  border: 1px solid #ffdf9e66;
+  background-color: #090711b8;
+  color: #fff4dc;
+}
+
+.seasonPicker .seasonMenu, .dropdownList[popover], .toastRegion .toast {
+  border: 1px solid var(--edge);
+  background: var(--popup-surface);
+  color: #fff4dc;
+  box-shadow: 0 14px 40px #0009;
+}
+.dropdownList .active, .seasonMenu button:hover { background: var(--mist); }
+.dropdownList [aria-selected="true"] { color: var(--rim); }
+@media (max-width: 900px) {
+  .mobileChatSheet:is([data-open="true"], [data-info="true"]) {
+    background: var(--popup-surface);
+    border-top: 1px solid var(--edge);
+  }
+  .mobileChatSheet[data-open="true"] form { background: var(--ink); }
+}
+@media (max-height: 600px) {
+  .choiceScene, dialog.scenicModal::before {
+    height: 76px;
+    background-position: center, center, center, right 15%;
+  }
+}
+dialog.roleNotice { max-width: none; max-height: none; }

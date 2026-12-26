@@ -1,3 +1,4 @@
+import { ClawMarks } from "./claw-marks";
 import {
   useState,
   useRef,
@@ -31,6 +32,7 @@ export function RoleCard({ role, rules }: { role: string; rules: Rules }) {
       <HoloLayers />
       <div className="portrait" />
       <div className="aura" aria-hidden>
+        {role === "wolf" && <div className="wolfStrike"><ClawMarks /></div>}
         {Array.from({ length: 16 }, (_, i) => (
           <i
             key={i}
