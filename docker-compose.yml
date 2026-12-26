@@ -1,34 +1,18 @@
-# Game only, with LiveKit Cloud:
-#   cp docker.env.example .env   # fill in the wss:// URL, key and secret
-#   docker compose up --build -d
-# Game plus a local LiveKit SFU (LAN or localhost play):
-#   docker compose --profile local up --build -d
+# docker compose up --build -d
+# Settings are optional: cp docker.env.example .env
 services:
   werewolf:
     build: .
     restart: unless-stopped
     ports:
       - "${PORT:-3210}:3210"
-    env_file: .env
     environment:
       - ROOM_DB_PATH=${ROOM_DB_PATH:-/app/data/rooms.sqlite}
       # Pass through only when set; empty PUBLIC_ORIGIN changes the server fallback.
       - PUBLIC_ORIGIN
-      - LIVEKIT_INTERNAL_URL
+      - TRUSTED_PROXY_IPS
     volumes:
       - werewolf-data:/app/data
-
-  livekit:
-    profiles: ["local"]
-    image: livekit/livekit-server:latest
-    restart: unless-stopped
-    command: ["--bind", "0.0.0.0", "--node-ip", "${LIVEKIT_NODE_IP:-127.0.0.1}", "--udp-port", "7882"]
-    environment:
-      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY in .env}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET in .env}"
-    ports:
-      - "7880:7880"
-      - "7881:7881"
-      - "7882:7882/udp"
 
 volumes:
   werewolf-data:

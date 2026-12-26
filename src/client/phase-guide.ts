@@ -14,6 +14,16 @@ export type PhaseGuideInput = {
   shooting?: boolean;
   ready: boolean;
   paused: boolean;
+  /** The phase waits for the GM: its clock ran out, or everyone has locked in. */
+  due?: "time" | "locked";
+  /** The GM's button that ends this phase. */
+  nextLabel?: string;
+  /** The GM can introduce the roles: it is the first day. */
+  canTour?: boolean;
+  /** The role the GM has woken, at night. */
+  called?: string;
+  /** This player's role is the one awake. */
+  awake?: boolean;
   choiceName: string;
   playerCount: number;
   /** Seats in the room, the GM not included. */
@@ -36,18 +46,18 @@ const nightAct: Record<string, { title: string; hint: string }> = {
   cult: { title: "ผู้นำลัทธิ · ชวนสมาชิก", hint: "หมาป่าและแวมไพร์ปฏิเสธอัตโนมัติ" },
   cub: { title: "ลูกหมาป่า · เลือกเหยื่อ", hint: "ปรึกษาฝูงแล้วแตะเลือกเหยื่อ" },
   wolfman: { title: "หมาป่าพราง · เลือกเหยื่อ", hint: "ปรึกษาฝูงแล้วแตะเลือกเหยื่อ" },
-  mystic: { title: "ผู้หยั่งรู้ลึกลับ · เลือกคนที่จะตรวจ", hint: "ดูบทจริงเมื่อรุ่งเช้า" },
+  mystic: { title: "ผู้หยั่งรู้ลึกลับ · เลือกคนที่จะตรวจ", hint: "กดยืนยันแล้วเห็นบทจริงทันที" },
   apprentice: { title: "ศิษย์ผู้หยั่งรู้ · เลือกคนที่จะตรวจ", hint: "ตรวจแทนผู้หยั่งรู้ได้แล้ว" },
   hunter: { title: "นายพราน · เล็งเป้า", hint: "หากตายจะยิงเป้าล่าสุด" },
   witch: { title: "แม่มด · เลือกใช้ยาพิษ", hint: "ไม่ต้องเลือกหากจะเก็บยาไว้" },
   spellcaster: { title: "นักร่ายมนตร์ · เลือกคนที่จะปิดเสียง", hint: "คนนี้จะพูดและแชตไม่ได้ในวันถัดไป" },
   wolf: {
     title: "หมาป่า · เลือกเหยื่อ",
-    hint: "แตะที่นั่งเพื่อเลือก คุยกับพวกด้วยแชตลับหรือเปิดไมค์ได้ (ได้ยินแค่หมาป่าและ GM) ถ้าคะแนนเสมอกันจะไม่มีใครตาย",
+    hint: "แตะที่นั่งเพื่อเลือก คุยกับพวกด้วยแชตลับ อย่าพูดใน Discord ถ้าคะแนนเสมอกันจะไม่มีใครตาย",
   },
   seer: {
     title: "ผู้หยั่งรู้ · เลือกคนที่จะตรวจ",
-    hint: "แตะที่นั่งเพื่อดูว่าคนนั้นเป็นหมาป่าหรือไม่ ผลจะแจ้งตอนรุ่งเช้า",
+    hint: "แตะที่นั่งเพื่อดูว่าคนนั้นเป็นหมาป่าหรือไม่ กดยืนยันแล้วรู้ผลทันที",
   },
   doctor: {
     title: "บอดี้การ์ด · เลือกคนที่จะปกป้อง",
@@ -90,6 +100,13 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
       hint: "ดูเกมต่อได้ แต่คุย พิมพ์แชต และโหวตไม่ได้",
     };
   }
+  if (i.gm && i.due && i.phase !== "hunt") {
+    return {
+      tone: "act",
+      title: i.due === "time" ? "หมดเวลาแล้ว" : "ทุกคนยืนยันครบแล้ว",
+      hint: `ปรับไมค์ใน Discord ให้พร้อม แล้วกด${i.nextLabel}`,
+    };
+  }
   switch (i.phase) {
     case "hunt":
       return {
@@ -110,21 +127,26 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
           hint: "เมื่อพร้อมกดประกาศผล",
         };
       }
-      if (i.original && i.role === "witch")
-        return { tone: "wait", title: "แม่มด · รอถึงตาคุณ", hint: "คุณจะตื่นหลังทุกคนเลือกเสร็จ แล้วมีเวลา 20 วินาทีเลือกใช้ยา" };
+      if (!i.awake)
+        return { tone: "wait", title: "หลับตา", hint: `GM กำลังปลุก${i.called} ลืมตาเมื่อ GM เรียกบทของคุณ` };
       const act = i.role ? nightAct[i.role] : undefined;
+      // A seer who has confirmed has nothing left to choose, only the answer to read.
+      if (!act && i.choiceName)
+        return { tone: "done", title: "รู้ผลแล้ว", hint: "ดูผลตรวจบนหน้าจอ แล้วหลับตาเมื่อ GM เรียก" };
       if (!act) {
         return {
           tone: "wait",
-          title: "กลางคืน · หลับตา",
-          hint: "ชาวบ้านไม่มีหน้าที่ในคืนนี้ รอฟ้าสาง",
+          title: `${i.called}ลืมตา`,
+          hint: "คืนนี้ไม่มีเป้าหมายให้เลือก ดูข้อมูลบนหน้าจอ แล้วรอ GM ปลุกบทถัดไป",
         };
       }
       return i.choiceName
         ? {
             tone: "done",
             title: `เลือก ${i.choiceName} แล้ว`,
-            hint: "แตะที่นั่งอื่นเพื่อเปลี่ยนใจ หรือกดยืนยัน ถ้าทุกคนยืนยันแล้วจะข้ามเวลาที่เหลือ",
+            hint: ["seer", "mystic", "apprentice"].includes(i.role!)
+              ? "กดยืนยันเพื่อดูผล หลังจากนั้นเปลี่ยนคนไม่ได้"
+              : "แตะที่นั่งอื่นเพื่อเปลี่ยนใจ หรือกดยืนยัน แล้วหลับตาเมื่อ GM เรียก",
           }
         : {
             tone: "act",
@@ -141,12 +163,18 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
         hint: i.gm ? "เมื่อพร้อมกดเริ่มพูดคุย" : "รอ GM เริ่มช่วงพูดคุย",
       };
     case "day":
+      if (i.canTour)
+        return {
+          tone: "talk",
+          title: "วันแรก · แนะนำบทก่อนเริ่มคุย",
+          hint: "กดแนะนำบทเพื่อเปิดการ์ดพร้อมบทพูด เวลาจะเริ่มนับใหม่เมื่อจบ หรือให้คุยกันได้เลย",
+        };
       return {
         tone: "talk",
         title: "กลางวัน · พูดคุยหาหมาป่า",
         hint: i.gm
           ? "ให้ผู้เล่นคุยกัน เมื่อพร้อมกดเปิดโหวต"
-          : "พูดคุยผ่านแชตหรือกล้อง แล้วเตรียมโหวตคัดออก",
+          : "พูดคุยผ่าน Discord หรือแชต แล้วเตรียมโหวตคัดออก",
       };
     case "vote":
       if(i.blockedVote) return {tone:"off",title:"งดลงคะแนนในวันนี้",hint:"คุณโหวตและถูกโหวตไม่ได้จนถึงกลางคืน"};
@@ -175,7 +203,7 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
         ? {
             tone: "done",
             title: `โหวต ${i.choiceName} แล้ว`,
-            hint: "เปลี่ยนใจได้จนกว่าจะกดยืนยัน ถ้าทุกคนยืนยันแล้วจะสรุปผลทันที",
+            hint: "แตะที่นั่งอื่นเพื่อเปลี่ยนใจ หรือกดยืนยัน แล้วรอ GM เปิดผล",
           }
         : {
             tone: "act",

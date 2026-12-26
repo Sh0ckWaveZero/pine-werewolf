@@ -1,3 +1,4 @@
+import { playNightPage } from "./night.mjs";
 import { chromium } from "playwright-core";
 import { closeRunoff } from "./close-runoff.mjs";
 import assert from "node:assert/strict";
@@ -43,10 +44,12 @@ try {
   await click(gm, "เปิดโหวต");
   await click(gm, "ยืนยัน");
   await guest.locator(".room.vote").waitFor();
-  // The guest votes for the first other seat and locks it. The bots vote at once, so the vote closes.
+  // The guest votes for the first other seat and locks it. The bots vote at once, so the GM can close the vote with one tap.
   await guest.locator(".seat:not(.self) > button").first().click();
   await click(guest, "ยืนยัน");
   await click(guest, "ยืนยันโหวต");
+  await gm.locator(".phaseGuide", { hasText: "ทุกคนยืนยันครบแล้ว" }).waitFor();
+  await click(gm, "เปิดผลโหวต");
   await closeRunoff(gm);
 
   // A player's card opens by itself.
@@ -68,8 +71,7 @@ try {
   await card.waitFor({ state: "detached" });
 
   // The night's result opens the card again, and the cross closes it.
-  await click(gm, "ประกาศผล");
-  await click(gm, "ยืนยัน");
+  await playNightPage(gm);
   await guest.locator(".room.dawn").waitFor();
   await card.waitFor({ timeout: 10000 });
   await card.locator(".verdictClose").click();

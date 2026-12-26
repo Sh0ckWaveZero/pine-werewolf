@@ -8,7 +8,7 @@
   padding: 8px 20px;
   border-radius: 999px;
   background: #07101fcc;
-  border: 1.5px solid #e6c99366;
+  border: 1.5px solid transparent;
   font-size: 28px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -194,5 +194,12 @@
   .countSound {
     width: 34px;
     height: 34px;
+  }
+}
+/* Words instead of digits, so the clock keeps its place beside the bell on phones. */
+@media (max-width: 680px) {
+  .room .phaseTools .clock.timeUp {
+    font-size: 14px;
+    padding-inline: 10px;
   }
 }

@@ -1,3 +1,4 @@
+import { playNightPage } from "./night.mjs";
 import { closeRunoff } from "./close-runoff.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -37,8 +38,7 @@ try {
     await click(text);
   // The bots vote at random, so the first vote can tie and open a runoff.
   await closeRunoff(p);
-  await click("ประกาศผล");
-  await click("ยืนยัน");
+  await playNightPage(p);
   // The GM gets no pop-up card, only a highlighted replay button.
   await p.locator(".verdictReplay.fresh").waitFor();
   await p.locator(".clock.urgent").waitFor();
@@ -60,6 +60,8 @@ try {
   await p.waitForTimeout(200);
   await p.screenshot({ path: "/tmp/ww-count-phone.png" });
   await p.locator(".countDigit", { hasText: "0" }).waitFor();
+  await p.locator(".clock", { hasText: "หมดเวลา" }).waitFor();
+  await click("เริ่มพูดคุย");
   await p.locator(".room.day").waitFor();
   assert.ok(await p.evaluate(() => window.tones.length >= 8));
   await click("เปิดโหวต");

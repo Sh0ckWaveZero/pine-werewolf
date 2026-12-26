@@ -93,6 +93,8 @@ type Powers = {
   shooters?: string[];
   /** What follows the shot. */
   after?: 'day' | 'night';
+  /** Seers who already have tonight's answer. */
+  looked?: string[];
   poisoned?: boolean;
   healed?: boolean;
   marked?: string;
@@ -321,6 +323,7 @@ export class Game {
     const alive = this.alivePlayers();
 
     if (this.phase === 'night') {
+      if (this.powers.looked?.includes(id)) return [];
       if (this.powers.brew) {
         return this.roles[id] === 'witch' && !this.powers.poisoned ? [...alive.filter(a => a !== id), ABSTAIN] : [];
       }
@@ -379,6 +382,27 @@ export class Game {
       this.powers.secondPrey = this.choices[id];
     }
     this.choices[id] = target;
+  }
+
+  /** A seer confirms: the answer comes at once, so tonight's choice is final. Returns false for every other role. */
+  look(id: string): boolean {
+    const target = this.choices[id];
+    if (this.phase !== 'night' || !['seer', 'apprentice', 'mystic'].includes(this.roles[id]) || !this.targets(id).includes(target)) return false;
+    this.see(id, target);
+    (this.powers.looked ??= []).push(id);
+    return true;
+  }
+
+  private see(id: string, target: string) {
+    this.seerInfo[id] = target + ': ' + (this.roles[id] === 'mystic'
+      ? roleLabels[this.roles[target]]
+      : (this.appearsWolf(target) ? 'เป็น' : 'ไม่ใช่') + (this.original ? 'หมาป่าหรือแวมไพร์' : 'หมาป่า'));
+  }
+
+  /** What the seer sees. The original seer spots vampires too, without telling the two apart. */
+  private appearsWolf(id: string) {
+    const role = this.roles[id];
+    return role === 'lycan' || (isWolf(role) && role !== 'wolfman') || (this.original && role === 'vampire');
   }
 
   /** The victims the living witch may still save tonight. */
@@ -690,16 +714,11 @@ export class Game {
     this.lastProtected = protectedTarget;
     const seerId = actor('seer') ?? actor('apprentice');
     const inspectedTarget = seerId ? this.choices[seerId] : undefined;
-    const seen = inspectedTarget && this.roles[inspectedTarget];
-    const appearsWolf = seen === 'lycan' || (isWolf(seen) && seen !== 'wolfman') || (this.original && seen === 'vampire');
-    if (seerId && inspectedTarget && living.has(inspectedTarget)) {
-      // The original seer spots vampires too, without telling the two apart.
-      const prey = this.original ? 'หมาป่าหรือแวมไพร์' : 'หมาป่า';
-      const result = (appearsWolf ? 'เป็น' : 'ไม่ใช่') + prey;
-      this.seerInfo[seerId] = inspectedTarget + ': ' + result;
-    }
+    const appearsWolf = !!inspectedTarget && this.appearsWolf(inspectedTarget);
+    if (seerId && inspectedTarget && living.has(inspectedTarget)) this.see(seerId, inspectedTarget);
     const mystic = actor('mystic'), actual = pick('mystic');
-    if (mystic && actual) this.seerInfo[mystic] = actual + ': ' + roleLabels[nightRoles[actual]];
+    if (mystic && actual) this.see(mystic, actual);
+    powers.looked = undefined;
     powers.marked = pick('hunter') ?? powers.marked;
     powers.silenced = pick('spellcaster');
     if (powers.silenced) (powers.muted ??= []).push(powers.silenced);
