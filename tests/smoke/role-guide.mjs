@@ -204,7 +204,9 @@ try {
   await click(p, "ดูการ์ด");
   await p.locator(".tarot").waitFor();
   await click(p, "รับทราบ");
+  await click(gm, "ข้ามไปพูดคุย");
   await p.locator(".room.day").waitFor();
+  await p.locator("dialog.roleTour").waitFor({ state: "detached" });
   await p.getByRole("button", { name: /ดูการ์ด ·/ }).click();
   await p.locator(".roleDialog .voiceButton").waitFor();
   await shot(p, "guide-review");

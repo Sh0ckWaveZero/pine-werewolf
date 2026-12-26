@@ -1,10 +1,14 @@
-import { callOf, nightCalls } from "../shared/night";
+import { callOf, introRoles, nightCalls, opensEyes } from "../shared/night";
 import { POWER } from "./app.js";
 import { parseTrustedProxyIPs, resolveClientIP } from "./client-ip";
 import { CreationQuota } from "./creation-quota";
 import { Game, type GameSnapshot, type GmRound, type GmVote, type VoteRecord } from "../shared/game";
 import { daySeconds, DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS, decks, deckError, roleCountsFor, ROLES, type Counts, type Role, type Rules, isWolf, roleLabels } from "../shared/roles";
 import type { ServerWebSocket } from "bun";
+import { type Mic, type MicError, stillHears } from "../shared/discord";
+import { account, Auth, loginConfig } from "./auth";
+import { botConfig, Microphones } from "./discord";
+import { type Member, Members } from "./members";
 import {
   RoomPersistence,
   type RoomSnapshot,
@@ -12,6 +16,10 @@ import {
 } from "./persistence";
 type SocketData = {
   clientIP?: string;
+  /** Who is signed in on this browser. */
+  member?: Member;
+  /** Kept while the session could not be read, to ask once more before turning someone away. */
+  cookie?: string;
   room?: Room;
   p?: Player;
 };
@@ -25,9 +33,22 @@ type Player = {
   ready: boolean;
   /** Quit mid-game: the seat stays until the room resets, but the session is dead. */
   left?: boolean;
+  /** The account this seat belongs to: whose level grows and whose microphone the GM controls. */
+  member?: Member;
+  muted?: boolean;
+  /** Their Discord picture. The table sees it only while they are the GM. */
+  picture?: string;
+  /** Orders Discord has not answered yet. */
+  micOrders?: number;
+  micError?: MicError;
 };
 const rooms = new Map<string, Room>();
 const roomPersistence = new RoomPersistence();
+const { login, missing } = loginConfig();
+const members = login && new Members(login.database);
+const auth = login && members && new Auth(login, members);
+const bot = auth && botConfig();
+const microphones = bot && new Microphones(bot);
 const sockets = new Set<Socket>();
 const rates = new WeakMap<Socket, { start: number; count: number }>();
 const creationQuota = new CreationQuota();
@@ -63,6 +84,8 @@ class Room {
   rules: Rules = "original";
   counts?: Counts;
   game?: Game;
+  /** Names the current game in the members' results; gone once they are written. */
+  match?: string;
   introUntil = 0;
   introTimer?: ReturnType<typeof setTimeout>;
   introPaused = false;
@@ -78,6 +101,8 @@ class Room {
     this.introPaused = false;
     this.introRemainingMs = 0;
     this.game = new Game(this.players.map((a) => a.id), { openingDay: true, deck: this.deck, counts: this.counts, rules: this.rules });
+    this.match = crypto.randomUUID();
+    this.introduced = 0;
     this.rev++;
     this.opened.clear();
     this.accepted.clear();
@@ -87,13 +112,14 @@ class Room {
     this.introTimer = setTimeout(() => this.beginGame(), 30000);
     this.broadcast();
   }
-  beginGame() {
+  beginGame(introduce = true) {
     clearTimeout(this.introTimer);
     this.dealUntil = 0;
     this.dealPaused = false;
     this.dealRemainingMs = 0;
     this.step();
     if (!this.gm.ws) this.setPaused(true);
+    else if (introduce) this.setTour(0);
     this.broadcast();
   }
   rev = 0;
@@ -103,6 +129,12 @@ class Room {
   locked = new Set<string>();
   /** The step of the first day's role introduction: the welcome, one per role, the closing words. The clock stands still meanwhile. */
   tour?: number;
+  /** The finished game whose players already got their microphones back. */
+  private reopened?: string;
+  /** Counts the GM's microphone orders, so an overtaken one opens nobody. */
+  private talks = 0;
+  /** The furthest step of it reached: those roles have opened their eyes and met their own side. */
+  introduced = 0;
   /** Which of tonight's calls is on. */
   call = 0;
   allLockedSince = 0;
@@ -171,13 +203,18 @@ class Room {
       bot: player.bot,
       ready: player.ready,
       left: player.left,
+      member: player.member,
+      muted: player.muted,
+      picture: player.picture,
     });
     const snapshot: RoomSnapshot = {
       version: 1,
       code: this.code,
       size: this.size, deck: this.deck, counts: this.counts, rules: this.rules,
       tour: this.tour,
+      introduced: this.introduced,
       call: this.call,
+      match: this.match,
       phase: this.phase,
       gm: savePlayer(this.gm),
       players: this.players.map(savePlayer),
@@ -293,7 +330,9 @@ class Room {
     room.pausedMs = snapshot.remainingMs;
     room.paused = !!room.game && room.game.phase !== "end" && snapshot.phase !== "deal" && snapshot.tour === undefined;
     room.tour = snapshot.tour;
+    room.introduced = snapshot.introduced ?? 0;
     room.call = snapshot.call ?? 0;
+    room.match = snapshot.match;
     room.deadline = 0;
     if (room.paused) room.left = Math.ceil(room.pausedMs / 1000);
     room.introPaused = snapshot.phase === "intro";
@@ -319,6 +358,109 @@ class Room {
     return this.players.filter(
       (a) => !a.bot && (g?.dead.includes(a.id) || g?.powers.silenced === a.id || this.away(a)),
     );
+  }
+  /**
+   * Gives the seat to the Discord account signed in on this browser. An account holds one seat across
+   * every room, so only one GM ever controls its microphone and nobody escapes a mute through a second room.
+   */
+  link(p: Player, member?: Member) {
+    if (!member || p === this.gm || p.member?.id === member.id || (p.member && this.game)) return;
+    const held = seatOf(member.id);
+    if (held) {
+      const { room, seat } = held;
+      const playing = room.game && room.game.phase !== "end" && !seat.left && room.gm.ws;
+      if (room === this || playing) return;
+      room.unlink(seat);
+      room.broadcast();
+    }
+    if (p.member) this.unlink(p);
+    p.member = member;
+  }
+  /** Takes the Discord account off a seat, and with it the GM's say over the microphone. */
+  unlink(seat: Player) {
+    this.release(seat);
+    seat.member = undefined;
+  }
+  /** The GM's order for one seat or for "all". Only connected players of this room can be reached. */
+  mic(p: Player, m: any) {
+    if (p !== this.gm || !microphones || typeof m.value !== "boolean" || typeof m.target !== "string") return;
+    if (m.target === "awake") {
+      if (!m.value) void this.talkToAwake();
+      return this.broadcast(this.gm);
+    }
+    // A newer order for a microphone replaces a conversation that is still being set up.
+    this.talks++;
+    const seats = this.players.filter((a) =>
+      m.target === "all"
+        // Whoever left the game is past muting, but may still need their microphone back.
+        ? a.member && !(a.left && m.value)
+        : a.member && a.id === m.target,
+    );
+    for (const seat of seats) void this.setMic(seat, m.value);
+    if (seats.length) this.broadcast(this.gm);
+  }
+  /**
+   * The GM wants to talk with the role that is awake: everyone else is muted first, then that role is opened.
+   * If someone who should be quiet could not be muted, nobody is opened.
+   */
+  private async talkToAwake() {
+    const step = this.tour;
+    const role = step ? introRoles(this.counts ?? roleCountsFor(this.size, this.deck))[step - 1] : undefined;
+    if (!role) return;
+    const order = ++this.talks;
+    const linked = this.players.filter((a) => a.member && !a.left);
+    const awake = linked.filter((a) => opensEyes(this.game?.roles[a.id], role));
+    if (!awake.length) return;
+    const errors = await Promise.all(
+      linked.filter((a) => !awake.includes(a) && (!a.muted || a.micOrders)).map((a) => this.setMic(a, true)),
+    );
+    if (order !== this.talks || this.tour !== step || errors.some(stillHears)) return;
+    for (const seat of awake) if (this.players.includes(seat)) void this.setMic(seat, false);
+  }
+  private async setMic(seat: Player, mute: boolean): Promise<MicError | undefined> {
+    if (!microphones || !seat.member) return;
+    seat.micOrders = (seat.micOrders ?? 0) + 1;
+    seat.micError = undefined;
+    const error = await microphones.set(seat.member.discord, mute);
+    seat.micOrders--;
+    seat.micError = error;
+    if (!error) seat.muted = mute;
+    if (!shuttingDown) {
+      this.broadcast(this.gm);
+      if (this.players.includes(seat)) this.broadcast(seat);
+    }
+    return error;
+  }
+  /** Unmutes someone the GM is about to lose control of: nobody in the game could do it afterwards. */
+  release(seat: Player) {
+    if (seat.muted || seat.micOrders) void this.setMic(seat, false);
+  }
+  /** Forgets the room and frees every microphone it still holds. */
+  close() {
+    clearTimeout(this.introTimer);
+    rooms.delete(this.code);
+    roomPersistence.delete(this.code);
+    for (const a of this.players) this.release(a);
+  }
+  private finishMatch() {
+    const g = this.game;
+    if (!this.match || g?.phase !== "end") return;
+    // Nothing is secret any more, so everyone may talk again. Once per game: afterwards the GM's orders stand.
+    if (this.reopened !== this.match) {
+      this.reopened = this.match;
+      for (const a of this.players) this.release(a);
+    }
+    const winners = new Set(g.winners());
+    const players = this.players.flatMap((a) =>
+      a.member && !a.left ? [{ member: a.member.id, won: winners.has(a.id) }] : [],
+    );
+    try {
+      if (players.length) roomPersistence.queueResult({ match: this.match, ended: Date.now(), players });
+      this.match = undefined;
+      void flushResults();
+    } catch {
+      lifecycleLog("members.queue_failed");
+    }
   }
   describe(text = "") {
     return this.players.reduce(
@@ -369,7 +511,9 @@ class Room {
       left: round.left?.map(name),
     }));
   }
-  broadcast() {
+  /** Sends everyone their own view of the room, or only one person theirs. */
+  broadcast(only?: Player) {
+    this.finishMatch();
     this.persist();
     const g = this.game;
     // The per-round log holds every answer and ballot: the GM's alone until the game
@@ -388,7 +532,14 @@ class Room {
           })()
         : undefined;
     const dead = new Set(g?.dead ?? []);
-    for (const p of this.all) {
+    const mics: Mic[] | undefined = microphones && this.players.filter((a) => !a.bot).map((a) => ({
+      id: a.id,
+      discord: a.member?.name,
+      muted: !!a.muted,
+      busy: !!a.micOrders,
+      error: a.micError,
+    }));
+    for (const p of only ? [only] : this.all) {
       if (!p.ws) continue;
       const gm = p === this.gm,
         wolf = isWolf(g?.roles[p.id]),
@@ -412,6 +563,9 @@ class Room {
           code: this.code,
           size: this.size, deck: this.deck, counts: this.counts, rules: this.rules,
           silent: gm ? this.silent().map((a) => a.name) : undefined,
+          mics: gm ? mics : undefined,
+          voiceOff: (!gm && p.muted) || undefined,
+          linked: !!p.member,
           power: gm && !g ? POWER : undefined,
           away,
           blockedVote: powers?.exiled === p.id && this.phase !== "end",
@@ -509,6 +663,8 @@ class Room {
             name: a.name,
             online: !!a.ws || a.bot,
             bot: a.bot,
+            level: a.member?.level,
+            picture: a === this.gm ? a.picture : undefined,
             ready: a.ready,
             dead: dead.has(a.id),
             fate: g?.fate[a.id],
@@ -614,6 +770,7 @@ class Room {
     this.locked.delete(p.id);
     const g = this.game;
     if (!g) {
+      this.release(p);
       this.players = this.players.filter((a) => a !== p);
       if (this.introUntil || this.introPaused) {
         clearTimeout(this.introTimer);
@@ -678,6 +835,7 @@ class Room {
   /** Moves the role introduction to a step, or ends it when there is none and starts the day's clock afresh. */
   setTour(step?: number) {
     this.tour = step;
+    this.introduced = Math.max(this.introduced, step ?? 0);
     this.paused = false;
     this.pausedMs = 0;
     this.left = step === undefined ? daySeconds(this.size) : 0;
@@ -699,10 +857,12 @@ class Room {
   asleep(id: string) {
     return this.phase === "night" && callOf(this.game?.roles[id]) !== this.called;
   }
-  /** Whether a role has met its own side yet: that happens when the GM first wakes it. */
+  /** Whether a role has met its own side yet: that happens when the GM first wakes it, in the introduction or at night. */
   met(role?: Role) {
     const g = this.game, own = callOf(role);
     if (!g || g.phase === "end" || !own || !["wolf", "vampire", "mason", "minion"].includes(own)) return true;
+    const introduced = introRoles(this.counts ?? roleCountsFor(this.size, this.deck)).slice(0, this.introduced);
+    if (introduced.some((r) => callOf(r) === own)) return true;
     if (g.dayNumber === 0) return false;
     return this.phase !== "night" || g.round > 1 || !!g.powers.brew || this.calls.indexOf(own) <= this.call;
   }
@@ -745,7 +905,7 @@ class Room {
       if (this.dealPaused) return;
       if (m.rev !== this.rev || Date.now() < this.dealUntil - 21000) return;
       if (p === this.gm) {
-        if (m.type === "finishDeal") this.beginGame();
+        if (m.type === "finishDeal") this.beginGame(m.value === 0);
         return;
       }
       if (m.type === "flip") this.opened.add(p.id);
@@ -840,6 +1000,8 @@ class Room {
         const index = this.players.findIndex(a => a.id === m.target && !a.bot && a.ws);
         if (index < 0) return;
         this.gm = this.players[index];
+        this.unlink(this.gm);
+        this.link(p, p.ws?.data.member);
         this.players[index] = p;
         this.gm.ready = p.ready = false;
         this.rev++;
@@ -863,6 +1025,7 @@ class Room {
       if (!g && m.type === "remove")
         this.players = this.players.filter((a) => {
           if (a.id !== m.target) return true;
+          this.release(a);
           a.ws?.close(4001);
           a.ws = undefined;
           return false;
@@ -882,7 +1045,7 @@ class Room {
       }
       if (g && g.phase !== "end") {
         if (m.type === "tour" && this.openingDay) {
-          const steps = ROLES.filter((r) => (this.counts ?? roleCountsFor(this.size, this.deck))[r]).length + 2;
+          const steps = introRoles(this.counts ?? roleCountsFor(this.size, this.deck)).length + 2;
           if (Number.isInteger(m.value) && m.value >= 0 && m.value < steps) this.setTour(m.value);
           else if (m.value === undefined && this.tour !== undefined) this.setTour();
         }
@@ -901,6 +1064,7 @@ class Room {
       if (g?.phase === "end" && m.type === "reset") {
         this.game = undefined;
         this.chat = [];
+        for (const a of this.players) if (a.left) this.release(a);
         this.players = this.players.filter((a) => !a.left);
         for (const a of this.players) a.ready = a.bot;
         this.step();
@@ -939,6 +1103,54 @@ if (restoredCount || expiredCount || failedCount)
     failed: failedCount,
   });
 
+function seatOf(member: string) {
+  for (const room of rooms.values()) {
+    const seat = room.players.find((a) => a.member?.id === member);
+    if (seat) return { room, seat };
+  }
+}
+function signedOut(member: string) {
+  const held = seatOf(member);
+  if (held) {
+    held.room.unlink(held.seat);
+    held.room.broadcast();
+  }
+  for (const ws of sockets) {
+    if (ws.data.member?.id !== member) continue;
+    ws.data.member = undefined;
+    if (!ws.data.p?.picture) continue;
+    ws.data.p.picture = undefined;
+    ws.data.room?.broadcast();
+  }
+}
+
+/** Moves finished games from the local queue to PostgreSQL. What fails stays queued for the next try. */
+let flushing = false;
+async function flushResults() {
+  if (flushing || !members?.ready) return;
+  flushing = true;
+  try {
+    for (const result of roomPersistence.pendingResults()) {
+      await members.record(result);
+      roomPersistence.acknowledgeResult(result.match);
+      for (const { member } of result.players) {
+        const held = seatOf(member);
+        const fresh = held && (await members.member(member));
+        if (!fresh || held.seat.member?.id !== member) continue;
+        held.seat.member = fresh;
+        held.room.broadcast();
+      }
+    }
+  } catch {
+    lifecycleLog("members.record_failed");
+  } finally {
+    flushing = false;
+  }
+}
+const resultTimer = setInterval(() => void flushResults(), 15_000);
+if (missing.length) lifecycleLog("discord.config_incomplete", { missing: missing.join(", ") });
+void members?.start(lifecycleLog).then(flushResults);
+
 const roomTicker = setInterval(() => {
   const now = Date.now();
   for (const r of rooms.values()) {
@@ -949,8 +1161,7 @@ const roomTicker = setInterval(() => {
         r.persist(now);
       }
       else if (now - r.emptySince > 1_800_000) {
-        rooms.delete(r.code);
-        roomPersistence.delete(r.code);
+        r.close();
       }
       continue;
     }
@@ -1021,6 +1232,7 @@ const server = Bun.serve<SocketData>({
     if (req.headers.get("x-forwarded-proto") === "https") u.protocol = "https:";
     const expectedOrigin = publicOrigin ?? u.origin;
     // Say why: a refused upgrade used to look like a missing route and cost an evening of hunting.
+    const member = path === "/ws" && origin === expectedOrigin ? await auth?.identify(req.headers) : undefined;
     if (path === "/ws" && origin !== expectedOrigin)
       return new Response(
         "WebSocket refused: the page must be served from " +
@@ -1038,10 +1250,16 @@ const server = Bun.serve<SocketData>({
             req.headers.get("x-forwarded-for"),
             trustedProxies,
           ),
+          member,
+          cookie: auth && !member ? (req.headers.get("cookie") ?? undefined) : undefined,
         },
       })
     )
       return;
+    if (path.startsWith("/discord/"))
+      return auth
+        ? auth.route(req, path, mounted ? "/werewolf/" : "/", signedOut)
+        : path === "/discord/me" ? account({ login: false }) : new Response("Not found", { status: 404 });
     if (path === "/" || /^\/(assets\/(?:voices\/)?[\w.-]+|forest\.webp)$/.test(path)) {
       const file = Bun.file("dist" + (path === "/" ? "/index.html" : path));
       if (await file.exists()) {
@@ -1076,7 +1294,7 @@ const server = Bun.serve<SocketData>({
       sockets.add(ws);
       if (shuttingDown) ws.close(1012, "Service restart");
     },
-    message(ws, raw) {
+    message: function receive(ws, raw) {
       if (shuttingDown) {
         ws.close(1012, "Service restart");
         return;
@@ -1129,6 +1347,17 @@ const server = Bun.serve<SocketData>({
           const name = String(m.name || "")
             .trim()
             .slice(0, 20);
+          // With sign-in set up, a new seat needs an account. Returning to a seat needs only its token.
+          if (auth && !ws.data.member && m.type !== "resume") {
+            const { cookie } = ws.data;
+            if (!cookie) return fail("ต้องเข้าสู่ระบบด้วย Discord ก่อน ถ้าเข้าแล้วให้รีเฟรชหน้านี้");
+            ws.data.cookie = undefined;
+            void auth.identify(new Headers({ cookie })).then((member) => {
+              ws.data.member = member;
+              receive(ws, raw);
+            });
+            return;
+          }
           if (m.type === "create" && name) {
             let evict: [string, Room] | undefined;
             if (rooms.size >= 32) {
@@ -1154,8 +1383,7 @@ const server = Bun.serve<SocketData>({
                 old.all.some((player) => player.ws)
               )
                 return fail("ห้องเต็ม กรุณาลองอีกครั้ง");
-              rooms.delete(code);
-              roomPersistence.delete(code);
+              old.close();
             }
             let code;
             do {
@@ -1186,6 +1414,8 @@ const server = Bun.serve<SocketData>({
           }
           ws.data = { ...ws.data, room: r, p };
           p.ws = ws;
+          p.picture = ws.data.member?.image ?? p.picture;
+          r.link(p, ws.data.member);
           if (m.type === "resume" && p === r.gm)
             r.resumeTransitionTimers();
           if (m.type === "create")
@@ -1198,11 +1428,11 @@ const server = Bun.serve<SocketData>({
           return;
         }
         if (p.ws !== ws) return;
+        // Not part of the game's own moves: the GM needs it in every phase, the deal included.
+        if (m.type === "mic") return r.mic(p, m);
         if (m.type === "leave") {
           if (p === r.gm) {
-            clearTimeout(r.introTimer);
-            rooms.delete(r.code);
-            roomPersistence.delete(r.code);
+            r.close();
             for (const a of r.all) a.ws?.close(4001);
           } else {
             r.leave(p);
@@ -1268,6 +1498,7 @@ async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(roomTicker);
+  clearInterval(resultTimer);
   const activeRooms = [...rooms.values()];
   const shutdownAt = Date.now();
   for (const room of activeRooms) {
@@ -1315,6 +1546,7 @@ async function shutdown(signal: string) {
     ? undefined
     : outcome.results.filter((result) => result.status === "rejected").length;
   rooms.clear();
+  await Promise.race([members?.close().catch(() => {}), Bun.sleep(1000)]);
   roomPersistence.close();
   lifecycleLog("server.shutdown_complete", {
     signal,
@@ -1326,4 +1558,8 @@ async function shutdown(signal: string) {
 
 process.on("SIGINT", () => void shutdown("SIGINT"));
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
-lifecycleLog("server.listening", { port: Number(process.env.PORT || 3210) });
+lifecycleLog("server.listening", {
+  port: Number(process.env.PORT || 3210),
+  discordLogin: !!auth,
+  discordMicrophones: !!microphones,
+});

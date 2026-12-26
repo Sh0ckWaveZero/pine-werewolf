@@ -1,0 +1,237 @@
+.account {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  font-size: 13px;
+  color: #c3cbe6;
+}
+.account p {
+  margin: 0;
+  text-align: center;
+  text-wrap: balance;
+}
+.discordButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: #5865f2;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.discordButton:hover {
+  background: #4752c4;
+}
+.discordButton svg {
+  flex: none;
+}
+.memberBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  text-align: left;
+}
+.memberBar img,
+.memberBar .initial {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.memberBar .initial {
+  display: grid;
+  place-items: center;
+  background: #22304f;
+  color: var(--gold);
+  font-size: 20px;
+}
+.memberBar > div {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.memberBar strong {
+  overflow: hidden;
+  font-size: 16px;
+  color: #fff4dc;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.memberBar progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--gold);
+}
+.memberBar small {
+  font-size: 13px;
+}
+.memberBar button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #c3cbe6;
+}
+.memberBar button svg {
+  width: 20px;
+  height: 20px;
+}
+.seatLevel {
+  margin-left: 5px;
+  font-size: 0.82em;
+  font-style: normal;
+  font-weight: 400;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.seatMic {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 44px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.seatMic button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  /* The clear border keeps a 44px touch target around the 32px circle. */
+  border: 6px solid transparent;
+  border-radius: 50%;
+  background: #0d1a30d9 padding-box;
+  pointer-events: auto;
+}
+.seat .seatMic button svg:first-child {
+  width: 18px;
+  height: 18px;
+  color: inherit;
+}
+/* Outweighs the gold border and fill that cards give their own buttons. */
+.seat .seatMic button:enabled {
+  border-color: transparent;
+  background-color: #0d1a30d9;
+}
+.seat .seatMic button.muted {
+  color: #fff;
+  background-color: #a32c36;
+}
+/* Keeps the focus ring inside the card, close around the circle. */
+.seatMic button:focus-visible {
+  outline-offset: -4px;
+}
+.seat .seatMic button:hover:enabled {
+  filter: brightness(1.25);
+}
+.seatMic button[aria-busy="true"] {
+  opacity: 0.55;
+}
+.seatMic em {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-style: normal;
+  color: #e6ebf8;
+  text-shadow: 0 1px 4px #000, 0 0 10px #000;
+}
+.seatMic .micError {
+  color: #ffc2b8;
+  white-space: normal;
+}
+.voiceOff {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffc2b8;
+}
+.voiceOff svg {
+  width: 18px;
+  height: 18px;
+}
+.roleTour .voiceOff,
+.dealFoot .voiceOff {
+  min-height: 24px;
+}
+/* In the room it uses space nobody else needs, so the board never moves: the gap in the top bar, or on
+   phones, where that bar is full, a line floating over the bottom edge. */
+.room > header .voiceOff {
+  margin-inline: auto;
+}
+@media (max-width: 900px) {
+  .room > header .voiceOff {
+    position: fixed;
+    z-index: 14;
+    right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    padding: 8px 16px;
+    border-radius: 99px;
+    background: #2a1420f2;
+    pointer-events: none;
+  }
+  /* Room to scroll the button for leaving clear of it. */
+  .room:has(> header .voiceOff) {
+    padding-bottom: 64px;
+  }
+}
+.roleTour .voiceOff {
+  margin-top: 10px;
+}
+.dealFoot .voiceOff {
+  margin-bottom: 8px;
+}
+.micAll {
+  min-height: 44px;
+  font-size: 14px;
+}
+.dealStart {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.dealFoot .dealStart,
+.dealFoot .micAll {
+  width: min(360px, 92vw);
+}
+.dealFoot .dealStart button {
+  min-width: 0;
+}
+/* A phone's cards have room for the button only; the name stays in its label. */
+@media (max-width: 680px) {
+  .seatMic {
+    right: 5px;
+  }
+  .seatMic em:not(.micError) {
+    display: none;
+  }
+  .seatMic .micError {
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+}
+.panelRow .micAll {
+  font-size: inherit;
+}

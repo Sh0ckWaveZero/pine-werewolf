@@ -56,6 +56,7 @@ export function Deal({
   players,
   me,
   gm,
+  microphones,
   rules,
   act,
   audio,
@@ -65,8 +66,10 @@ export function Deal({
   players: Seat[];
   me: Seat;
   gm: boolean;
+  /** The GM's buttons for everyone's microphone; nothing for players. */
+  microphones?: React.ReactNode;
   rules: Rules;
-  act: (action: string) => void;
+  act: (action: string, target?: string, value?: number) => void;
   audio: RefObject<AudioContext | null>;
   bell: ReactNode;
 }) {
@@ -154,7 +157,7 @@ export function Deal({
       ) : (
         <PlayerDeal rules={rules} me={me} act={act} audio={audio} />
       )}
-      <DealFoot time={time} ready={ready} gm={gm} me={me} act={act} />
+      <DealFoot time={time} ready={ready} gm={gm} me={me} act={act} microphones={microphones} />
     </section>
   );
 }
@@ -207,7 +210,7 @@ function PlayerDeal({
 }: {
   me: Seat;
   rules: Rules;
-  act: (action: string) => void;
+  act: (action: string, target?: string, value?: number) => void;
   audio: RefObject<AudioContext | null>;
 }) {
   return (
@@ -243,23 +246,27 @@ function DealFoot({
   gm,
   me,
   act,
+  microphones,
 }: {
   time: number;
   ready: boolean;
   gm: boolean;
   me: Seat;
-  act: (action: string) => void;
+  act: (action: string, target?: string, value?: number) => void;
+  microphones?: React.ReactNode;
 }) {
   return (
     <div className="dealFoot">
+      {microphones}
       {ready && gm && (
-        <button
-          type="button"
-          className="gold"
-          onClick={() => act("finishDeal")}
-        >
-          เริ่มช่วงกลางวัน
-        </button>
+        <div className="dealStart">
+          <button type="button" className="gold" onClick={() => act("finishDeal", undefined, 0)}>
+            ปลุกทีละบท
+          </button>
+          <button type="button" onClick={() => act("finishDeal")}>
+            เริ่มช่วงกลางวัน
+          </button>
+        </div>
       )}
       {ready && !gm && me.role && !me.accepted && (
         <button type="button" className="gold" onClick={() => act("ack")}>
@@ -268,7 +275,7 @@ function DealFoot({
       )}
       <small>
         {ready
-          ? "เข้าสู่ช่วงกลางวันอัตโนมัติใน " +
+          ? "GM เริ่มปลุกทีละบทใน " +
             Math.max(0, Math.ceil((30000 - time) / 1000)) +
             " วินาที"
           : "ปิดไมค์ใน Discord ระหว่างแจกไพ่"}

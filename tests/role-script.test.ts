@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { roleScript, tourRoles } from "../src/client/role-script";
+import { eyesScript, roleScript } from "../src/client/role-script";
+import { introRoles, opensEyes } from "../src/shared/night";
 import { ROLES, type Role, decks, details, roleCountsFor } from "../src/shared/roles";
 
 test("every role has its own words under both rules, naming the role", () => {
@@ -14,7 +15,7 @@ test("every role has its own words under both rules, naming the role", () => {
 test("the introduction covers each role in the deck once and nothing else", () => {
   decks.forEach((_, deck) => {
     const counts = roleCountsFor(12, deck);
-    const roles = tourRoles(counts);
+    const roles = introRoles(counts);
     expect(new Set(roles).size).toBe(roles.length);
     expect(roles.reduce((n, r) => n + counts[r], 0)).toBe(12);
   });
@@ -34,7 +35,7 @@ test("a script never names a role that is not in the game", () => {
   for (const rules of ["original", "classic"] as const)
     decks.forEach((_, deck) => {
       const counts = roleCountsFor(12, deck);
-      for (const role of tourRoles(counts))
+      for (const role of introRoles(counts))
         // The village and the wolves are in every game.
         expect(
           named(roleScript(role, rules, counts)).filter((r) => !counts[r] && r !== "villager" && r !== "wolf"),
@@ -47,4 +48,15 @@ test("the seer is warned about exactly the traps in the deck", () => {
   expect(named(roleScript("seer", "original", plain)).filter((r) => r !== "villager")).toEqual(["seer", "wolf"]);
   const trapped = named(roleScript("seer", "original", { ...plain, lycan: 1, wolfman: 1, vampire: 1 })).filter((r) => r !== "villager");
   expect(trapped.sort()).toEqual(["lycan", "seer", "vampire", "wolf", "wolfman"]);
+});
+
+test("the GM tells one role to close its eyes and the next to open them", () => {
+  const counts = roleCountsFor(12, 0), roles = introRoles(counts);
+  expect(eyesScript(roles, 0, counts)).toBe("หมาป่าลืมตาขึ้น มองหาพวกเดียวกันบนหน้าจอ");
+  expect(eyesScript(roles, 1, counts)).toStartWith("หมาป่าหลับตาลง ผู้หยั่งรู้ลืมตาขึ้น");
+});
+
+test("the pack opens its eyes together, and nobody else with it", () => {
+  expect(ROLES.filter((r) => opensEyes(r, "wolf")).sort()).toEqual(["cub", "wolf", "wolfman"]);
+  expect(ROLES.filter((r) => opensEyes(r, "seer"))).toEqual(["seer"]);
 });
