@@ -47,7 +47,7 @@ import "@fontsource/noto-sans-thai/thai-400.css";
 import "@fontsource/noto-sans-thai/thai-600.css";
 import "./style.css";
 import { Dropdown } from "./dropdown";
-import { EarnedXP, FormAccount, FormSignIn, forgetSignIn, formBeforeSignIn, Profile, SeatElsewhere, takeLoginProblem, useAccount } from "./account";
+import { EarnedXP, FormAccount, FormProfile, FormSignIn, forgetSignIn, formBeforeSignIn, Profile, SeatElsewhere, SIGNED_OUT, takeLoginProblem, useAccount } from "./account";
 import type { Mic } from "../shared/discord";
 import { DiscordPanel, MicAll, MicRole, SeatMic, VoiceOff } from "./discord";
 import { ModalDialog } from "./modal-dialog";
@@ -946,7 +946,6 @@ function HomeMenu({
   return (
     <main>
       <Scene />
-      <Profile playing={liveRooms.length > 0} />
       <div className="menu">
         <div className="ornament">
           <i />
@@ -957,6 +956,7 @@ function HomeMenu({
         </div>
         <h1>Werewolf</h1>
         <div className="subtitle">คืนหอนหลอนหมาป่า</div>
+        <Profile playing={liveRooms.length > 0} />
         {liveRooms.length > 0 && (
           <div className="resumeList">
             {liveRooms.slice(0, 2).map((r) => (
@@ -2637,6 +2637,7 @@ function RoomFormModal({
         <h1 id="roomModalTitle">
           {modal === "create" ? "สร้างห้อง" : "เข้าร่วมห้อง"}
         </h1>
+        {account?.me && <FormProfile me={account.me} setName={setName} />}
       <ResumePrompt
         modal={modal}
         matchingSaved={matchingSaved}
@@ -2694,7 +2695,7 @@ function RoomFormModal({
           </button>
         )}
         {account?.me && (
-          <FormAccount modal={modal} me={account.me} microphones={account.microphones} />
+          <FormAccount modal={modal} microphones={account.microphones} />
         )}
       </form>
     </ModalDialog>
@@ -2908,6 +2909,12 @@ function App() {
     inRoomRef.current = !!s;
   });
   useDocumentTitle(s);
+  // Signing out ends the saved sessions too, so the cards for returning to those rooms go away.
+  useEffect(() => {
+    const refresh = () => probeSavedRooms(setLiveRooms);
+    addEventListener(SIGNED_OUT, refresh);
+    return () => removeEventListener(SIGNED_OUT, refresh);
+  }, [setLiveRooms]);
   useEffect(() => {
     forgetSignIn();
     const problem = takeLoginProblem();

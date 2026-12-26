@@ -1,4 +1,4 @@
-import { LogOut, X } from "lucide-react";
+import { ChevronRight, LogOut, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Account, levelFor, matchXP, XP_PER_LEVEL } from "../shared/levels";
 import { ModalDialog } from "./modal-dialog";
@@ -7,18 +7,24 @@ import "./account.css";
 const at = (path: string) => new URL("discord/" + path, new URL("./", location.href));
 
 /** Every part of the page that shows the account hears of a sign-out. */
-const SIGNED_OUT = "werewolf:signed-out";
+export const SIGNED_OUT = "werewolf:signed-out";
+/** The last answer, so a dialog or a return to the start page shows the profile at once. */
+let known: Account | undefined;
 
 /** Who is signed in with Discord on this browser. Undefined until known, and when the server has no Discord app. */
 export function useAccount() {
-  const [account, setAccount] = useState<Account>();
+  const [account, setAccount] = useState(() => known);
   useEffect(() => {
     let current = true;
-    const signedOut = () => setAccount((now) => now && { ...now, me: undefined });
+    const update = (found?: Account) => {
+      known = found;
+      if (current) setAccount(found);
+    };
+    const signedOut = () => update(known && { ...known, me: undefined });
     addEventListener(SIGNED_OUT, signedOut);
     fetch(at("me"))
       .then((r) => r.json() as Promise<Account>)
-      .then((found) => current && setAccount(found))
+      .then(update)
       .catch(() => {});
     return () => {
       current = false;
@@ -87,7 +93,7 @@ function SignOut() {
 function LevelBar({ xp }: { xp: number }) {
   const progress = xp % XP_PER_LEVEL;
   return (
-    <div className="levelBar">
+    <span className="levelBar">
       <progress value={progress} max={XP_PER_LEVEL} aria-label={`XP ในเลเวล ${levelFor(xp)}`} />
       <small>
         <span>
@@ -97,23 +103,34 @@ function LevelBar({ xp }: { xp: number }) {
           อีก {XP_PER_LEVEL - progress} XP ถึงเลเวล {levelFor(xp) + 1}
         </span>
       </small>
-    </div>
+    </span>
   );
 }
 
-/** On the start page, for who has signed in: their picture and level, which open the whole profile. */
+/** Who is playing and how far they have come. */
+function ProfileCard({ me }: { me: Me }) {
+  return (
+    <>
+      <Avatar me={me} />
+      <span>
+        <strong>{me.name}</strong>
+        <b>เลเวล {levelFor(me.xp)}</b>
+        <LevelBar xp={me.xp} />
+      </span>
+    </>
+  );
+}
+
+/** On the start page, for who has signed in: their card, which opens the whole profile. */
 export function Profile({ playing }: { playing: boolean }) {
   const me = useAccount()?.me;
   const [open, setOpen] = useState(false);
   if (!me) return null;
   return (
     <>
-      <button type="button" className="profileButton" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <Avatar me={me} />
-        <span>
-          <strong>{me.name}</strong>
-          <small>เลเวล {levelFor(me.xp)}</small>
-        </span>
+      <button type="button" className="profileCard" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <ProfileCard me={me} />
+        <ChevronRight aria-hidden="true" />
       </button>
       {open && (
         <ModalDialog className="modal profileModal" labelledBy="profileName" onClose={() => setOpen(false)}>
@@ -142,7 +159,7 @@ export function Profile({ playing }: { playing: boolean }) {
             เล่นจบเกมได้ {matchXP(false)}&nbsp;XP ชนะได้ {matchXP(true)}&nbsp;XP รอบที่เป็น GM ไม่ได้&nbsp;XP
           </p>
           <SignOut />
-          {playing && <p>ถ้าออกจากระบบตอนเกมยังไม่จบ เกมนั้นจะไม่ได้ XP</p>}
+          {playing && <p>ถ้าออกจากระบบ คุณจะออกจากห้องที่ค้างอยู่ด้วย เข้าสู่ระบบบัญชีเดิมแล้วใส่รหัสห้องเพื่อกลับที่นั่งเดิม</p>}
         </ModalDialog>
       )}
     </>
@@ -182,25 +199,24 @@ export function FormSignIn({ modal, name, code, microphones }: Form & { code: st
   );
 }
 
-/** Under the button of those forms: who is about to play. */
-export function FormAccount({ modal, me, microphones }: {
-  modal: Form["modal"];
-  me: Me;
-  microphones?: boolean;
-}) {
+/** At the top of those forms: who is about to play. Their Discord name fills an empty name field. */
+export function FormProfile({ me, setName }: { me: Me; setName: (fill: (name: string) => string) => void }) {
+  useEffect(() => setName((name) => name || [...me.name].slice(0, 20).join("")), [me.name, setName]);
+  return (
+    <section className="profileCard" aria-label="บัญชีของคุณ">
+      <ProfileCard me={me} />
+    </section>
+  );
+}
+
+/** Under their button: what playing with this account means, and the way out of it. */
+export function FormAccount({ modal, microphones }: { modal: Form["modal"]; microphones?: boolean }) {
   const note = modal === "create" ? "รอบที่เป็น GM ไม่ได้ XP" : microphones && REACH;
   return (
-    <section className="account" aria-label="บัญชีของคุณ">
-      <div className="memberBar">
-        <Avatar me={me} />
-        <div>
-          <strong>{me.name}</strong>
-          <small>เลเวล {levelFor(me.xp)}</small>
-        </div>
-        <SignOut />
-      </div>
+    <div className="account">
       {note && <p>{note}</p>}
-    </section>
+      <SignOut />
+    </div>
   );
 }
 
