@@ -83,15 +83,11 @@
   background: #383e49 !important;
   color: #c2c6cf !important;
   opacity: 1;
-  border: 1px dashed #959da9 !important;
+  border-color: transparent !important;
   box-shadow: none;
   cursor: not-allowed;
 }
 .teamEditor {
-  border: 1px solid #726143;
-  border-radius: 14px;
-  background: #0a1324;
-  padding: 12px;
   color: #f2eada;
 }
 .teamEditor summary {
@@ -126,7 +122,6 @@
   border-radius: 10px;
   background: #23314a;
   color: #fff;
-  border: 1px solid #52637d;
 }
 .teamTabs [aria-selected="true"],
 .motionToggle[aria-pressed="true"],
@@ -141,7 +136,6 @@
   overscroll-behavior: contain;
 }
 .roleCount {
-  border-top: 1px solid #2b3649;
   padding: 7px 0;
   font-size: 14px;
 }
@@ -206,7 +200,7 @@
 .skyChange:not([open]) {
   display: none;
 }
-.skyChange {
+dialog.skyChange:modal {
   margin: 0;
   border: 0;
   width: 100%;
@@ -218,43 +212,23 @@
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 20px;
   z-index: 10000;
   color: white;
-  background: linear-gradient(#121a39, #57354e, #d87b4a);
+  background: #09090e;
   overflow: hidden;
-}
-.skyChange.night {
-  background: linear-gradient(#030818, #192950, #62446a);
-}
-.skyChange i {
-  width: min(30vw, 220px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: #ffdf88;
-  box-shadow: 0 0 80px #ffd679b0;
-  animation: riseOrb 2.2s ease-out both;
-}
-.skyChange.night i {
-  background: #e6f2ff;
-  box-shadow:
-    0 0 100px #9cc6ff90,
-    inset -30px -15px 25px #7382ac;
+  padding: 38dvh 0 0;
+  box-sizing: border-box;
+  gap: min(3dvh, 20px);
+  transition: none;
 }
 .skyChange strong,
-.skyChange button {
+.skyChange .sceneSkip {
   position: relative;
   text-shadow: 0 1px 5px #000;
 }
-@keyframes riseOrb {
-  from {
-    transform: translateY(65vh);
-    opacity: 0.15;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
+.skyChange strong {
+  font-size: clamp(22px, 4dvh, 36px);
+  color: #fff1d5;
 }
 @media (max-width: 600px) {
   .roleCount {
@@ -415,7 +389,7 @@
   }
 }
 
-/* Wide screens: mic, camera and leave share the header with the round sound and full screen buttons. */
+/* Wide screens: leave shares the header with the round sound and full screen buttons. */
 @media (min-width: 901px) {
   .room > header > .controls.controls {
     width: auto;
@@ -450,7 +424,6 @@
   .room .motionToggle[aria-pressed="true"] {
     background: #23314a;
     color: #f6d391;
-    border-color: #f6d39199;
   }
 }
 @media (max-width: 680px) {

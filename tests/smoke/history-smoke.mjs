@@ -1,3 +1,4 @@
+import { playNightPage, playNight } from "./night.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { closeRunoff } from "./close-runoff.mjs";
@@ -98,7 +99,7 @@ try {
     ...(idle("doctor").length && { doctor: idle("doctor")[0] }),
     ...(idle("seer").length && { seer: idle("seer")[0] }),
   };
-  gm.send("next");
+  await playNight(gm, wait);
   await wait(() => [gm, ...players].every((p) => p.s.phase === "dawn"));
   assert.deepEqual(gm.s.history, [
     opening,
@@ -147,23 +148,23 @@ try {
   assert.deepEqual(gm.s.history, [opening, round1]);
   assert.equal(gm.s.round, 2);
 
-  // Everyone acts on night 2. The night ends by itself once every
-  // acting player has chosen and locked in.
-  const actors = players.filter((p) => p.s.targets.length);
+  // Everyone acts on night 2, each when the GM wakes their role.
   const victimId = gm.s.people.find((a) => a.role === "villager" && !a.dead).id;
   const chosen = new Map();
-  for (const p of actors) {
-    const wolf = p.s.people.some((a) => a.id === p.s.id && a.role === "wolf");
-    const target = wolf ? victimId : p.s.targets.find((id) => id !== victimId);
-    chosen.set(p.s.id, target);
-    p.send("choose", { target });
-  }
-  await wait(
-    () =>
-      gm.s.people.filter((a) => chosen.has(a.id) && a.choice).length ===
-      actors.length,
-  );
-  for (const p of actors) p.send("lock", { value: true });
+  await playNight(gm, wait, {
+    act: async (call) => {
+      await wait(() => players.every((p) => p.s.rev === gm.s.rev));
+      const actors = players.filter((p) => p.s.targets.length);
+      for (const p of actors) {
+        const target = call === "wolf" ? victimId : p.s.targets.find((id) => id !== victimId);
+        chosen.set(p.s.id, target);
+        p.send("choose", { target });
+      }
+      await wait(() => actors.every((p) => gm.s.people.find((a) => a.id === p.s.id).choice));
+      for (const p of actors) p.send("lock", { value: true });
+      await wait(() => gm.s.allLocked);
+    },
+  });
   await wait(() => [gm, ...players].every((p) => p.s.phase === "dawn"), 6000);
   const nameOf = (id) => gm.s.people.find((a) => a.id === id)?.name;
   // Only the opening vote could have removed the doctor or the seer, and the
@@ -274,8 +275,7 @@ try {
   await click(gmPage, "ยืนยัน");
   await closeRunoff(gmPage);
   await playerPage.waitForSelector(".room.night");
-  await click(gmPage, "ประกาศผล");
-  await click(gmPage, "ยืนยัน");
+  await playNightPage(gmPage);
   await playerPage.waitForSelector(".room.dawn");
   await card(1).waitFor();
   assert.ok((await card(0).getAttribute("class")).includes("open"));
@@ -308,8 +308,7 @@ try {
   await closeRunoff(gmPage);
   await playerPage.waitForSelector(".room.night, .room.dawn, .room.end");
   if (await playerPage.locator(".room.night").count()) {
-    await click(gmPage, "ประกาศผล");
-    await click(gmPage, "ยืนยัน");
+    await playNightPage(gmPage);
   }
   await playerPage.waitForSelector(".room.dawn, .room.end");
   await card(2).waitFor();
@@ -386,7 +385,8 @@ try {
     const wolfIds = gm2.s.people.filter((a) => a.role === "wolf").map((a) => a.id);
     await advance("vote");
     await exile(wolfIds[0], "night");
-    await advance("dawn");
+    await playNight(gm2, wait);
+    await wait(() => [gm2, ...others].every((p) => p.s.phase === "dawn"));
     await advance("day");
     await advance("vote");
     await exile(wolfIds[1], "end");

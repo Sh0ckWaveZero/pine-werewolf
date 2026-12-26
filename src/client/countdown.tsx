@@ -208,7 +208,7 @@ export function useCountdown(
     displayLeftRef.current = displayLeft;
     mutedRef.current = muted;
   });
-  // The zero bell answers a phase change that arrives from the server, not a user
+  // The zero bell answers the server ending the clock or the phase, not a user
   // event, so there is no event handler to run it in.
   // eslint-disable-next-line react-doctor/no-event-handler
   useEffect(() => {
@@ -221,8 +221,9 @@ export function useCountdown(
     };
     if (
       last.active &&
+      last.serverLeft > 0 &&
       (last.left === 1 || last.serverLeft === 1 || displayLeftRef.current === 1) &&
-      last.rev !== rev
+      (last.rev !== rev || left === 0)
     ) {
       setZero(true);
       const ctx = audio.current;

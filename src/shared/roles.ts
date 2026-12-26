@@ -1,6 +1,8 @@
 export const MIN_PLAYERS = 4;
 export const MAX_PLAYERS = 12;
 export const DEFAULT_PLAYERS = 8;
+/** Twelve voices need longer than eight: the day grows by half a minute per seat above eight. */
+export const daySeconds = (seats: number) => 180 + 30 * Math.max(0, seats - DEFAULT_PLAYERS);
 
 // The original doctor id keeps saved rooms compatible.
 export const details = {

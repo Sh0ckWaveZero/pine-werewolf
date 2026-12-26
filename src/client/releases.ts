@@ -2,6 +2,19 @@
 export type Release = { version: string; date: string; items: string[]; note?: string };
 export const releases: [Release, ...Release[]] = [
   {
+    version: "1.1.0",
+    date: "26 ธันวาคม 2026",
+    items: [
+      "คุยกันผ่าน Discord แทนไมค์และกล้องในเกม Moderator เป็นคนเชิญเข้ากลุ่ม",
+      "Moderator เห็นคำแนะนำทุกช่วงว่าต้องเปิดหรือปิดไมค์ใคร",
+      "หมดเวลาแล้วเกมไม่ข้ามช่วงเอง รอ Moderator กดไปต่อ ยกเว้นช่วงนายพรานยิง",
+      "วันแรก Moderator กด “แนะนำบท” เปิดการ์ดทุกบทในเกมให้ทุกคนดูพร้อมกัน พร้อมบทพูดให้อ่าน",
+      "กลางคืน Moderator ปลุกทีละบทพร้อมบทพูด บทอื่นหลับตารอจนกว่าจะถูกเรียก",
+      "หมาป่าคุยกันตอนกลางคืนในแชตลับ และ Moderator พิมพ์ตอบได้",
+    ],
+    note: "Moderator ต้องมีสิทธิ์ Mute Members ใน Discord Server ของกลุ่ม",
+  },
+  {
     version: "1.0.0",
     date: "24 ธันวาคม 2026",
     items: [

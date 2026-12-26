@@ -1,0 +1,78 @@
+dialog.roleTour {
+  width: min(760px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+}
+/* The board behind shows the GM who holds which role, so a shared screen must not. */
+dialog.gmTour::backdrop {
+  background: #060d1b;
+  backdrop-filter: none;
+}
+.tourHead {
+  text-align: center;
+}
+.tourHead h1 {
+  margin: 2px 0;
+}
+.tourHead small {
+  font-size: 14px;
+  color: #c3cbe6;
+}
+.tourBody {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  margin: 16px 0;
+}
+.tourCard .tarot {
+  width: min(66vw, 34dvh, 280px);
+  height: min(99vw, 51dvh, 420px);
+  font-size: clamp(13px, 1.8vh, 16px);
+}
+.tourScript {
+  flex: 1;
+}
+.tourScript .tourHead {
+  text-align: left;
+}
+.tourScript p {
+  margin: 10px 0 0;
+  font-size: 19px;
+  line-height: 1.75;
+}
+.tourNav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.tourNav button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  white-space: nowrap;
+}
+dialog.roleTour .tourNav .gold {
+  margin: 0;
+}
+.tourNav .tourSkip {
+  grid-column: 1 / -1;
+  min-height: 44px;
+  background: none;
+  border-color: transparent;
+}
+.tourReopen {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  min-height: 48px;
+}
+/* A GM on a phone needs the words more than the picture. */
+@media (max-width: 680px) {
+  .gmTour .tourCard {
+    display: none;
+  }
+}

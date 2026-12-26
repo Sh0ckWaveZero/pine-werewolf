@@ -5,37 +5,11 @@ const browser = await chromium.launch({
   args: [
     "--disable-webgl",
     "--mute-audio",
-    "--use-fake-device-for-media-stream",
-    "--use-fake-ui-for-media-stream",
   ],
 });
 try {
   async function open() {
     const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await p.addInitScript(() => {
-      window.playbacks = new Set();
-      window.peers = [];
-      const Peer = window.RTCPeerConnection;
-      window.RTCPeerConnection = class extends Peer {
-        constructor(...args) {
-          super(...args);
-          window.peers.push(this);
-        }
-      };
-      const originalPlay = HTMLMediaElement.prototype.play;
-      HTMLMediaElement.prototype.play = function () {
-        if (this.tagName === "AUDIO") window.playbacks.add(this);
-        return originalPlay.call(this);
-      };
-      window.sounds = [];
-      for (const type of [OscillatorNode, AudioBufferSourceNode]) {
-        const start = type.prototype.start;
-        type.prototype.start = function (...args) {
-          window.sounds.push(type.name);
-          return start.apply(this, args);
-        };
-      }
-    });
     p.setDefaultTimeout(14000);
     p.on("pageerror", (e) => console.error(e.message));
     await p.goto(process.env.ORIGIN || "http://127.0.0.1:3240/");
@@ -89,82 +63,26 @@ try {
     );
   console.log("wolves", wolves.length);
   assert.equal(wolves.length, 2);
+  const say = async (p, text) => {
+    await p.locator("aside form input").fill(text);
+    await p.locator("aside form button").click();
+  };
   for (const p of wolves) {
+    await p.locator(".packNote", { hasText: "อย่าพูดใน Discord" }).waitFor();
     await p.getByRole("button", { name: /เปิดแชต/ }).click();
-    const input = p.locator("aside form input");
-    await input.fill("pack only");
-    await input.press("Enter");
-    await p.getByRole("button", { name: "ปิดแชต", exact: true }).click();
-    await p.locator(".mediaControls button").first().click();
   }
-  await Promise.all(
-    wolves.map((p) =>
-      p.locator(".chatRow.secret").nth(1).waitFor({ state: "attached" }),
-    ),
-  );
-  await gm.waitForTimeout(3500);
-  for (const p of [...wolves, gm, ...others]) {
-    const badge = p.locator(".mobileChatToggle .unreadBadge");
-    if (wolves.includes(p)) {
-      const index = wolves.indexOf(p);
-      if (index === 0) await badge.getByText("1", { exact: true }).waitFor();
-      else assert.equal(await badge.count(), 0);
-    } else if (p === gm) {
-      await badge.getByText("2", { exact: true }).waitFor();
-    } else {
-      assert.equal(await badge.count(), 0);
-    }
-    const playing = await p.evaluate(() =>
-      [...window.playbacks]
-        .filter((a) => a.srcObject && !a.paused && !a.muted)
-        .map((a) => a.currentTime),
-    );
-    console.log("playback", playing);
-    assert.equal(playing.length, p === gm ? 2 : wolves.includes(p) ? 1 : 0);
-    assert.ok(playing.every((t) => t > 0));
-    assert.equal(
-      await p.locator(".chatRow.secret").count(),
-      others.includes(p) ? 0 : 2,
-    );
+  await say(wolves[0], "pack only");
+  await wolves[1].locator(".chatBubble", { hasText: "pack only" }).waitFor();
+  const openChat = gm.getByRole("button", { name: /เปิดแชต/ });
+  if (await openChat.isVisible()) await openChat.click();
+  await say(gm, "from the GM");
+  for (const p of wolves) await p.locator(".chatBubble", { hasText: "from the GM" }).waitFor();
+  await gm.waitForTimeout(300);
+  for (const p of others) {
+    assert.equal(await p.locator(".chatBubble").count(), 0);
+    assert.equal(await p.locator(".packNote").count(), 0);
   }
-  console.log("PASS wolf-only voice and chat with GM");
-
-  // The GM's mic starts wolves-only, opens to the table on request, and closes again.
-  // Counts audio arriving over the network, so hiding it in the page is not enough to pass.
-  const voices = (p) =>
-    p.evaluate(async () => {
-      const received = async () => {
-        const bytes = new Map();
-        for (const [i, pc] of window.peers.entries())
-          for (const r of (await pc.getStats()).values())
-            if (r.type === "inbound-rtp" && r.kind === "audio")
-              bytes.set(i + r.id, r.bytesReceived);
-        return bytes;
-      };
-      const before = await received();
-      await new Promise((done) => setTimeout(done, 1500));
-      const after = await received();
-      return [...after].filter(([id, n]) => n > (before.get(id) ?? 0)).length;
-    });
-  async function expectVoices(label, wolfCount, otherCount) {
-    await gm.waitForTimeout(2500);
-    const heard = {
-      wolves: await Promise.all(wolves.map(voices)),
-      others: await Promise.all(others.map(voices)),
-    };
-    console.log(label, JSON.stringify(heard));
-    assert.ok(heard.wolves.every((n) => n === wolfCount), label);
-    assert.ok(heard.others.every((n) => n === otherCount), label);
-  }
-  await gm.locator(".mediaControls button").first().click();
-  await expectVoices("gm private", 2, 0);
-  await gm.screenshot({ path: "/tmp/gm-voice-private.png" });
-  await click(gm, "ประกาศให้ทุกคนได้ยิน");
-  await expectVoices("gm public", 2, 1);
-  await gm.screenshot({ path: "/tmp/gm-voice-public.png" });
-  await click(gm, "กลับไปคุยเฉพาะหมาป่า");
-  await expectVoices("gm private again", 2, 0);
-  console.log("PASS GM night voice reaches the wolves only until opened");
+  console.log("PASS wolves and the GM share the secret chat and nobody else sees it");
 } finally {
   await browser.close();
 }

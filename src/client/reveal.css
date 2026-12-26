@@ -42,18 +42,9 @@ section.deal {
 .tarot {
   border: 2px solid #deb274;
   border-radius: 15px;
-  box-shadow:
-    inset 0 0 0 5px #091222,
-    inset 0 0 0 6px #d4a86899,
-    0 12px 32px #01030b99;
-  background:
-    url(./wolf-moon.svg) center/39% auto no-repeat,
-    repeating-conic-gradient(
-      from 0deg,
-      #c8a27015 0deg 1deg,
-      transparent 1deg 7deg
-    ),
-    radial-gradient(#243658, #080e1e);
+  box-shadow: 0 12px 32px #01030b99;
+  background: linear-gradient(transparent 48%, #050a14e6 90%),
+    #050a14 url(./wolf-card-back.webp) center top / cover no-repeat;
   position: relative;
 }
 .deckBack {
@@ -61,17 +52,12 @@ section.deal {
   height: 210px;
   color: #ffe6b3;
 }
-.deckBack:before,
 .deckBack:after {
   content: "✦";
   position: absolute;
   left: 0;
   width: 100%;
-  top: 7%;
   font-size: 1.2em;
-}
-.deckBack:after {
-  top: auto;
   bottom: 7%;
 }
 .deckBack span {
@@ -113,14 +99,6 @@ section.deal {
   padding: 0;
   background: #070c16;
   box-shadow: 0 0 65px color-mix(in srgb, var(--tone) 45%, transparent);
-}
-.tarot:after {
-  position: absolute;
-  content: "";
-  inset: 6px;
-  border: 1px solid #eac58fa8;
-  border-radius: 10px;
-  pointer-events: none;
 }
 .wolf {
   --tone: #ff594b;
@@ -414,7 +392,7 @@ dialog.rulesModal button.roleChip[aria-pressed="true"]:enabled { background: var
 .cardPreviewButton svg { width: 18px; height: 18px; }
 dialog.previewDialog .cardReview { gap: 18px; }
 .guideBody blockquote,
-.cardGuide blockquote { margin: 4px 0 12px; padding-left: 12px; border-left: 3px solid var(--gold); color: #f1ddb8; font-style: italic; line-height: 1.6; }
+.cardGuide blockquote { margin: 4px 0 12px; color: #f1ddb8; font-style: italic; line-height: 1.6; }
 .guideBody p,
 .cardGuide p { margin: 8px 0; line-height: 1.6; }
 .guideBody ul,
