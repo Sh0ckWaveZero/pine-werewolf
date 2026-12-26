@@ -1,4 +1,4 @@
-import { deckError, teamOf, type Counts, isWolf, roleLabels, MAX_PLAYERS, MIN_PLAYERS, ROLES, roleCountsFor, type Role, type Rules } from './roles';
+import { deckError, extraRoles, teamOf, type Counts, isWolf, roleLabels, MAX_PLAYERS, MIN_PLAYERS, ROLES, roleCountsFor, type Role, type Rules } from './roles';
 export type { Role } from './roles';
 export type Phase = 'night' | 'dawn' | 'day' | 'vote' | 'hunt' | 'end';
 
@@ -200,10 +200,7 @@ export class Game {
     const rolePool = ROLES.flatMap(role => Array<Role>(counts[role]).fill(role));
     if (counts.drunk) {
       // Build n+1 cards, then shuffle only eligible cards into the face-down slot.
-      const pool = ROLES.filter(r => !['cupid','doppel','ghost','mason','drunk'].includes(r)
-        && (!counts[r] || ['villager','wolf','vampire'].includes(r))
-        && (!isWolf(r) || (rolePool.filter(isWolf).length + 1) * 2 < ids.length - counts.ghost)
-        && (r !== 'vampire' || (counts.vampire + 1) * 2 < ids.length - counts.ghost));
+      const pool = extraRoles(counts);
       rolePool.push(pool[Math.floor(Math.random() * pool.length)]);
       this.shuffle(rolePool);
       const wolves = rolePool.filter(isWolf).length;

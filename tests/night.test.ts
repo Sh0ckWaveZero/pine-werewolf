@@ -20,6 +20,27 @@ test("the whole pack answers one call, even without a plain wolf", () => {
   expect(nightCalls({ ...basic, wolf: 0, cub: 2 }, "original", 1)).toContain("wolf");
 });
 
+test("with a drunk, whoever holds the extra card is called, now or after sobering up", () => {
+  const drunkDecks = decks.map((_, deck) => deck).filter((deck) => roleCountsFor(12, deck).drunk);
+  expect(drunkDecks.length).toBeGreaterThan(0);
+  for (const deck of drunkDecks)
+    for (const size of [8, 10, 12]) {
+      const counts = roleCountsFor(size, deck);
+      if (!counts.drunk) continue;
+      const calls = nightCalls(counts, "classic", 1);
+      expect(new Set(calls).size).toBe(calls.length);
+      for (let i = 0; i < 300; i++) {
+        const g = new Game(Array.from({ length: size }, (_, n) => "p" + n), { counts, rules: "classic" });
+        for (const role of [...Object.values(g.roles), g.powers.reserve]) {
+          const call = callOf(role);
+          if (call) expect(calls).toContain(call);
+        }
+      }
+    }
+  // Nothing extra without one.
+  expect(nightCalls(roleCountsFor(12, 0), "classic", 1)).not.toContain("vampire");
+});
+
 test("every call has words that close the last role's eyes and open the next", () => {
   decks.forEach((_, deck) => {
     const calls = nightCalls(roleCountsFor(12, deck), "original", 1);

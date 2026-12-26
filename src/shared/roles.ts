@@ -124,6 +124,19 @@ export function deckError(counts: Counts, seats: number) {
   if (Math.max(wolves, counts.vampire) * 2 >= seats - counts.ghost) return 'ฝ่ายล่ามีจำนวนถึงครึ่งตั้งแต่เริ่ม';
   return '';
 }
+/** With a drunk in the deck, one card more than the seats is shuffled in. These are the roles it can be. */
+export function extraRoles(counts: Counts): Role[] {
+  if (!counts.drunk) return [];
+  const living = ROLES.reduce((n, r) => n + counts[r], 0) - counts.ghost;
+  const wolves = ROLES.filter(isWolf).reduce((n, r) => n + counts[r], 0);
+  return ROLES.filter(
+    (r) =>
+      !['cupid', 'doppel', 'ghost', 'mason', 'drunk'].includes(r) &&
+      (!counts[r] || ['villager', 'wolf', 'vampire'].includes(r)) &&
+      (!isWolf(r) || (wolves + 1) * 2 < living) &&
+      (r !== 'vampire' || (counts.vampire + 1) * 2 < living),
+  );
+}
 /** Why the game ended, in one line for the end screen. */
 export const winnerReasons: Record<string, string> = {
   tanner: 'ช่างฟอกหนังตายสมใจ',
