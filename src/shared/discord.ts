@@ -44,9 +44,11 @@ export type Mic = {
  * is muted, then offers to mute them all for the night. `left` and `silent` are seat ids.
  */
 export function mutesAll(phase: string, mics: Mic[], left: string[], silent: string[]): boolean {
-  const reached = mics.filter((mic) => mic.discord && (mic.muted || (!mic.error && !left.includes(mic.id))));
+  const departed = new Set(left);
+  const silenced = new Set(silent);
+  const reached = mics.filter((mic) => mic.discord && (mic.muted || (!mic.error && !departed.has(mic.id))));
   if (["intro", "deal", "night"].includes(phase)) return !reached.length || reached.some((mic) => !mic.muted);
-  const talking = ["lobby", "end"].includes(phase) ? reached : reached.filter((mic) => !silent.includes(mic.id));
+  const talking = ["lobby", "end"].includes(phase) ? reached : reached.filter((mic) => !silenced.has(mic.id));
   return !talking.some((mic) => mic.muted);
 }
 
@@ -57,10 +59,12 @@ export const stillHears = (error?: MicError) => !!error && error !== "notInVoice
  * What the GM's button does while a role is awake: "open" lets only that role talk with the GM, "mute" ends it.
  * Undefined when there is nobody to open and nobody left to mute. `awake` and `left` are seat ids.
  */
-export function talkStep(mics: Mic[], awake: string[], left: string[]): "open" | "mute" | undefined {
-  const linked = mics.filter((mic) => mic.discord && !left.includes(mic.id));
-  const role = linked.filter((mic) => awake.includes(mic.id));
-  const loud = linked.some((mic) => !awake.includes(mic.id) && !mic.muted && (!mic.error || stillHears(mic.error)));
+export function talkStep(mics: Mic[], awake: Iterable<string>, left: string[]): "open" | "mute" | undefined {
+  const departed = new Set(left);
+  const speaking = awake instanceof Set ? awake : new Set(awake);
+  const linked = mics.filter((mic) => mic.discord && !departed.has(mic.id));
+  const role = linked.filter((mic) => speaking.has(mic.id));
+  const loud = linked.some((mic) => !speaking.has(mic.id) && !mic.muted && (!mic.error || stillHears(mic.error)));
   if (role.length && (loud || role.some((mic) => mic.muted || mic.error))) return "open";
   return loud || role.length ? "mute" : undefined;
 }

@@ -46,8 +46,7 @@ export function RoleCard({ role, rules }: { role: string; rules: Rules }) {
         ))}
       </div>
       <div className="tarotText">
-        <small>✦　{en}　✦</small>
-        <h2>{th}</h2>
+        <h2 title={en}>{th}</h2>
         <div>{text}</div>
       </div>
     </div>
@@ -149,7 +148,6 @@ export function Deal({
     <section className="deal" role="main">
       <div className="dealSound">{bell}</div>
       <div className="dealTitle">
-        <small>✦　WEREWOLF　✦</small>
         <h2>{dealTitle(time, ready, gm, !!me.accepted)}</h2>
       </div>
       {!ready ? (

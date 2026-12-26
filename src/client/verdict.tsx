@@ -32,9 +32,8 @@ const AUTO_CLOSE_MS = 10000;
 
 type VerdictMeta = {
   tone: "exile" | "tie" | "safe";
-  tag: string;
   headline: string;
-  sub: string;
+  sub?: string;
   Icon: typeof Flame;
 };
 
@@ -43,7 +42,6 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
     case "vote_exile":
       return {
         tone: "exile",
-        tag: "EXILED",
         headline: verdict.targetName || "ผู้ถูกขับออก",
         sub: "หมู่บ้านลงมติขับออกจากเกม",
         Icon: Flame,
@@ -51,7 +49,6 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
     case "dawn_kill":
       return {
         tone: "exile",
-        tag: "FALLEN",
         headline: verdict.targetName || "ผู้เสียชีวิต",
         sub: "ถูกหมาป่าล่าในค่ำคืนนี้",
         Icon: Skull,
@@ -60,7 +57,6 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
       if (verdict.tiedNames?.length)
         return {
           tone: "tie",
-          tag: "TIE",
           headline: "คะแนนเสมอกัน",
           sub: `ไม่มีใครถูกขับออก (${verdict.tiedNames.join(", ")})`,
           Icon: Scale,
@@ -68,22 +64,18 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
       if (verdict.noMajority)
         return {
           tone: "tie",
-          tag: "NO MAJORITY",
           headline: "เสียงไม่ถึงครึ่ง",
-          sub: "เสียงไม่ถึงครึ่ง จึงไม่มีใครถูกขับออก",
+          sub: "ไม่มีใครถูกขับออก",
           Icon: Scale,
         };
       return {
         tone: "safe",
-        tag: "SPARED",
         headline: "ไม่มีผู้ถูกขับออก",
-        sub: "ไม่มีใครถูกขับออกจากหมู่บ้านในรอบนี้",
         Icon: Shield,
       };
     case "hunt_shot":
       return {
         tone: "exile",
-        tag: "LAST SHOT",
         headline: verdict.targetName || "ผู้ถูกยิง",
         sub: "ถูกนายพรานยิง",
         Icon: Crosshair,
@@ -91,17 +83,14 @@ function describeVerdict(verdict: ClientVerdict): VerdictMeta {
     case "hunt_none":
       return {
         tone: "safe",
-        tag: "LAST SHOT",
         headline: "ไม่มีใครถูกยิง",
-        sub: "นายพรานไม่ยิงใคร",
         Icon: Crosshair,
       };
     case "dawn_safe":
       return {
         tone: "safe",
-        tag: "DAWN",
         headline: "คืนสงบ",
-        sub: "คืนที่ผ่านมาสงบสุข · ไม่มีใครตาย",
+        sub: "ไม่มีใครตาย",
         Icon: Moon,
       };
   }
@@ -266,8 +255,7 @@ export function VerdictReveal({
       </button>
 
       <div className="verdictHead dealTitle">
-        <small>✦　VERDICT · ROUND {verdict.round}　✦</small>
-        <h2 id={titleId}>{verdict.kind.startsWith("hunt_") ? "นัดสุดท้ายของนายพราน" : isDawn ? "ผลยามรุ่งเช้า" : "คำตัดสินของหมู่บ้าน"}</h2>
+        <h2 id={titleId}>{verdict.kind.startsWith("hunt_") ? "นัดสุดท้ายของนายพราน" : isDawn ? "ผลยามรุ่งเช้า" : "คำตัดสินของหมู่บ้าน"} รอบ {verdict.round}</h2>
       </div>
 
       {flipped && winSide && <VictoryFx side={winSide} intense />}
@@ -365,9 +353,8 @@ function VerdictCardFace({
           <Icon />
           {isDawnKill && <ClawMarks className="verdictClawOverlay" />}
         </div>
-        <small>✦　{meta.tag}　✦</small>
         <h3>{meta.headline}</h3>
-        <p>{verdict.specialNews || meta.sub}</p>
+        {(verdict.specialNews || meta.sub) && <p>{verdict.specialNews || meta.sub}</p>}
         <VerdictRole verdict={verdict} isDawnKill={isDawnKill} />
         {winSide && (
           <div className={"verdictRibbon win " + winSide}>
@@ -401,7 +388,7 @@ function VerdictRole({
       aria-label={`บทบาทที่เปิดเผย: ${role}`}
     >
       <div className="seatRoleQuad" aria-hidden="true" />
-      <span>บทบาท · {role}</span>
+      <span>{role}</span>
       {isDawnKill && <ClawMarks className="verdictClawOverlay" />}
     </div>
   );
@@ -461,7 +448,7 @@ function VerdictFoot({
           {isDawn
             ? "แตะการ์ดด้านบนเพื่อเปิดผลยามเช้า"
             : "แตะการ์ดด้านบนเพื่อเปิดผลคะแนน"}
-          {autoClose && secondsLeft > 0 && ` · เปิดอัตโนมัติใน ${secondsLeft} วิ`}
+          {autoClose && secondsLeft > 0 && ` หรือรอ ${secondsLeft} วินาที`}
         </small>
       ) : (
         <button

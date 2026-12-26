@@ -69,7 +69,7 @@ async function checkRing(page, seats, label) {
 async function leave(gm) {
   await click(gm, "ออกจากห้อง");
   await click(gm, "ยืนยัน");
-  await gm.locator("main").waitFor();
+  await gm.locator("main.home").waitFor();
 }
 try {
   // One lobby resized four times: the ring follows the seat picker.
@@ -122,7 +122,7 @@ try {
     window.__offline = true;
     window.__sockets.splice(0).forEach((socket) => socket.close());
   });
-  await phone.getByText("ขาดการเชื่อมต่อ · กำลังเชื่อมใหม่…").waitFor();
+  await phone.getByText("ขาดการเชื่อมต่อ กำลังเชื่อมใหม่…").waitFor();
   await gm.getByText("Guest หลุดการเชื่อมต่อ", { exact: true }).waitFor();
   if (shots) await gm.screenshot({ path: `${shots}/player-offline.png` });
   await phone.evaluate(() => {
@@ -130,7 +130,7 @@ try {
   });
   await gm.getByText("Guest กลับมาแล้ว", { exact: true }).waitFor();
   await phone
-    .getByText("ขาดการเชื่อมต่อ · กำลังเชื่อมใหม่…")
+    .getByText("ขาดการเชื่อมต่อ กำลังเชื่อมใหม่…")
     .waitFor({ state: "hidden" });
   if (shots) await phone.screenshot({ path: `${shots}/player-back.png` });
 

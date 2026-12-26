@@ -8,10 +8,6 @@
 .historyTerm {
   font-size: 12.5px;
 }
-section.deal .dealTitle small,
-.tarot .tarotText small {
-  font-size: clamp(12px, 2vh, 16px);
-}
 .panel > div button {
   white-space: nowrap;
 }
@@ -106,7 +102,6 @@ dialog.gmTour {
   .verdictReplay,
   .seatSizer button,
   .teamTabs button,
-  .teamEditor summary,
   .room .roleCount button {
     min-height: 44px;
   }
@@ -115,9 +110,6 @@ dialog.gmTour {
   .close,
   .room .roleCount button {
     min-width: 44px;
-  }
-  .teamEditor summary {
-    align-content: center;
   }
   .mini {
     min-width: 36px;
@@ -134,8 +126,7 @@ dialog.gmTour {
   dialog.gmTour {
     padding: 22px 20px 0;
   }
-  .seat small,
-  footer {
+  .seat small {
     font-size: 12px;
   }
   .tools button {

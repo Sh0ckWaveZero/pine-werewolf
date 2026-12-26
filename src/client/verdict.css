@@ -70,14 +70,6 @@ dialog.verdictDialog::backdrop {
   align-items: center;
   gap: 8px;
 }
-.verdictBody small {
-  font:
-    700 clamp(11px, 1.8dvh, 15px) Cinzel,
-    serif;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--tone);
-}
 .verdictBody h3 {
   font-size: clamp(24px, 4dvh, 34px);
   line-height: 1.18;

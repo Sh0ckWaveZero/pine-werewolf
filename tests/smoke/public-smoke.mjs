@@ -30,7 +30,7 @@ try {
   console.log("PASS HTTPS Chrome host, join by link, ready, start, deal");
   await gm.getByTitle("ออกจากห้อง").click();
   await gm.getByRole("button", { name: "ยืนยัน", exact: true }).click();
-  await player.locator("main").waitFor();
+  await player.locator("main.home").waitFor();
 } finally {
   await browser.close();
 }

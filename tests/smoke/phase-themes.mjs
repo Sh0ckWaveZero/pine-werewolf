@@ -50,7 +50,9 @@ try {
     await p.waitForTimeout(250);
     assert.equal(await fill(), before);
   };
+  await p.locator(".teamEditor summary").click();
   await keepsFill(p.locator('.teamTabs [aria-selected="true"]'));
+  await p.locator(".teamEditor summary").click();
   await keepsFill(p.locator(".seatSizer .on"));
   await click("เริ่มเกม");
   await click("ข้ามบทนำ");
@@ -73,8 +75,8 @@ try {
     "th-TH",
     await report.textContent(),
   ]);
-  await click("แอนิเมชัน · เปิด");
-  await p.getByRole("button", { name: "แอนิเมชัน · ปิด" }).waitFor();
+  await click("ปิดแอนิเมชัน");
+  await p.getByRole("button", { name: "เปิดแอนิเมชัน" }).waitFor();
   await p.screenshot({ path: "/tmp/wwdawn.png" });
   // A player's report waits for the verdict card, then passes. The GM's stays to be read out.
   const passing = player.locator(".morningReport.passing");

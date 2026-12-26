@@ -329,7 +329,10 @@ export class Game {
         case 'cupid': return this.round === 1 ? alive : [];
         case 'doppel': return this.round === 1 ? alive.filter(a => a !== id) : [];
         case 'vampire': return alive.filter(a => this.roles[a] !== 'vampire');
-        case 'cult': return alive.filter(a => !this.powers.cult?.includes(a));
+        case 'cult': {
+          const cult = new Set(this.powers.cult);
+          return alive.filter(a => !cult.has(a));
+        }
         case 'hag': return alive.filter(a => a !== id);
         case 'wolf':
         case 'cub':
@@ -339,10 +342,11 @@ export class Game {
           return alive.some(a => this.roles[a] === 'seer') ? [] : alive.filter(a => a !== id);
         case 'witch':
           return this.powers.poisoned ? [] : alive.filter(a => a !== id);
-        case 'spellcaster':
-          return this.original
-            ? alive.filter(a => !this.powers.muted?.includes(a))
-            : alive.filter(a => a !== id);
+        case 'spellcaster': {
+          if (!this.original) return alive.filter(a => a !== id);
+          const muted = new Set(this.powers.muted);
+          return alive.filter(a => !muted.has(a));
+        }
         case 'hunter':
         case 'mystic':
         case 'seer':
@@ -356,9 +360,9 @@ export class Game {
 
     if (this.phase === 'vote') {
       if (id === this.powers.exiled) return [];
-      const runoff = this.runoff;
+      const runoff = this.runoff && new Set(this.runoff);
       const candidates = alive.filter((target) =>
-        target !== id && target !== this.powers.exiled && (!runoff || runoff.includes(target)),
+        target !== id && target !== this.powers.exiled && (!runoff || runoff.has(target)),
       );
       return this.roles[id] === 'idiot' ? candidates : [...candidates, ABSTAIN];
     }
@@ -405,9 +409,9 @@ export class Game {
   /** The victims the living witch may still save tonight. */
   healable(id: string): string[] {
     const p = this.powers;
-    return this.phase === 'night' && p.brew && this.roles[id] === 'witch' && !this.dead.includes(id) && !p.healed
-      ? (p.prey ?? []).filter(a => !this.dead.includes(a))
-      : [];
+    if (this.phase !== 'night' || !p.brew || this.roles[id] !== 'witch' || p.healed) return [];
+    const dead = new Set(this.dead);
+    return dead.has(id) ? [] : (p.prey ?? []).filter(a => !dead.has(a));
   }
 
   /** Save one victim; an empty target takes the potion back. */
@@ -508,21 +512,23 @@ export class Game {
     this.event(id + ' เปลี่ยนเป็น ' + roleLabels[next]);
   }
 
-  private eliminate(id: string, cause: 'wolf' | 'vote' | 'power' | 'left') {
-    if (this.dead.includes(id)) return;
+  // Share a live index across a batch of attacks, including chained lover and hunter deaths.
+  private eliminate(id: string, cause: 'wolf' | 'vote' | 'power' | 'left', dead = new Set(this.dead)) {
+    if (dead.has(id)) return;
+    dead.add(id);
     this.dead.push(id);
     this.fate[id] = cause;
     const role = this.roles[id];
     if (cause === 'power') this.event(id + ' เสียชีวิต · ' + roleLabels[role]);
     for (const [copy, target] of Object.entries(this.powers.copies ?? {})) {
-      if (target === id && !this.dead.includes(copy) && this.roles[copy] === 'doppel') this.changeRole(copy, role);
+      if (target === id && !dead.has(copy) && this.roles[copy] === 'doppel') this.changeRole(copy, role);
     }
     const lovers = this.powers.lovers;
     if (lovers?.includes(id)) {
       const partner = lovers.find(a => a !== id);
-      if (partner && !this.dead.includes(partner)) {
+      if (partner && !dead.has(partner)) {
         this.event(partner + ' ตายตามคู่รัก');
-        this.eliminate(partner, 'power');
+        this.eliminate(partner, 'power', dead);
       }
     }
     if (cause === 'left') return;
@@ -530,18 +536,18 @@ export class Game {
     if (role === 'diseased' && cause === 'wolf') this.powers.hungry = true;
     if (this.original) {
       if (role === 'tanner' && !this.powers.lost?.includes(id)) this.winner = 'tanner';
-      if (role === 'hunter') this.hunterFell(id);
+      if (role === 'hunter') this.hunterFell(id, dead);
       return;
     }
     const mark = this.powers.marked;
-    if (role === 'hunter' && mark && !this.dead.includes(mark)) {
-      this.eliminate(mark, 'power');
+    if (role === 'hunter' && mark && !dead.has(mark)) {
+      this.eliminate(mark, 'power', dead);
       this.news += ' · นายพรานยิง ' + mark;
     }
   }
 
   /** A dead hunter takes the nearest vampire along; with no vampire left the hunter chooses. */
-  private hunterFell(id: string) {
+  private hunterFell(id: string, dead: Set<string>) {
     const seat = this.playerIds.indexOf(id), seats = this.playerIds.length;
     const distance = (a: string) => {
       const d = Math.abs(this.playerIds.indexOf(a) - seat);
@@ -553,7 +559,7 @@ export class Game {
     if (!vampire) (this.powers.shooters ??= []).push(id);
     else {
       this.event('นายพราน ' + id + ' ล้มแวมไพร์ ' + vampire);
-      this.eliminate(vampire, 'power');
+      this.eliminate(vampire, 'power', dead);
     }
   }
 
@@ -642,12 +648,13 @@ export class Game {
 
   private wolfVotes(): string[] {
     const alive = this.alivePlayers();
+    const living = new Set(alive);
     const votes = alive
       .filter((id) => isWolf(this.roles[id]))
       .map((id) => this.choices[id])
-      .filter((target): target is string => Boolean(target) && alive.includes(target) && !isWolf(this.roles[target]));
+      .filter((target): target is string => Boolean(target) && living.has(target) && !isWolf(this.roles[target]));
     const second = this.powers.secondPrey;
-    if (this.powers.revenge && second && alive.includes(second)) votes.push(second);
+    if (this.powers.revenge && second && living.has(second)) votes.push(second);
     return votes;
   }
 
@@ -743,8 +750,9 @@ export class Game {
       powers.healed = true;
       this.event('แม่มด ' + witch + ' ใช้ยาช่วย ' + healed);
     }
+    const dead = new Set(this.dead);
     for (const target of attacks) {
-      if (target === protectedTarget || target === healed || this.dead.includes(target)) continue;
+      if (target === protectedTarget || target === healed || dead.has(target)) continue;
       if (this.roles[target] === 'vampire') continue;
       if (this.roles[target] === 'cursed') {
         powers.turn = target;
@@ -754,7 +762,7 @@ export class Game {
       }
       if (!this.original && witch && !powers.healed) powers.healed = true;
       else if (this.roles[target] === 'tough') powers.delayed = target;
-      else this.eliminate(target, 'wolf');
+      else this.eliminate(target, 'wolf', dead);
     }
     const poison = pick('witch');
     if (poison && !powers.poisoned) {
@@ -928,10 +936,11 @@ export class Game {
     if (majority && !spared) voteRecord.exiled = leaders[0];
     else if (leaders.length > 1) voteRecord.tied = [...leaders];
     else if (!spared && leaders.length === 1) voteRecord.noMajority = true;
+    const dead = new Set(this.dead);
     for (const id of this.powers.bitten ?? []) {
-      if (!this.dead.includes(id)) {
+      if (!dead.has(id)) {
         this.event(id + ' เสียชีวิตจากรอยกัดแวมไพร์');
-        this.eliminate(id, 'power');
+        this.eliminate(id, 'power', dead);
       }
     }
     this.powers.bitten = undefined;
@@ -965,10 +974,12 @@ export class Game {
     if (this.phase !== 'end' || !this.winner) return [];
     const { lovers = [], cult = [], lost = [] } = this.powers;
     if (this.winner === 'lovers') return [...lovers];
-    if (this.winner === 'cult') return cult.filter((id) => !lost.includes(id));
+    const excluded = new Set(lost);
+    if (this.winner === 'cult') return cult.filter((id) => !excluded.has(id));
+    for (const id of cult) excluded.add(id);
     const side = { villagers: 0, wolves: 1, vampires: 2, tanner: 4 }[this.winner];
     return Object.keys(this.roles).filter(
-      (id) => teamOf(this.roles[id]) === side && !cult.includes(id) && !lost.includes(id),
+      (id) => teamOf(this.roles[id]) === side && !excluded.has(id),
     );
   }
 
@@ -982,17 +993,20 @@ export class Game {
     const alive = this.alivePlayers();
     const wolves = alive.filter((id) => isWolf(this.roles[id])).length;
     const vampires = alive.filter(a => this.roles[a] === 'vampire').length;
-    const team = (id:string) => this.powers.cult?.includes(id) ? 3 : teamOf(this.roles[id]);
-    if (alive.length === 2 && alive.every(a => this.powers.lovers?.includes(a)) && team(alive[0]) !== team(alive[1])) {
+    const lovers = new Set(this.powers.lovers);
+    const cult = new Set(this.powers.cult);
+    const bitten = new Set(this.powers.bitten);
+    const team = (id: string) => cult.has(id) ? 3 : teamOf(this.roles[id]);
+    if (alive.length === 2 && alive.every(a => lovers.has(a)) && team(alive[0]) !== team(alive[1])) {
       this.winner = 'lovers';
-    } else if (alive.length && alive.every(a => this.powers.cult?.includes(a))) {
+    } else if (alive.length && alive.every(a => cult.has(a))) {
       this.winner = 'cult';
     } else if (vampires && vampires * 2 >= alive.length) {
       this.winner = 'vampires';
     } else if (wolves && wolves * 2 >= alive.length) {
       this.winner = 'wolves';
     } else if (!wolves && !vampires && !alive.some(a => this.roles[a] === 'cult') &&
-      !alive.some(a => a === this.powers.turn || this.powers.bitten?.includes(a))) {
+      !alive.some(a => a === this.powers.turn || bitten.has(a))) {
       this.winner = 'villagers';
     } else return false;
 

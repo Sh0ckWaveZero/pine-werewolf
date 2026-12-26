@@ -47,7 +47,7 @@ try {
   await gm.locator(".room.day").waitFor();
   await gm.getByTitle("ออกจากห้อง").click();
   await click(gm, "ยืนยัน");
-  await p.locator("main").waitFor();
+  await p.locator("main.home").waitFor();
 } finally {
   await browser.close();
 }

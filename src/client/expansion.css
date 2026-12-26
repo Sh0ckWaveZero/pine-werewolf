@@ -94,9 +94,26 @@
 .teamEditor {
   color: #f2eada;
 }
-.teamEditor summary {
+.hostTransfer button {
+  width: 100%;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.panel summary {
+  min-height: 44px;
+  align-content: center;
+  border-radius: 8px;
+  padding-inline: 8px;
   cursor: pointer;
   font-weight: 700;
+}
+.panel summary:hover {
+  background: #23314a;
+}
+.teamEditor summary span {
+  float: right;
+  color: #c5d0e4;
+  font-weight: 400;
 }
 .balance,
 .teamTabs,
@@ -137,6 +154,8 @@
   color: #f6d391;
 }
 .roleChoices {
+  scrollbar-width: thin;
+  scrollbar-color: #efca8766 transparent;
   max-height: 280px;
   overflow-y: auto;
   margin: 10px 0;
@@ -266,9 +285,6 @@ dialog.skyChange:modal {
 @media (max-width: 600px) {
   .roleCount {
     gap: 5px;
-  }
-  .teamEditor {
-    padding: 8px;
   }
 }
 

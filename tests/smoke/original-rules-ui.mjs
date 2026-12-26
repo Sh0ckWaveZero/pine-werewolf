@@ -57,6 +57,7 @@ try {
   await gm.keyboard.press("Escape");
   await gm.setViewportSize({ width: 1360, height: 900 });
   await click(gm, "4 ที่นั่ง");
+  await gm.locator(".teamEditor summary").click();
   for (const name of ["ลด ผู้หยั่งรู้", "ลด บอดี้การ์ด", "เพิ่ม แม่มด", "เพิ่ม นายพราน"]) await click(gm, name);
   await gm.screenshot({ path: "/tmp/original-lobby.png", fullPage: true });
   const names = ["Ann", "Bob", "Cat", "Dan"];
@@ -113,13 +114,13 @@ try {
   await gm.locator(".seat", { hasText: wolf.name }).getByText("→ " + hunter.name).waitFor();
   await step("ปลุกแม่มด");
   await clear(witch.p);
-  await witch.p.getByText("แม่มด · เลือกใช้ยา").waitFor();
+  await witch.p.getByText("แม่มด เลือกใช้ยา").waitFor();
   const save = witch.p.getByRole("button", { name: "ใช้ยาช่วย " + hunter.name });
   await save.waitFor();
   assert.equal(await wolf.p.getByText("ใช้ยาช่วย").count(), 0);
   // The potion can be taken back until the turn ends.
   await save.click();
-  await witch.p.getByText("ช่วย " + hunter.name + " แล้ว").click();
+  await click(witch.p, "ยกเลิกการช่วย " + hunter.name);
   await save.waitFor();
   await click(witch.p, "เก็บยาพิษไว้");
   await witch.p.screenshot({ path: "/tmp/original-witch-confirm.png" });
@@ -128,7 +129,7 @@ try {
   await step("ประกาศผล");
   await step("เริ่มพูดคุย");
   await clear(hunter.p);
-  await hunter.p.getByText("คุณตายแล้ว · เลือกคนที่จะยิง").waitFor();
+  await hunter.p.getByText("คุณตายแล้ว เลือกคนที่จะยิง").waitFor();
   await hunter.p.screenshot({ path: "/tmp/original-hunter.png" });
   await gm.screenshot({ path: "/tmp/original-hunt-gm.png" });
   await seat(hunter.p, wolf.name).click();

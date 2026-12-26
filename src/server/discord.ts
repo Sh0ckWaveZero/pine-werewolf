@@ -62,15 +62,19 @@ export class Microphones {
         signal: AbortSignal.timeout(8000),
       });
       if (response.ok) return undefined;
-      const body = (await response.json().catch(() => ({}))) as { code?: number; retry_after?: number };
-      if (response.status === 429) return Math.min(10, Math.max(0.05, Number(body.retry_after) || 1)) * 1000;
-      if (body.code === 40032) return "notInVoice";
-      if (body.code === 10007) return "notInServer";
-      console.warn(JSON.stringify({ event: "discord.mute_failed", status: response.status, code: body.code ?? 0 }));
-      return response.status === 401 || response.status === 403 || body.code === 10004 ? "botRefused" : "failed";
+      return await this.muteFailure(response);
     } catch {
       console.warn(JSON.stringify({ event: "discord.mute_failed", status: 0, code: 0 }));
       return "failed";
     }
+  }
+
+  private async muteFailure(response: Response): Promise<MicError | number> {
+    const body = (await response.json().catch(() => ({}))) as { code?: number; retry_after?: number };
+    if (response.status === 429) return Math.min(10, Math.max(0.05, Number(body.retry_after) || 1)) * 1000;
+    if (body.code === 40032) return "notInVoice";
+    if (body.code === 10007) return "notInServer";
+    console.warn(JSON.stringify({ event: "discord.mute_failed", status: response.status, code: body.code ?? 0 }));
+    return response.status === 401 || response.status === 403 || body.code === 10004 ? "botRefused" : "failed";
   }
 }

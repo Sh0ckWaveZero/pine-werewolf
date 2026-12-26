@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { IdCard, Search, X } from "lucide-react";
 import { details, ROLES, roleLabels, roleText, teamOf, teams, type Role, type Rules } from "../shared/roles";
-import { RoleCard } from "./reveal";
 import { GuideBody, VoiceButton } from "./role-voice";
 
 /** Defers the portrait sprite-sheet URL until the row scrolls near the viewport. */
@@ -32,60 +31,16 @@ function LazyThumb({ role }: { role: Role }) {
   );
 }
 
-/** Native modal showing one full holographic RoleCard on demand from the guide. */
-function CardPreviewDialog({
-  role,
-  rules,
-  onClose,
-}: {
-  role: Role;
-  rules: Rules;
-  onClose: () => void;
-}) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (!el || el.open) return;
-    el.showModal();
-    return () => {
-      if (el.open) el.close();
-    };
-  }, []);
-  return (
-    <dialog
-      ref={dialogRef}
-      className="roleDialog previewDialog"
-      aria-label={"การ์ด " + roleLabels[role]}
-      onClose={onClose}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="cardReview">
-        <RoleCard role={role} rules={rules} />
-        <div className="reviewTools">
-          <VoiceButton role={role} />
-          <button type="button" className="gold" onClick={onClose}>
-            ปิดการ์ด
-          </button>
-        </div>
-      </div>
-    </dialog>
-  );
-}
-
 const TEAM_COUNTS = teams.map((_, team) => ROLES.filter((r) => teamOf(r) === team).length);
 
 /** Searchable, team-filtered guide for all 28 roles. Lazy-loaded only when its tab in "วิธีเล่น" opens. */
-export default function RoleCatalog({ rules }: { rules: Rules }) {
+export default function RoleCatalog({ rules, onPreview }: {
+  rules: Rules;
+  onPreview: (role: Role, trigger: HTMLButtonElement) => void;
+}) {
   const [teamFilter, setTeamFilter] = useState<number | "all">("all");
   const [query, setQuery] = useState("");
   const [openRole, setOpenRole] = useState<Role | "">("");
-  const [previewRole, setPreviewRole] = useState<Role | "">("");
 
   const needle = query.trim().toLowerCase();
   const visibleTeams = teams
@@ -116,7 +71,7 @@ export default function RoleCatalog({ rules }: { rules: Rules }) {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="ค้นหาบท เช่น หมาป่า, Seer…"
+            placeholder="ค้นหาบทบาท"
             aria-label="ค้นหาบทบาท"
           />
           {query && (
@@ -169,7 +124,7 @@ export default function RoleCatalog({ rules }: { rules: Rules }) {
         visibleTeams.map(({ name, roles }) => (
           <section key={name} className="roleGroup" aria-label={"ฝ่าย" + name}>
             <h3 className="roleGroupTitle">
-              ฝ่าย{name} <small>{roles.length}</small>
+              ฝ่าย{name}
             </h3>
             {roles.map((r) => {
               const isOpen = openRole === r;
@@ -199,7 +154,7 @@ export default function RoleCatalog({ rules }: { rules: Rules }) {
                         <button
                           type="button"
                           className="cardPreviewButton"
-                          onClick={() => setPreviewRole(r)}
+                          onClick={(e) => onPreview(r, e.currentTarget)}
                         >
                           <IdCard aria-hidden="true" />
                           ดูการ์ด
@@ -213,13 +168,6 @@ export default function RoleCatalog({ rules }: { rules: Rules }) {
             })}
           </section>
         ))
-      )}
-      {previewRole && (
-        <CardPreviewDialog
-          role={previewRole}
-          rules={rules}
-          onClose={() => setPreviewRole("")}
-        />
       )}
     </div>
   );
