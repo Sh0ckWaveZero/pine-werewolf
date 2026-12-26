@@ -1,4 +1,5 @@
-import { ROLES, details, teamOf, teams, type Counts, type Role, type Rules } from "../shared/roles";
+import { packSize } from "../shared/night";
+import { details, teamOf, teams, type Counts, type Role, type Rules } from "../shared/roles";
 
 /** Whether a role is in this game: a script must not hint at one that is not. */
 type Has = (role: Role) => boolean;
@@ -65,16 +66,31 @@ const originalLines: Partial<Record<Role, Line>> = {
 };
 
 /** The roles to introduce, each once, in the order of the guide. */
-export const tourRoles = (counts: Counts) => ROLES.filter((r) => counts[r] > 0);
+
+/** The call itself: the last role closes its eyes, this one opens them and looks for its own side. */
+export function eyesScript(roles: Role[], at: number, counts: Counts) {
+  const role = roles[at], before = roles[at - 1];
+  const meets =
+    (role === "wolf" && packSize(counts) > 1) || ((role === "vampire" || role === "mason") && counts[role] > 1)
+      ? "มองหาพวกเดียวกันบนหน้าจอ"
+      : role === "minion"
+        ? "ดูบนหน้าจอว่าใครเป็นหมาป่า"
+        : "ดูการ์ดของตัวเองบนหน้าจอ";
+  return `${before ? details[before][1] + "หลับตาลง " : ""}${details[role][1]}ลืมตาขึ้น ${meets}`;
+}
 
 export function roleScript(role: Role, rules: Rules, counts: Counts) {
   const line = (rules === "original" && originalLines[role]) || lines[role];
   const team = teamOf(role) === 4 ? "เป็นฝ่ายอิสระ" : "อยู่ฝ่าย" + teams[teamOf(role)];
-  return `บทนี้คือ${details[role][1]} ในชุดไพ่มี ${counts[role]} ใบ ${team}\n${typeof line === "string" ? line : line((r) => counts[r] > 0)}`;
+  const cards = counts[role]
+    ? `บทนี้คือ${details[role][1]} ในชุดไพ่มี ${counts[role]} ใบ`
+    : `นี่คือฝูงหมาป่า ในชุดไพ่มี ${packSize(counts)} ตัว`;
+  return `${cards} ${team}\n${typeof line === "string" ? line : line((r) => counts[r] > 0)}`;
 }
 
-export const openingScript = (roles: number) =>
-  `ยินดีต้อนรับสู่หมู่บ้าน ทุกคนได้บทของตัวเองแล้ว เก็บเป็นความลับไว้ อย่าให้ใครเห็นหน้าจอ\nก่อนเริ่มเกม ขอแนะนำบททั้ง ${roles} แบบที่อยู่ในชุดไพ่ ระหว่างนี้ขอให้ทุกคนปิดไมค์ และทำหน้านิ่งไว้เมื่อได้ยินบทของตัวเอง`;
+/** `reachable`: the GM can open Discord for one role at a time, so the others follow the screen instead of the voice. */
+export const openingScript = (roles: number, reachable: boolean) =>
+  `ยินดีต้อนรับสู่หมู่บ้าน ทุกคนได้บทของตัวเองแล้ว เก็บเป็นความลับไว้ อย่าให้ใครเห็นหน้าจอ\nจากนี้จะเรียกทีละบท ทั้งหมด ${roles} บท ${reachable ? "ระหว่างนั้นจะเปิดเสียงให้ทีละบท คนอื่นจะไม่ได้ยิน ให้รอดูหน้าจอ เมื่อหน้าจอบอกว่าถึงบทของตัวเอง ให้ลืมตาแล้วคุยกับ GM ได้" : "ขอให้ทุกคนปิดไมค์ของตัวเองแต่ยังฟังอยู่ เมื่อได้ยินบทของตัวเองให้ลืมตาดูหน้าจอ แล้วทำตัวเงียบไว้"}\nทุกคนหลับตาลง`;
 
-export const closingScript = (seconds: number) =>
-  `ครบทุกบทแล้ว ใครมีคำถามเรื่องกติกาถามได้ แต่อย่าถามจนรู้ว่าตัวเองได้บทอะไร\nจากนี้เปิดไมค์ได้ มีเวลาคุยกันประมาณ ${Number((seconds / 60).toFixed(1))} นาที แล้วเราจะโหวตกัน พอถึงกลางคืนให้ทุกคนปิดไมค์\nหมู่บ้านนี้มีหมาป่าซ่อนอยู่ เริ่มคุยกันได้`;
+export const closingScript = (seconds: number, last: Role) =>
+  `${details[last][1]}หลับตาลง\nทุกคนลืมตาขึ้น เช้าแล้ว จากนี้เปิดไมค์ได้ ใครมีคำถามเรื่องกติกาถามได้ แต่อย่าถามจนรู้ว่าตัวเองได้บทอะไร\nหมู่บ้านนี้มีหมาป่าซ่อนอยู่ มีเวลาคุยกันประมาณ ${Number((seconds / 60).toFixed(1))} นาที แล้วเราจะโหวตกัน เริ่มคุยกันได้`;

@@ -145,6 +145,10 @@ try {
   async function openingDay() {
     // Deal -> opening day -> opening vote (nobody votes, so nobody is exiled) -> night 1.
     await wait(() => [gm, ...players].every((p) => p.s.phase === "day"));
+    // Everyone has seen their card, so the GM is already waking the roles.
+    assert.equal(gm.s.tour, 0);
+    gm.send("tour");
+    await wait(() => gm.s.tour === undefined);
     assert.equal(gm.s.left, 180);
     assert.equal(gm.s.round, 1);
     assert.equal(gm.s.verdict, undefined);
@@ -275,7 +279,9 @@ try {
           await wait(() => gm.s.allLocked);
           assert.ok(players.every((p) => p.s.allLocked === undefined));
           if (call === "seer") {
-            const [seer] = actors, { info } = seer.s;
+            const [seer] = actors;
+            await wait(() => seer.s.info);
+            const { info } = seer.s;
             const picked = seer.s.people.find((a) => a.id === seer.s.id).choice;
             assert.match(info, /: (เป็น|ไม่ใช่)หมาป่า/);
             assert.ok(players.every((p) => p === seer || !p.s.info.includes("หมาป่า")));

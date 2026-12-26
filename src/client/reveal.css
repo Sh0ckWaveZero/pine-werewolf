@@ -150,18 +150,8 @@ section.deal {
   font-style: normal;
   text-shadow: 0 0 8px currentColor;
 }
-.wolf .aura:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    114deg,
-    transparent 0 10%,
-    #ff4937 11%,
-    transparent 12% 14%
-  );
-  clip-path: polygon(38% 0, 92% 0, 60% 100%, 6% 100%);
-}
+.wolfStrike { display: none; }
+.wolfStrike .clawMarks { width: 100%; height: 100%; }
 .seer .aura:after {
   content: "✧";
   position: absolute;
@@ -250,16 +240,9 @@ section.deal {
     opacity: 0;
   }
 }
-@keyframes slash {
-  0% {
-    transform: translateY(-100%);
-  }
-  45% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0;
-  }
+@keyframes fadeClaws {
+  0%, 48% { opacity: 0.95; }
+  100% { opacity: 0; }
 }
 @keyframes orbit {
   to {
@@ -276,8 +259,11 @@ section.deal {
   .aura i {
     animation: sparks 3.7s linear infinite;
   }
-  .wolf .aura:after {
-    animation: slash 0.85s ease-out both;
+  .wolfStrike {
+    display: block;
+    position: absolute;
+    inset: 4% 8%;
+    animation: fadeClaws 1.05s ease-out both;
   }
   .seer .aura:after {
     animation: orbit 9s linear infinite;

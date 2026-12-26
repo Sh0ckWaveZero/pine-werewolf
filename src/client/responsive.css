@@ -1,0 +1,235 @@
+/*
+ * Sizes that several components share, by screen. Loaded last, so it settles what the component files start.
+ * No label goes under 12px, and on phones and tablets everything pressed is about 44px.
+ */
+.historyLive {
+  font-size: 12px;
+}
+.historyTerm {
+  font-size: 12.5px;
+}
+section.deal .dealTitle small,
+.tarot .tarotText small {
+  font-size: clamp(12px, 2vh, 16px);
+}
+.panel > div button {
+  white-space: nowrap;
+}
+/* The name sits on the same centre line as the role under it. */
+.seat > button:first-child > span:not([class]) {
+  inset-inline: 4px;
+  max-width: none;
+  text-align: center;
+}
+/* The GM's list of cards gives way to the buttons under it, however short the screen is. */
+section.deal:has(.dealStart) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  padding-block: 16px;
+}
+section.deal:has(.dealStart) .dealFoot {
+  margin-top: 0;
+}
+/* The next role stays within reach while the GM scrolls the words. */
+.gmTour .tourNav {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-block: 10px 16px;
+  background: var(--ink);
+}
+dialog.gmTour {
+  padding-bottom: 0;
+}
+
+/* Small laptops and tablets on their side: a narrow side panel. */
+@media (min-width: 901px) and (max-width: 1180px) {
+  .layout > aside {
+    padding-inline: 16px;
+  }
+  .panel > div button,
+  .panelRow .micAll {
+    gap: 6px;
+    padding-inline: 6px;
+    font-size: 14px;
+  }
+  .panel > div button svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* Large monitors: the cards grow with the screen, so their labels do too. */
+@media (min-width: 1600px) and (min-height: 800px) {
+  .seat span,
+  .empty {
+    font-size: 20px;
+  }
+  .seat span {
+    bottom: 32px;
+  }
+  .seat small {
+    bottom: 8px;
+    font-size: 15px;
+  }
+  .seat .seatMic em,
+  .roleChip,
+  .historyHead,
+  .historyLines {
+    font-size: 15px;
+  }
+  .roleRosterTitle,
+  .discordPanel small,
+  .discordPanel span,
+  .seatSizer > span {
+    font-size: 14px;
+  }
+  .phaseGuide strong {
+    font-size: 21px;
+  }
+  .phaseGuide span {
+    font-size: 16px;
+  }
+  .phaseMeta {
+    font-size: 15px;
+  }
+}
+
+/* Touch screens. */
+@media (max-width: 900px), (pointer: coarse) {
+  .room > header button,
+  .countSound,
+  .close,
+  .whatsNew,
+  .historyHead,
+  .verdictReplay,
+  .seatSizer button,
+  .teamTabs button,
+  .teamEditor summary,
+  .room .roleCount button {
+    min-height: 44px;
+  }
+  .room > header button,
+  .countSound,
+  .close,
+  .room .roleCount button {
+    min-width: 44px;
+  }
+  .teamEditor summary {
+    align-content: center;
+  }
+  .mini {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .mini::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
+}
+
+@media (max-width: 680px) {
+  dialog.gmTour {
+    padding: 22px 20px 0;
+  }
+  .seat small,
+  footer {
+    font-size: 12px;
+  }
+  .tools button {
+    width: 44px;
+    height: 44px;
+  }
+}
+/* Narrow cards: the level gets its own line instead of pushing the name out. */
+@media (max-width: 480px) {
+  .seat .seatLevel {
+    display: block;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .seat button:has(.seatLevel) > svg {
+    display: none;
+  }
+}
+/* A GM on a phone reads who chose whom on its own line, whole. */
+@media (max-width: 480px) {
+  .seat .seatChoice {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .seat small {
+    line-height: 1.3;
+  }
+  .seat:has(.seatChoice) > button:first-child > span:not([class]) {
+    bottom: 36px;
+  }
+  .seat:has(.seatChoice) .seatLevel {
+    display: none;
+  }
+  /* Nine seats and more make four rows, which need the height. */
+  .circle:has(> .seat:nth-child(9)) {
+    height: 480px;
+  }
+}
+/* The bell moves up beside the phase name, which leaves the clock its place in the row of tools. */
+@media (max-width: 430px) {
+  .phase {
+    position: relative;
+  }
+  .phaseInfo {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    padding-right: 48px;
+  }
+  .phaseName {
+    white-space: nowrap;
+  }
+  .phase .countSound {
+    position: absolute;
+    top: -6px;
+    right: 0;
+  }
+  .room .phaseTools .clock {
+    margin-left: auto;
+  }
+}
+@media (max-width: 359px) {
+  /* Four cards in a row leave 65px each for the microphone and the remove button. */
+  .circle:has(> .seat:nth-child(9)) .seatMic button {
+    width: 36px;
+    height: 36px;
+    border-width: 4px;
+  }
+  .circle:has(> .seat:nth-child(9)) .mini {
+    top: 4px;
+    right: 2px;
+    min-width: 28px;
+    min-height: 28px;
+  }
+  .room > header > button:first-of-type svg {
+    display: none;
+  }
+}
+/* Phones on their side: words before pictures, and one row of buttons. */
+@media (max-height: 500px) {
+  dialog.gmTour {
+    padding: 16px 24px 0;
+  }
+  .gmTour .tourCard {
+    display: none;
+  }
+  .gmTour .tourBody {
+    margin: 0;
+  }
+  .gmTour .tourNav {
+    grid-template-columns: 1fr 1fr auto;
+  }
+  .gmTour .tourNav .tourSkip {
+    grid-column: auto;
+  }
+}

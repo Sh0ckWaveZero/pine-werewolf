@@ -3,6 +3,8 @@ import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { GameSnapshot } from "../shared/game";
 
+import type { MatchResult, Member } from "./members";
+
 export type SavedPlayer = {
   id: string;
   name: string;
@@ -10,6 +12,15 @@ export type SavedPlayer = {
   bot: boolean;
   ready: boolean;
   left?: boolean;
+  /** The signed-in account behind the seat. */
+  member?: Member;
+  /** The account that sat down here, also when `member` no longer links it. */
+  owner?: string;
+  /** The owner signed out: only that account can take the seat back. */
+  signedOut?: boolean;
+  /** Server-muted on Discord by the GM's last order. */
+  muted?: boolean;
+  picture?: string;
 };
 
 export type SavedChatMessage = {
@@ -32,8 +43,11 @@ export type RoomSnapshot = {
   counts?: import("../shared/roles").Counts;
   /** The step of the role introduction, while the GM gives one. */
   tour?: number;
+  introduced?: number;
   /** Which of tonight's calls is on. */
   call?: number;
+  /** The game's id in the members' results, until they are written. */
+  match?: string;
   phase: string;
   gm: SavedPlayer;
   players: SavedPlayer[];
@@ -74,7 +88,20 @@ export class RoomPersistence {
     this.db.exec(
       "CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, snapshot TEXT NOT NULL, updated_at INTEGER NOT NULL);",
     );
+    this.db.exec("CREATE TABLE IF NOT EXISTS pending_results (match TEXT PRIMARY KEY, payload TEXT NOT NULL);");
     this.restrictFilePermissions();
+  }
+
+  /** A finished game waits here until the member database has it, through restarts and outages. */
+  queueResult(result: MatchResult): void {
+    this.db.query("INSERT OR IGNORE INTO pending_results VALUES (?, ?)").run(result.match, JSON.stringify(result));
+  }
+  pendingResults(): MatchResult[] {
+    const rows = this.db.query("SELECT payload FROM pending_results ORDER BY rowid LIMIT 50").all() as { payload: string }[];
+    return rows.map((row) => JSON.parse(row.payload));
+  }
+  acknowledgeResult(match: string): void {
+    this.db.query("DELETE FROM pending_results WHERE match = ?").run(match);
   }
 
   save(snapshot: RoomSnapshot): void {

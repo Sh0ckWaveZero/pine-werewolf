@@ -47,11 +47,13 @@ import "@fontsource/noto-sans-thai/thai-400.css";
 import "@fontsource/noto-sans-thai/thai-600.css";
 import "./style.css";
 import { Dropdown } from "./dropdown";
-import { DiscordPanel } from "./discord";
+import { EarnedXP, FormAccount, FormProfile, FormSignIn, forgetSignIn, formBeforeSignIn, Profile, SeatElsewhere, SIGNED_OUT, takeLoginProblem, useAccount } from "./account";
+import type { Mic } from "../shared/discord";
+import { DiscordPanel, MicAll, MicRole, SeatMic, VoiceOff } from "./discord";
 import { ModalDialog } from "./modal-dialog";
 import { RoleTour } from "./role-tour";
 import { NightCall } from "./night-call";
-import { callOf } from "../shared/night";
+import { callOf, introRoles } from "../shared/night";
 import "./role-tour.css";
 import { ChatExpand, ChatGrip, useChatSize } from "./chat-size";
 import { TeamEditor, RoleNotice, PhaseExtras, MotionButton, useMotion, type Motion, HealButtons, prompts } from "./expansion";
@@ -80,6 +82,7 @@ import { releases } from "./releases";
 import { RoleReview } from "./role-voice";
 const RoleCatalog = lazy(() => import("./role-catalog"));
 import { reconnectDelay } from "./reconnect";
+import { startAmbience } from "./phase-audio";
 import { installAudioUnlock, sharedAudio } from "./audio-core";
 import { playDealCue } from "./reveal-audio";
 import {
@@ -94,6 +97,8 @@ import {
   type LiveRoomSummary,
 } from "./session";
 import { roleLabels as role } from "../shared/roles";
+import "./responsive.css";
+import "./popup-theme.css";
 const phases: Record<string, string> = {
   lobby: "ห้องรอ",
   day: "กลางวัน",
@@ -126,6 +131,10 @@ type Person = {
   id: string;
   name: string;
   bot: boolean;
+  /** Set once the player has connected Discord. */
+  level?: number;
+  /** The GM's Discord picture. */
+  picture?: string;
   ready: boolean;
   online: boolean;
   opened?: boolean;
@@ -172,6 +181,15 @@ export type State = {
   round: number;
   /** GM only: names to keep muted on Discord while the others talk. */
   silent?: string[];
+  /** GM only, on a server with a bot: every player's microphone. */
+  mics?: Mic[];
+  /** The GM has muted and deafened this player on Discord. Nobody else is told. */
+  voiceOff?: boolean;
+  /** The GM can mute connected players on Discord from this game. */
+  /** This seat belongs to the Discord account signed in here. */
+  linked?: boolean;
+  /** After a game: the XP this player got from it, and their new total. */
+  earned?: { gained: number; total: number };
   /** The tied players' ids, while a second ballot is open. */
   runoff?: string[];
   left: number;
@@ -214,32 +232,9 @@ export type State = {
   people: Person[];
 };
 installAudioUnlock();
-let ws: WebSocket, ctx: AudioContext | undefined;
+let ws: WebSocket;
 function send(m: object) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m));
-}
-function ambient() {
-  if (ctx) {
-    ctx.close();
-    ctx = undefined;
-    return false;
-  }
-  ctx = new AudioContext();
-  for (const freq of [110, 164.81, 220.3, 261.63, 329.63]) {
-    const o = ctx.createOscillator(),
-      gain = ctx.createGain(),
-      lfo = ctx.createOscillator(),
-      depth = ctx.createGain();
-    o.frequency.value = freq;
-    gain.gain.value = 0.012;
-    depth.gain.value = 0.011;
-    lfo.frequency.value = 0.05 + Math.random() * 0.1;
-    lfo.connect(depth).connect(gain.gain);
-    o.connect(gain).connect(ctx.destination);
-    lfo.start();
-    o.start();
-  }
-  return true;
 }
 function DeadIcon({ fate }: { fate?: string }) {
   return fate === "wolf" ? <ClawMarks /> : <Skull aria-hidden="true" />;
@@ -321,17 +316,27 @@ function SeatPicture({
   if (p.dead) return <DeadIcon fate={p.fate} />;
   return <UserRound aria-hidden="true" />;
 }
+/** The GM's Discord picture, or the plain figure when there is none or it no longer loads. */
+function HostPicture({ p }: { p: Person }) {
+  const [broken, setBroken] = useState(false);
+  if (!p.picture || broken) return <SeatPicture p={p} />;
+  return (
+    <img src={p.picture} alt="" width={62} height={62} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+  );
+}
 const supportsPopover =
   typeof HTMLElement !== "undefined" &&
   Object.hasOwn(HTMLElement.prototype, "popover");
 const gameRoot = new URL("./", location.href);
 const invite = new URLSearchParams(location.search).get("room") || "";
 function ChoiceModal({
+  phase,
   title,
   name,
   cancel,
   confirmChoice,
 }: {
+  phase: string;
   title: string;
   name: string;
   cancel: () => void;
@@ -341,7 +346,7 @@ function ChoiceModal({
   const nameId = useId();
   return (
     <ModalDialog
-      className="choice"
+      className={`choice ${phase}`}
       labelledBy={titleId}
       describedBy={nameId}
       onClose={cancel}
@@ -355,13 +360,7 @@ function ChoiceModal({
         >
           <X aria-hidden="true" />
         </button>
-        <div className="ornament">
-          <i />
-          <span>✦</span>
-          <img src="./assets/wolf-moon.svg" alt="" width={64} height={64} />
-          <span>✦</span>
-          <i />
-        </div>
+        <div className="choiceScene" aria-hidden="true" />
         <h1 id={titleId}>{title}</h1>
         <strong id={nameId}>{name}</strong>
         <div className="choiceActions">
@@ -433,7 +432,9 @@ function roomFacts(s: State | undefined) {
     s?.people.find((a) => a.id === id)?.name || abstainLabel(s?.phase ?? "");
   const act = (type: string, target?: string, value?: boolean | number) =>
     send({ type, target, value, rev: s?.rev });
+  const setMic = (target: string, mute: boolean) => act("mic", target, mute);
   return {
+    setMic,
     me,
     players,
     gm,
@@ -955,6 +956,7 @@ function HomeMenu({
         </div>
         <h1>Werewolf</h1>
         <div className="subtitle">คืนหอนหลอนหมาป่า</div>
+        <Profile playing={liveRooms.length > 0} />
         {liveRooms.length > 0 && (
           <div className="resumeList">
             {liveRooms.slice(0, 2).map((r) => (
@@ -1082,6 +1084,7 @@ function RoomHeader({
         active={season.active}
         choose={season.choose}
       />
+      <VoiceOff off={s.voiceOff} />
       {wide && (
         <RoomControls setChoice={setChoice} setConfirmKind={setConfirmKind} />
       )}
@@ -1251,6 +1254,7 @@ function EndBanner({ s, room }: PhaseProps) {
         <strong>{winnerNames[s.winner]}ชนะ</strong>
         <span>{winnerReasons[s.winner]}</span>
         {names.length > 0 && <span>ผู้ชนะ · {names.join(", ")}</span>}
+        {s.earned && <EarnedXP {...s.earned} />}
       </div>
       {!s.gm && room.me && s.winners && <b className={won ? "won" : "lost"}>{won ? "คุณชนะ" : "คุณแพ้"}</b>}
     </div>
@@ -1384,6 +1388,7 @@ function LobbyReady({ s, room, online }: PhaseProps) {
     <>
       {lobby && !s.gm && online && (
         <div className="lobbyReady">
+          {!s.linked && <SeatElsewhere />}
           <button
             type="button"
             className={me?.ready ? "readyOn" : "readyGold"}
@@ -1434,6 +1439,7 @@ function SeatRing({
       <Scene fire lit={!daylight} />
       {ring.cells.map(([row, column], i) => {
         const a = players[i],
+          mic = a && s.mics?.find((m) => m.id === a.id),
           target = actionable && a && targetIds.has(a.id),
           canTarget = !!(a && target && !s.paused),
           picked = !!a && !lobby && !end && me?.choice === a.id,
@@ -1495,6 +1501,7 @@ function SeatRing({
                   <span>
                     {a.name}
                     {a.id === s.id ? " (คุณ)" : ""}
+                    {a.level && <em className="seatLevel">เลเวล {a.level}</em>}
                   </span>
                 </button>
                 {end && s.winners?.includes(a.id) && (
@@ -1518,8 +1525,9 @@ function SeatRing({
                             : a.role
                               ? role[a.role]
                               : ""}
-                  {a.choice ? " → " + playerName(a.choice) : ""}
+                  {a.choice && <b className="seatChoice"> → {playerName(a.choice)}</b>}
                 </small>
+                {mic && <SeatMic mic={mic} name={a.name} setMic={room.setMic} />}
                 {s.gm && lobby && (
                   <button
                     type="button"
@@ -1655,14 +1663,16 @@ function GameMasterInfo({ s, room, panels }: HostProps) {
    </h2>
    <div className="host">
      <div>
-       <SeatPicture p={gm!} />
+       <HostPicture key={gm?.picture} p={gm!} />
      </div>
      <section>
        <small>
          <Crown aria-hidden="true" /> GAME MASTER
        </small>
-       {gm?.name}
-       {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
+       <strong>
+         {gm?.name}
+         {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
+       </strong>
      </section>
    </div>
     </>
@@ -1743,6 +1753,15 @@ function ControlPanel({ s, room, setChoice, setConfirmKind }: HostProps) {
       {s.gm ? (
         <div className="panel">
           <DiscordPanel phase={s.phase} silent={s.silent ?? []} />
+          <div className="panelRow">
+            <MicAll s={s} setMic={room.setMic} />
+            {!lobby && !end && s.canTour && (
+              <button type="button" onClick={() => act("tour", undefined, 0)}>
+                <BookOpen aria-hidden="true" />
+                ปลุกทีละบท
+              </button>
+            )}
+          </div>
           {lobby ? (
             <LobbyControls room={room} />
           ) : end ? (
@@ -1862,12 +1881,6 @@ function GameControls({
   const { act } = room;
   return (
     <>
-          {s.canTour && (
-            <button type="button" onClick={() => act("tour", undefined, 0)}>
-              <BookOpen aria-hidden="true" />
-              แนะนำบท
-            </button>
-          )}
           <div>
             <button type="button" onClick={() => act("pause")}>
               {s.paused ? (
@@ -2151,7 +2164,15 @@ type LayerProps = {
   setChoice: SetChoice;
   setConfirmKind: SetConfirmKind;
 };
+/** Who a player's own side is, once the GM has woken them. */
+function metNames(s: State) {
+  const mine = s.people.find((p) => p.id === s.id)?.role;
+  if (!isWolf(mine)) return s.info;
+  const pack = s.people.filter((p) => p.id !== s.id && isWolf(p.role)).map((p) => p.name);
+  return pack.length ? "หมาป่าด้วยกัน " + pack.join(", ") : "คุณเป็นหมาป่าตัวเดียว";
+}
 function GameLayer(props: LayerProps) {
+  const called = props.s?.tour ? introRoles(props.room.counts)[props.s.tour - 1] : undefined;
   return (
     <>
       <StageEffects {...props} />
@@ -2161,6 +2182,18 @@ function GameLayer(props: LayerProps) {
         <RoleTour
           at={props.s.tour}
           gm={props.s.gm}
+          mine={props.room.me?.role}
+          known={metNames(props.s)}
+          microphones={
+            !props.s.gm ? (
+              <VoiceOff off={props.s.voiceOff} hold={props.s.linked} />
+            ) : called ? (
+              <MicRole s={props.s} role={called} setMic={props.room.setMic} />
+            ) : (
+              <MicAll s={props.s} setMic={props.room.setMic} />
+            )
+          }
+          reachable={!!props.s.mics?.some((mic) => mic.discord)}
           counts={props.room.counts}
           rules={props.room.rules}
           daySeconds={daySeconds(props.room.seats)}
@@ -2211,6 +2244,7 @@ function DealAndIntro({ s, room, online, countdown }: LayerProps) {
           gm={s.gm}
           rules={room.rules}
           act={act}
+          microphones={s.gm ? <MicAll s={s} setMic={room.setMic} /> : <VoiceOff off={s.voiceOff} hold={s.linked} />}
           bell={countdown.button}
           audio={countdown.audio}
         />
@@ -2233,6 +2267,7 @@ function ChoiceDialog({ s, room, choice, online, setChoice }: LayerProps) {
     <>
       {choice && actionable && s?.targets.includes(choice) && !s.paused && online && (
         <ChoiceModal
+          phase={s.phase}
           title={
             choice === "abstain"
               ? s.phase === "hunt" ? "ไม่ยิงใครเลย?" : s.phase === "night" ? "ไม่ใช้ยาพิษคืนนี้?" : "ยืนยันการข้ามโหวต?"
@@ -2264,6 +2299,7 @@ function LeaveDialog({ s, room, confirmKind, setConfirmKind }: LayerProps) {
     <>
       {s && confirmKind === "leave" && (
         <ChoiceModal
+          phase={s.phase}
           title={s.gm ? "ต้องการปิดห้อง?" : "ต้องการออกจากห้อง?"}
           name={
             s.gm
@@ -2289,6 +2325,7 @@ function NextPhaseDialog({ s, room, confirmKind, online, setConfirmKind }: Layer
     <>
       {s && confirmKind === "next" && !s.paused && online && next[s.phase] && (
         <ChoiceModal
+          phase={s.phase}
           title={s.call ? role[s.call] + "ยังไม่เสร็จ ไปต่อเลย?" : "จบช่วงนี้ก่อนเวลา?"}
           name={nextLabel(s)}
           cancel={() => setConfirmKind("")}
@@ -2315,7 +2352,7 @@ function InviteLinkModal({
   return (
     <ModalDialog
       key="invite"
-      className="modal"
+      className="modal scenicModal"
       labelledBy="inviteTitle"
       onClose={() => setInviteLink("")}
     >
@@ -2413,7 +2450,7 @@ function WhatsNewModal({ setModal }: { setModal: SetModal }) {
   const close = () => setModal("");
   return (
     <ModalDialog key="news" className="modal newsModal" labelledBy="newsTitle" onClose={close}>
-      <h1 id="newsTitle">มีอะไรใหม่ · v{shown.version}</h1>
+      <h1 id="newsTitle" tabIndex={-1} data-autofocus="">มีอะไรใหม่ · v{shown.version}</h1>
       {releases.length > 1 && (
         <div className="newsVersions">
           {releases.map((r, i) => (
@@ -2478,7 +2515,7 @@ function RulesModal({ rules, setModal }: { rules: Rules; setModal: SetModal }) {
       </p>
       <h2>พูดคุยกันผ่าน Discord</h2>
       <p>
-        GM เชิญทุกคนเข้าห้องเสียงใน Discord ของกลุ่มและเป็นคนจัดการไมค์ กลางวันและช่วงโหวตพูดได้ ช่วงอื่นให้ทุกคนปิดไมค์ คนที่ตายหรือถูกปิดเสียงห้ามพูดจนกว่า GM จะบอก หมาป่าคุยกันในแชตลับเท่านั้น
+        GM เชิญทุกคนเข้าห้องเสียงใน Discord ของกลุ่มและเป็นคนจัดการไมค์ กลางวันและช่วงโหวตพูดได้ ช่วงประกาศผลให้ฟัง GM ตอนแจกไพ่และกลางคืน GM ปิดไมค์ทุกคน คนที่ถูกปิดไมค์จะไม่ได้ยินเสียงด้วย ให้ดูคิวของตัวเองบนหน้าจอ คนที่ตายหรือถูกปิดเสียงห้ามพูดจนกว่า GM จะบอก หมาป่าคุยกันในแชตลับเท่านั้น
       </p>
       <h2>เริ่มเกม</h2>
       <p>
@@ -2553,7 +2590,7 @@ function RoomFormModal({
   resumeRoom,
   setModal,
 }: {
-  modal: string;
+  modal: "create" | "join";
   liveRooms: LiveRoomSummary[];
   code: string;
   name: string;
@@ -2568,13 +2605,15 @@ function RoomFormModal({
   const nameId = useId(),
     codeId = useId(),
     formErrorId = useId();
+  const account = useAccount();
+  const signedOut = account && !account.me;
   const matchingSaved = liveRooms.find(
     (r) => r.code === code.trim().toUpperCase(),
   );
   return (
     <ModalDialog
       key={modal}
-      className="modal"
+      className="modal scenicModal"
       labelledBy="roomModalTitle"
       onClose={() => setModal("")}
     >
@@ -2590,6 +2629,7 @@ function RoomFormModal({
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (signedOut) return;
           setFormError("");
           send({ type: modal, name, code: code.toUpperCase() });
         }}
@@ -2597,6 +2637,7 @@ function RoomFormModal({
         <h1 id="roomModalTitle">
           {modal === "create" ? "สร้างห้อง" : "เข้าร่วมห้อง"}
         </h1>
+        {account?.me && <FormProfile me={account.me} setName={setName} />}
       <ResumePrompt
         modal={modal}
         matchingSaved={matchingSaved}
@@ -2641,14 +2682,21 @@ function RoomFormModal({
             {formError}
           </p>
         )}
-        <button
-          type="submit"
-          disabled={!online || !name.trim()}
-          className="gold"
-        >
-          {modal === "create" ? "สร้างห้องเป็น Game Master" : "เข้าห้อง"}
-          <ChevronRight aria-hidden="true" />
-        </button>
+        {signedOut ? (
+          <FormSignIn modal={modal} name={name} code={code} microphones={account.microphones} />
+        ) : (
+          <button
+            type="submit"
+            disabled={!online || !name.trim()}
+            className="gold"
+          >
+            {modal === "create" ? "สร้างห้องเป็น Game Master" : "เข้าห้อง"}
+            <ChevronRight aria-hidden="true" />
+          </button>
+        )}
+        {account?.me && (
+          <FormAccount modal={modal} microphones={account.microphones} />
+        )}
       </form>
     </ModalDialog>
   );
@@ -2815,8 +2863,8 @@ function App() {
     [confirmKind, setConfirmKind] = useState<"" | "leave" | "next">(""),
     [inviteLink, setInviteLink] = useState("");
   const [s, state] = useState<State>(),
-    [modal, setModal] = useState(invite ? "join" : ""),
-    [name, setName] = useState(""),
+    [modal, setModal] = useState(invite ? "join" : (formBeforeSignIn()?.modal ?? "")),
+    [name, setName] = useState(() => formBeforeSignIn()?.name ?? ""),
     [code, setCode] = useState(invite),
     [formError, setFormError] = useState(""),
     [sound, audio] = useState(false),
@@ -2861,6 +2909,17 @@ function App() {
     inRoomRef.current = !!s;
   });
   useDocumentTitle(s);
+  // Signing out ends the saved sessions too, so the cards for returning to those rooms go away.
+  useEffect(() => {
+    const refresh = () => probeSavedRooms(setLiveRooms);
+    addEventListener(SIGNED_OUT, refresh);
+    return () => removeEventListener(SIGNED_OUT, refresh);
+  }, [setLiveRooms]);
+  useEffect(() => {
+    forgetSignIn();
+    const problem = takeLoginProblem();
+    if (problem) toast(problem);
+  }, [toast]);
   useEffect(() => {
     document.onfullscreenchange = () =>
       fullscreen(!!document.fullscreenElement);
@@ -2893,6 +2952,9 @@ function App() {
     s?.winner ?? "",
     s?.remainingMs,
   );
+  useEffect(() => {
+    if (sound) return startAmbience(s?.phase ?? "lobby");
+  }, [sound, s?.phase]);
   useReadyCue(s, room, countdown.muted);
   useEffect(() => write(""), [s?.phase]);
   // Tell the table when someone drops or comes back. A tab that was offline itself missed
@@ -2968,7 +3030,7 @@ function App() {
       <Tools
         season={season}
         sound={sound}
-        onToggleSound={() => audio(ambient())}
+        onToggleSound={() => audio(!sound && !!sharedAudio())}
         full={full}
       />
       {!s ? (
