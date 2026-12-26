@@ -42,35 +42,70 @@
   color: var(--gold);
   font-size: 20px;
 }
-.memberBar {
+/* The same card on the start page, where it is a button, and at the top of the forms. */
+.profileCard {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid #f4c57266;
+  border-radius: 14px;
+  background: linear-gradient(100deg, #f4c57229, #0d1424b3 70%);
+  color: #fff4dc;
   text-align: left;
 }
-.memberBar > div,
-.profileButton > span:last-child {
+.menu .profileCard {
+  width: clamp(290px, 24vw, 395px);
+  margin: clamp(20px, 3.4vh, 40px) auto 0;
+  backdrop-filter: blur(9px);
+}
+.menu .profileCard ~ :is(.actions, .resumeList) {
+  margin-top: 16px;
+}
+.profileCard .avatar {
+  width: 60px;
+  height: 60px;
+  font-size: 26px;
+  box-shadow: 0 0 0 2px var(--gold);
+}
+.profileCard > span:not(.avatar) {
   display: grid;
   flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 10px;
   min-width: 0;
 }
-.memberBar strong,
-.profileButton strong {
+.profileCard strong {
   overflow: hidden;
-  font-size: 16px;
+  font-size: 19px;
   font-weight: 600;
-  color: #fff4dc;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.memberBar small,
-.profileButton small {
-  font-size: 13px;
+.profileCard b {
   color: var(--gold);
+  font-size: 16px;
 }
-.memberBar .formError {
-  flex-basis: 100%;
+.profileCard .levelBar {
+  grid-column: 1 / -1;
+}
+.profileCard .levelBar small {
+  margin-top: 4px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+/* The bar already shows this part; the whole profile has the number. */
+.profileCard .levelBar small span:first-child {
+  display: none;
+}
+.profileCard > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--gold);
 }
 .signOut {
   min-height: 44px;
@@ -83,21 +118,6 @@
 .signOut svg {
   width: 18px;
   height: 18px;
-}
-/* Across from the season, sound and fullscreen buttons. */
-.profileButton {
-  position: absolute;
-  z-index: 3;
-  top: 28px;
-  left: 3vw;
-  justify-content: flex-start;
-  max-width: 260px;
-  min-height: 52px;
-  padding: 4px 18px 4px 4px;
-  border-radius: 99px;
-  background: #091222ad;
-  backdrop-filter: blur(12px);
-  text-align: left;
 }
 .profileModal {
   text-align: center;
@@ -152,6 +172,9 @@ dialog.profileModal h1 {
   border: 1px solid #fff0cf45;
   font-size: 16px;
 }
+.levelBar {
+  display: block;
+}
 .levelBar progress {
   display: block;
   appearance: none;
@@ -198,10 +221,19 @@ dialog.profileModal h1 {
   font-size: 13px;
 }
 @media (max-width: 680px) {
-  .profileButton {
-    top: 11px;
-    left: 11px;
-    max-width: calc(100vw - 190px);
+  .menu .profileCard {
+    width: min(80vw, 350px);
+    margin-top: 16px;
+  }
+}
+@media (max-width: 380px) {
+  .profileCard {
+    gap: 10px;
+    padding: 10px;
+  }
+  .profileCard .avatar {
+    width: 48px;
+    height: 48px;
   }
 }
 .seatLevel {
