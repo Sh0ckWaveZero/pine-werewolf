@@ -6,21 +6,7 @@ import { RoleCard } from "./reveal";
 import { introRoles, opensEyes, packSize } from "../shared/night";
 import { closingScript, eyesScript, openingScript, roleScript } from "./role-script";
 
-/** After the deal the GM wakes the roles one by one. Only the players of that role see its card and their own side; only the GM gets the words to say. */
-export function RoleTour({
-  at,
-  gm,
-  mine,
-  known,
-  microphones,
-  reachable,
-  counts,
-  rules,
-  daySeconds,
-  online,
-  go,
-  finish,
-}: {
+type TourProps = {
   /** 0 is the welcome, then one step per role, then the closing words. */
   at: number;
   gm: boolean;
@@ -37,11 +23,51 @@ export function RoleTour({
   online: boolean;
   go: (step: number) => void;
   finish: () => void;
-}) {
-  const [hidden, setHidden] = useState(false);
+};
+
+function tourStep({ at, counts, gm, mine, known, rules, daySeconds, reachable }: TourProps) {
   const roles = introRoles(counts);
   const role = roles[at - 1];
   const last = at > roles.length;
+  if (!role) {
+    return {
+      last,
+      title: last ? "ทุกคนลืมตาขึ้น" : "ทุกคนหลับตาลง",
+      note: gm && !last && "อ่านข้อความนี้ให้ทุกคนฟัง",
+      words: last ? "GM กำลังจะเริ่มช่วงพูดคุย" : "หน้าจอนี้จะบอกเมื่อถึงบทของคุณ",
+      script: last ? closingScript(daySeconds, roles[roles.length - 1]) : openingScript(roles.length, !!reachable),
+    };
+  }
+  if (gm) {
+    return {
+      last,
+      card: role,
+      title: roleLabels[role],
+      note: `บทที่ ${at} จาก ${roles.length}`,
+      script: eyesScript(roles, at - 1, counts) + "\n" + roleScript(role, rules, counts),
+    };
+  }
+  if (!opensEyes(mine, role)) {
+    return {
+      last,
+      title: "หลับตา",
+      note: `GM กำลังเรียก${roleLabels[role]}`,
+      words: "หน้าจอนี้จะบอกเมื่อถึงบทของคุณ",
+    };
+  }
+  return {
+    last,
+    card: role,
+    title: roleLabels[role] + "ลืมตาขึ้น",
+    note: `ฝ่าย${teams[teamOf(role)]} ${counts[role] || packSize(counts)} ใบ`,
+    words: known,
+  };
+}
+
+/** After the deal the GM wakes the roles one by one. Only the players of that role see its card and their own side; only the GM gets the words to say. */
+export function RoleTour(props: TourProps) {
+  const { gm, microphones, rules, at, go, finish, online } = props;
+  const [hidden, setHidden] = useState(false);
   if (hidden)
     return (
       <button type="button" className="tourReopen gold" onClick={() => setHidden(false)}>
@@ -49,34 +75,7 @@ export function RoleTour({
         กลับไปฟัง GM
       </button>
     );
-  const awake = !!role && (gm || opensEyes(mine, role));
-  const title = role
-    ? awake
-      ? roleLabels[role] + (gm ? "" : "ลืมตาขึ้น")
-      : "หลับตา"
-    : last
-      ? "ทุกคนลืมตาขึ้น"
-      : "ทุกคนหลับตาลง";
-  const script = role
-    ? eyesScript(roles, at - 1, counts) + "\n" + roleScript(role, rules, counts)
-    : last
-      ? closingScript(daySeconds, roles[roles.length - 1])
-      : openingScript(roles.length, !!reachable);
-  // The GM's words already give the team and the number of cards.
-  const note = role
-    ? gm
-      ? `บทที่ ${at} จาก ${roles.length}`
-      : awake
-        ? `ฝ่าย${teams[teamOf(role)]} ${counts[role] || packSize(counts)} ใบ`
-        : `GM กำลังเรียก${roleLabels[role]}`
-    : gm && !last && "อ่านข้อความนี้ให้ทุกคนฟัง";
-  const words = role
-    ? awake
-      ? known
-      : "หน้าจอนี้จะบอกเมื่อถึงบทของคุณ"
-    : last
-      ? "GM กำลังจะเริ่มช่วงพูดคุย"
-      : "หน้าจอนี้จะบอกเมื่อถึงบทของคุณ";
+  const { last, card, title, note, words, script } = tourStep(props);
   const head = (
     <div className="tourHead" aria-live="polite">
       <h1 id="tourTitle">{title}</h1>
@@ -97,49 +96,53 @@ export function RoleTour({
       {!gm && head}
       {!gm && microphones}
       <div className="tourBody">
-        {role && awake && (
+        {card && (
           <div className="tourCard">
-            <RoleCard key={role} role={role} rules={rules} />
+            <RoleCard key={card} role={card} rules={rules} />
           </div>
         )}
         {gm ? (
           <section className="tourScript" aria-label="บทพูดของ GM">
             {head}
             {/* The role has to be able to hear the words, so its button comes before them. */}
-            {role && microphones}
-            {script.split("\n").map((line) => (
+            {card && microphones}
+            {script?.split("\n").map((line) => (
               <p key={line}>{line}</p>
             ))}
-            {!role && <small>เปิดไมค์และเสียงใน Discord ให้ทุกคนก่อนอ่าน คนที่ถูกปิดจะไม่ได้ยินคุณ</small>}
-            {!role && microphones}
+            {!card && <small>เปิดไมค์และเสียงใน Discord ให้ทุกคนก่อนอ่าน คนที่ถูกปิดจะไม่ได้ยินคุณ</small>}
+            {!card && microphones}
           </section>
         ) : (
           words && <p>{words}</p>
         )}
       </div>
-      {gm && (
-        <div className="tourNav">
-          <button type="button" disabled={!at || !online} onClick={() => go(at - 1)}>
-            <ChevronLeft aria-hidden="true" />
-            ย้อนกลับ
-          </button>
-          <button
-            type="button"
-            className="gold"
-            data-autofocus=""
-            disabled={!online}
-            onClick={() => (last ? finish() : go(at + 1))}
-          >
-            {last ? "เริ่มพูดคุย" : "ถัดไป"}
-            <ChevronRight aria-hidden="true" />
-          </button>
-          {!last && (
-            <button type="button" className="tourSkip" disabled={!online} onClick={finish}>
-              ข้ามไปพูดคุย
-            </button>
-          )}
-        </div>
-      )}
+      {gm && <TourNavigation at={at} last={last} go={go} finish={finish} online={online} />}
     </ModalDialog>
+  );
+}
+
+function TourNavigation({ at, last, go, finish, online }: Pick<TourProps, "at" | "go" | "finish" | "online"> & { last: boolean }) {
+  return (
+    <div className="tourNav">
+      <button type="button" disabled={!at || !online} onClick={() => go(at - 1)}>
+        <ChevronLeft aria-hidden="true" />
+        ย้อนกลับ
+      </button>
+      <button
+        type="button"
+        className="gold"
+        data-autofocus=""
+        disabled={!online}
+        onClick={() => (last ? finish() : go(at + 1))}
+      >
+        {last ? "เริ่มพูดคุย" : "ถัดไป"}
+        <ChevronRight aria-hidden="true" />
+      </button>
+      {!last && (
+        <button type="button" className="tourSkip" disabled={!online} onClick={finish}>
+          ข้ามไปพูดคุย
+        </button>
+      )}
+    </div>
   );
 }

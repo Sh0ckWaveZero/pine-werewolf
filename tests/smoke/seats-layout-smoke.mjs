@@ -69,7 +69,7 @@ async function checkRing(page, seats, label) {
 async function leave(gm) {
   await click(gm, "ออกจากห้อง");
   await click(gm, "ยืนยัน");
-  await gm.locator("main").waitFor();
+  await gm.locator("main.home").waitFor();
 }
 try {
   // One lobby resized four times: the ring follows the seat picker.

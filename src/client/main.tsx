@@ -451,6 +451,7 @@ function roomFacts(s: State | undefined) {
     daylight,
     actionable,
     targetIds,
+    winnerIds: new Set(s?.winners),
     readyCount,
     allPlayersReady,
     playerName,
@@ -944,7 +945,7 @@ function HomeMenu({
   setModal: SetModal;
 }) {
   return (
-    <main>
+    <main className="home">
       <Scene />
       <div className="menu">
         <img className="menuLogo" src="./assets/wolf-moon.svg" alt="" width={64} height={64} />
@@ -1125,14 +1126,14 @@ function PhaseInfo({ s, room }: PhaseProps) {
   const { players, seats, lobby, end } = room;
   return (
     <div className="phaseInfo">
-      <span className="phaseName" role="heading" aria-level={1}>
+      <h1 className="phaseName">
         {s.phase === "night" || lobby ? (
           <Moon aria-hidden="true" />
         ) : (
           <Sun aria-hidden="true" />
         )}
         {s.runoff ? "โหวตใหม่" : phases[s.phase]}
-      </span>
+      </h1>
       {lobby ? (
         <span className="phaseMeta">
           {players.length}/{seats} คน
@@ -1246,8 +1247,8 @@ function SheetButtons({
 
 /** The result, in place of the guide once the game is over: who won, why, and how this player did. */
 function EndBanner({ s, room }: PhaseProps) {
-  const won = !!s.winners?.includes(s.id);
-  const names = room.players.filter((a) => s.winners?.includes(a.id)).map((a) => a.name);
+  const won = !!room.winnerIds.has(s.id);
+  const names = room.players.filter((a) => room.winnerIds.has(a.id)).map((a) => a.name);
   return (
     <div className={"endBanner " + s.winner} role="status">
       <Trophy aria-hidden="true" />
@@ -1261,52 +1262,49 @@ function EndBanner({ s, room }: PhaseProps) {
     </div>
   );
 }
+function guideForPlayer(s: State, { me, players, seats }: Room) {
+  const witch = s.rules === "original" && me?.role === "witch";
+  const asleep = s.phase === "night" && !s.targets.length && !witch;
+  return phaseGuide({
+    phase: s.phase,
+    gm: s.gm,
+    dead: !!me?.dead,
+    role: asleep ? undefined : me?.role,
+    blockedVote: s.blockedVote,
+    original: s.rules === "original",
+    stage: s.stage,
+    hasPrey: !!s.prey?.length,
+    shooting: s.phase === "hunt" && s.targets.length > 0,
+    ready: !!me?.ready,
+    paused: s.paused,
+    due: s.timeUp ? "time" : s.allLocked ? "locked" : undefined,
+    nextLabel: nextLabel(s),
+    called: s.call && role[s.call],
+    awake: s.awake,
+    canTour: s.canTour,
+    choiceName: me?.choice ? playerNameOf(s, me.choice) : "",
+    playerCount: players.length,
+    seats,
+    runoffNames: s.runoff?.map((id) => playerNameOf(s, id)),
+  });
+}
+
 /** What this person should do now, with the button to lock in their choice. */
 function PhaseGuide({ s, room, online }: PhaseProps) {
-  const { me, players, lobby, seats, actionable, act } = room;
-  const guide = s
-    ? phaseGuide({
-        phase: s.phase,
-        gm: s.gm,
-        dead: !!me?.dead,
-        role: s.phase === "night" && !s.targets.length && !(s.rules === "original" && me?.role === "witch") ? undefined : me?.role,
-        blockedVote: s.blockedVote,
-        original: s.rules === "original",
-        stage: s.stage,
-        hasPrey: !!s.prey?.length,
-        shooting: s.phase === "hunt" && s.targets.length > 0,
-        ready: !!me?.ready,
-        paused: s.paused,
-        due: s.timeUp ? "time" : s.allLocked ? "locked" : undefined,
-        nextLabel: nextLabel(s),
-        called: s.call && role[s.call],
-        awake: s.awake,
-        canTour: s.canTour,
-        choiceName: me?.choice ? playerNameOf(s, me.choice) : "",
-        playerCount: players.length,
-        seats,
-        runoffNames: s.runoff?.map((id) => playerNameOf(s, id)),
-      })
-    : null;
-  if (s?.gm && s.call && s.calls)
+  if (room.lobby && !s.gm && online) return null;
+  if (s.gm && s.call && s.calls)
     return (
-      <NightCall call={s.call} calls={s.calls} round={s.round} players={players} playerName={(id) => playerNameOf(s, id)} />
+      <NightCall call={s.call} calls={s.calls} round={s.round} players={room.players} playerName={(id) => playerNameOf(s, id)} />
     );
+  const guide = guideForPlayer(s, room);
+  if (!guide.title) return null;
   return (
-    <>
-      {guide?.title && !(lobby && !s.gm && online) && (
-        <div
-          className={"phaseGuide " + guide.tone}
-          role="status"
-          aria-live="polite"
-        >
-          <strong>{guide.title}</strong>
-          <span>{guide.hint}</span>
-          <HealButtons s={s} room={room} />
-          <LockButton s={s} room={room} online={online} />
-        </div>
-      )}
-    </>
+    <div className={"phaseGuide " + guide.tone} role="status" aria-live="polite">
+      <strong>{guide.title}</strong>
+      <span>{guide.hint}</span>
+      <HealButtons s={s} room={room} />
+      <LockButton s={s} room={room} online={online} />
+    </div>
   );
 }
 /** Lets a player lock in the choice they made, or take it back. */
@@ -1426,6 +1424,8 @@ function SeatRing({
 }) {
   const { me, players, lobby, end, actionable, targetIds, ring, daylight, act, playerName } =
     room;
+  const runoff = s.runoff && new Set(s.runoff);
+  const disqualified = new Set(s.disqualified);
   return (
     <div
       className="circle"
@@ -1459,9 +1459,9 @@ function SeatRing({
               (target ? " target" : "") +
               (picked ? " picked" : "") +
               (s.gm && s.call && a && callOf(a.role) !== s.call ? " asleep" : "") +
-              (a && s.runoff && !s.runoff.includes(a.id) ? " notTied" : "") +
+              (a && runoff && !runoff.has(a.id) ? " notTied" : "") +
               (a?.dead ? " dead" : "") +
-              (end && a && s.winners ? (s.winners.includes(a.id) ? " won" : " lost") : "")
+              (end && a && s.winners ? (room.winnerIds.has(a.id) ? " won" : " lost") : "")
             }
             style={{ gridArea: `${row} / ${column}` }}
           >
@@ -1505,14 +1505,14 @@ function SeatRing({
                     {a.level && <em className="seatLevel">เลเวล {a.level}</em>}
                   </span>
                 </button>
-                {end && s.winners?.includes(a.id) && (
+                {end && room.winnerIds.has(a.id) && (
                   <b className="winTag">
                     <Trophy aria-hidden="true" /> ชนะ
                   </b>
                 )}
                 <small>
                   {end && a.role
-                    ? role[a.role] + (s.disqualified?.includes(a.id) ? " (ถูกลงโทษ)" : a.dead ? " (ตาย)" : " (รอด)")
+                    ? role[a.role] + (disqualified.has(a.id) ? " (ถูกลงโทษ)" : a.dead ? " (ตาย)" : " (รอด)")
                     : !a.online
                       ? "ออฟไลน์"
                       : lobby
@@ -2089,7 +2089,7 @@ function GameRoom({
         inert={sheetOpen}
       />
       <div className="layout">
-        <div className="board" role="main" inert={sheetOpen}>
+        <main className="board" inert={sheetOpen}>
           <ConnectionBanner online={online} />
           <PhaseBar
             s={s}
@@ -2114,7 +2114,7 @@ function GameRoom({
             setChoice={setChoice}
             setConfirmKind={setConfirmKind}
           />
-        </div>
+        </main>
         {(mobileChatOpen || mobileInfoOpen) && (
           <div
             className="chatBackdrop"
@@ -2263,36 +2263,29 @@ function DealAndIntro({ s, room, online, countdown }: LayerProps) {
     </>
   );
 }
+function choiceQuestion(phase: string, abstain: boolean, role?: string) {
+  if (phase === "hunt") return abstain ? "ไม่ยิงใครเลย?" : "ยิงผู้เล่นคนนี้?";
+  if (abstain) return phase === "night" ? "ไม่ใช้ยาพิษคืนนี้?" : "ยืนยันการข้ามโหวต?";
+  if (phase === "vote") return "โหวตให้ผู้เล่นคนนี้ออก?";
+  if (isWolf(role)) return "เลือกผู้เล่นคนนี้เป็นเหยื่อ?";
+  return prompts[role as Role] ?? "ตรวจสอบผู้เล่นคนนี้?";
+}
+
 /** Asks the player to confirm the seat or the abstention they tapped. */
 function ChoiceDialog({ s, room, choice, online, setChoice }: LayerProps) {
-  const { me, actionable, act, playerName } = room;
+  if (!s || !choice || !room.actionable || !room.targetIds.has(choice) || s.paused || !online) return null;
+  const abstain = choice === "abstain";
   return (
-    <>
-      {choice && actionable && s?.targets.includes(choice) && !s.paused && online && (
-        <ChoiceModal
-          phase={s.phase}
-          title={
-            choice === "abstain"
-              ? s.phase === "hunt" ? "ไม่ยิงใครเลย?" : s.phase === "night" ? "ไม่ใช้ยาพิษคืนนี้?" : "ยืนยันการข้ามโหวต?"
-              : s.phase === "hunt"
-                ? "ยิงผู้เล่นคนนี้?"
-              : s.phase === "vote"
-                ? "โหวตให้ผู้เล่นคนนี้ออก?"
-                : isWolf(me?.role)
-                  ? "เลือกผู้เล่นคนนี้เป็นเหยื่อ?"
-                  : me?.role === "doctor"
-                    ? "ปกป้องผู้เล่นคนนี้?"
-                    : prompts[me?.role as Role] ?? (me?.role === "witch" ? "ใช้ยาพิษกับผู้เล่นคนนี้?" : me?.role === "hunter" ? "เล็งผู้เล่นคนนี้?" : me?.role === "spellcaster" ? "ปิดเสียงผู้เล่นคนนี้?" : "ตรวจสอบผู้เล่นคนนี้?")
-          }
-          name={choice === "abstain" ? abstainLabel(s.phase) : playerName(choice)}
-          cancel={() => setChoice("")}
-          confirmChoice={() => {
-            act("choose", choice);
-            setChoice("");
-          }}
-        />
-      )}
-    </>
+    <ChoiceModal
+      phase={s.phase}
+      title={choiceQuestion(s.phase, abstain, room.me?.role)}
+      name={abstain ? abstainLabel(s.phase) : room.playerName(choice)}
+      cancel={() => setChoice("")}
+      confirmChoice={() => {
+        room.act("choose", choice);
+        setChoice("");
+      }}
+    />
   );
 }
 /** Asks the GM or a player to confirm leaving, which closes the room for the GM. */
@@ -2607,19 +2600,7 @@ function HistoryModal({ history, setModal }: { history: GmRound[]; setModal: Set
   );
 }
 /** Create a room as the GM, or join one by code. */
-function RoomFormModal({
-  modal,
-  liveRooms,
-  code,
-  name,
-  setName,
-  setCode,
-  formError,
-  setFormError,
-  online,
-  resumeRoom,
-  setModal,
-}: {
+type RoomFormProps = {
   modal: "create" | "join";
   liveRooms: LiveRoomSummary[];
   code: string;
@@ -2631,10 +2612,57 @@ function RoomFormModal({
   online: boolean;
   resumeRoom: (code: string) => void;
   setModal: SetModal;
-}) {
-  const nameId = useId(),
-    codeId = useId(),
-    formErrorId = useId();
+};
+
+function RoomFields({ modal, name, setName, code, setCode, formError }: RoomFormProps) {
+  const nameId = useId();
+  const codeId = useId();
+  const formErrorId = useId();
+  return (
+    <>
+      <label htmlFor={nameId}>
+        ชื่อของคุณ
+        <input
+          id={nameId}
+          name="name"
+          autoComplete="nickname"
+          data-autofocus=""
+          required
+          value={name}
+          maxLength={20}
+          aria-invalid={formError ? true : undefined}
+          aria-describedby={formError ? formErrorId : undefined}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      {modal === "join" && (
+        <label htmlFor={codeId}>
+          รหัสห้อง
+          <input
+            id={codeId}
+            name="roomCode"
+            autoComplete="one-time-code"
+            required
+            maxLength={6}
+            minLength={6}
+            value={code}
+            aria-invalid={formError ? true : undefined}
+            aria-describedby={formError ? formErrorId : undefined}
+            onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
+          />
+        </label>
+      )}
+      {formError && (
+        <p id={formErrorId} className="formError" role="alert">
+          {formError}
+        </p>
+      )}
+    </>
+  );
+}
+
+function RoomFormModal(props: RoomFormProps) {
+  const { modal, liveRooms, code, name, setName, setFormError, online, resumeRoom, setModal } = props;
   const account = useAccount();
   const signedOut = account && !account.me;
   const matchingSaved = liveRooms.find(
@@ -2668,49 +2696,8 @@ function RoomFormModal({
           {modal === "create" ? "สร้างห้อง" : "เข้าร่วมห้อง"}
         </h1>
         {account?.me && <FormProfile me={account.me} setName={setName} />}
-      <ResumePrompt
-        modal={modal}
-        matchingSaved={matchingSaved}
-        resumeRoom={resumeRoom}
-        online={online}
-      />
-        <label htmlFor={nameId}>
-          ชื่อของคุณ
-          <input
-            id={nameId}
-            name="name"
-            autoComplete="nickname"
-            data-autofocus=""
-            required
-            value={name}
-            maxLength={20}
-            aria-invalid={formError ? true : undefined}
-            aria-describedby={formError ? formErrorId : undefined}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        {modal === "join" && (
-          <label htmlFor={codeId}>
-            รหัสห้อง
-            <input
-              id={codeId}
-              name="roomCode"
-              autoComplete="one-time-code"
-              required
-              maxLength={6}
-              minLength={6}
-              value={code}
-              aria-invalid={formError ? true : undefined}
-              aria-describedby={formError ? formErrorId : undefined}
-              onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
-            />
-          </label>
-        )}
-        {formError && (
-          <p id={formErrorId} className="formError" role="alert">
-            {formError}
-          </p>
-        )}
+        <ResumePrompt modal={modal} matchingSaved={matchingSaved} resumeRoom={resumeRoom} online={online} />
+        <RoomFields {...props} />
         {signedOut ? (
           <FormSignIn modal={modal} name={name} code={code} microphones={account.microphones} />
         ) : (
@@ -2886,6 +2873,11 @@ function MenuDialogs({
     </>
   );
 }
+function Ambience({ phase }: { phase: string }) {
+  useEffect(() => startAmbience(phase), [phase]);
+  return null;
+}
+
 function App() {
   const [choice, setChoice] = useState(""),
     [confirmKind, setConfirmKind] = useState<"" | "leave" | "next">(""),
@@ -2980,9 +2972,6 @@ function App() {
     s?.winner ?? "",
     s?.remainingMs,
   );
-  useEffect(() => {
-    if (sound) return startAmbience(s?.phase ?? "lobby");
-  }, [sound, s?.phase]);
   useReadyCue(s, room, countdown.muted);
   useEffect(() => write(""), [s?.phase]);
   // Tell the table when someone drops or comes back. A tab that was offline itself missed
@@ -3051,9 +3040,10 @@ function App() {
         setVerdictCard("auto");
       }
     }
-  }, [s?.code, s?.phase, s?.verdict, s?.gm]);
+  }, [s?.code, s?.phase, s?.verdict, s?.gm, s?.targets.length]);
   return (
     <>
+      {sound && <Ambience phase={s?.phase ?? "lobby"} />}
       {season.active && <SeasonCanvas kind={season.active} calm={!!s} />}
       <Tools
         season={season}

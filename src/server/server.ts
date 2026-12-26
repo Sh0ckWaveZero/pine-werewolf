@@ -8,7 +8,7 @@ import type { ServerWebSocket } from "bun";
 import { type Mic, type MicError, stillHears } from "../shared/discord";
 import { account, Auth, loginConfig } from "./auth";
 import { botConfig, Microphones } from "./discord";
-import { type Member, Members } from "./members";
+import { type MatchResult, type Member, Members } from "./members";
 import { matchXP } from "../shared/levels";
 import {
   RoomPersistence,
@@ -365,8 +365,9 @@ class Room {
   /** The people the GM keeps muted on Discord while the rest of the table talks. */
   silent() {
     const g = this.game;
+    const dead = new Set(g?.dead);
     return this.players.filter(
-      (a) => !a.bot && (g?.dead.includes(a.id) || g?.powers.silenced === a.id || this.away(a)),
+      (a) => !a.bot && (dead.has(a.id) || g?.powers.silenced === a.id || this.away(a)),
     );
   }
   /**
@@ -420,13 +421,13 @@ class Room {
     if (!role) return;
     const order = ++this.talks;
     const linked = this.players.filter((a) => a.member && !a.left);
-    const awake = linked.filter((a) => opensEyes(this.game?.roles[a.id], role));
-    if (!awake.length) return;
+    const awake = new Set(linked.filter((a) => opensEyes(this.game?.roles[a.id], role)));
+    if (!awake.size) return;
     const errors = await Promise.all(
-      linked.filter((a) => !awake.includes(a) && (!a.muted || a.micOrders)).map((a) => this.setMic(a, true)),
+      linked.filter((a) => !awake.has(a) && (!a.muted || a.micOrders)).map((a) => this.setMic(a, true)),
     );
     if (order !== this.talks || this.tour !== step || errors.some(stillHears)) return;
-    for (const seat of awake) if (this.players.includes(seat)) void this.setMic(seat, false);
+    for (const seat of this.players) if (awake.has(seat)) void this.setMic(seat, false);
   }
   private async setMic(seat: Player, mute: boolean): Promise<MicError | undefined> {
     if (!microphones || !seat.member) return;
@@ -775,7 +776,8 @@ class Room {
   packBots(id: string) {
     const g = this.game;
     if (!g?.original || g.phase !== "night" || !isWolf(g.roles[id])) return [];
-    return this.players.filter((a) => a.bot && a.id !== id && isWolf(g.roles[a.id]) && !g.dead.includes(a.id));
+    const dead = new Set(g.dead);
+    return this.players.filter((a) => a.bot && a.id !== id && isWolf(g.roles[a.id]) && !dead.has(a.id));
   }
   /** Take a non-GM player out for good. Mid-game they forfeit and stay as a dead seat until reset. */
   leave(p: Player) {
@@ -975,8 +977,9 @@ class Room {
       this.locked.delete(p.id);
       // A cub's revenge allows two targets, so bots only step in line once a third would spoil the hunt.
       const bots = this.packBots(p.id);
+      const dead = new Set(g.dead);
       const picks = new Set(
-        this.players.filter((a) => !g.dead.includes(a.id) && isWolf(g.roles[a.id])).map((a) => g.choices[a.id]).filter(Boolean),
+        this.players.filter((a) => !dead.has(a.id) && isWolf(g.roles[a.id])).map((a) => g.choices[a.id]).filter(Boolean),
       );
       if (!g.powers.revenge || picks.size > 2) for (const bot of bots) g.choose(bot.id, m.target);
     }
@@ -1138,24 +1141,38 @@ function signedOut(member: string) {
   for (const ws of sockets) if (ws.data.member?.id === member) ws.data.member = undefined;
 }
 
+async function saveResult(store: Members, result: MatchResult) {
+  await store.record(result);
+  roomPersistence.acknowledgeResult(result.match);
+
+  // Refresh the seated players together, then broadcast each affected room once.
+  const changed = new Set<Room>();
+  const updates = await Promise.allSettled(result.players.map(async ({ member, won }) => {
+    const held = seatOf(member);
+    if (!held) return;
+    const fresh = await store.member(member);
+    if (!fresh || held.seat.member?.id !== member) return;
+    held.seat.member = fresh;
+    if (held.room.reopened === result.match) held.seat.earned = matchXP(won);
+    changed.add(held.room);
+  }));
+  for (const room of changed) room.broadcast();
+  if (updates.some((update) => update.status === "rejected")) lifecycleLog("members.refresh_failed");
+}
+
 /** Moves finished games from the local queue to PostgreSQL. What fails stays queued for the next try. */
 let flushing = false;
 async function flushResults() {
   if (flushing || !members?.ready) return;
   flushing = true;
   try {
-    for (const result of roomPersistence.pendingResults()) {
-      await members.record(result);
-      roomPersistence.acknowledgeResult(result.match);
-      for (const { member, won } of result.players) {
-        const held = seatOf(member);
-        const fresh = held && (await members.member(member));
-        if (!fresh || held.seat.member?.id !== member) continue;
-        held.seat.member = fresh;
-        if (held.room.reopened === result.match) held.seat.earned = matchXP(won);
-        held.room.broadcast();
-      }
-    }
+    // Matches can share members. Finish one match before reading XP for the next.
+    const store = members;
+    const pending = roomPersistence.pendingResults();
+    await pending.reduce(
+      (previous, result) => previous.then(() => saveResult(store, result)),
+      Promise.resolve(),
+    );
   } catch {
     lifecycleLog("members.record_failed");
   } finally {

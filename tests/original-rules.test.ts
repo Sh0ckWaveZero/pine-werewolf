@@ -8,7 +8,7 @@ function table(...roles: Role[]) {
   roles.forEach((r, i) => (g.roles['p' + i] = r));
   return g;
 }
-const reload = (g: Game) => Game.restore(JSON.parse(JSON.stringify(g.snapshot())));
+const reload = (g: Game) => Game.restore(g.snapshot());
 function vote(g: Game, target: string) {
   while (g.phase !== 'vote') g.next();
   for (const id of Object.keys(g.roles)) if (g.targets(id).includes(target)) g.choose(id, target);
@@ -44,6 +44,19 @@ test('after the cub dies the pack may take two victims', () => {
   g.choose('p0', 'p3');
   g.next();
   expect([...g.dead].sort()).toEqual(['p1', 'p2', 'p3']);
+});
+
+test('the second attack skips a cursed lover who already died with the first victim', () => {
+  const g = table('wolf', 'cub', 'villager', 'cursed', 'villager', 'villager', 'villager', 'villager');
+  vote(g, 'p1');
+  g.powers.lovers = ['p2', 'p3'];
+  // The latest choice resolves first. The previous choice becomes secondPrey.
+  g.choose('p0', 'p3');
+  g.choose('p0', 'p2');
+  g.next();
+  expect(g.dead).toEqual(['p1', 'p2', 'p3']);
+  expect(g.fate.p3).toBe('power');
+  expect(g.powers.turn).toBeUndefined();
 });
 
 test('the witch wakes after the pack, sees the prey and may use both potions, across a restore', () => {

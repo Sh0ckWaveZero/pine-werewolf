@@ -116,12 +116,10 @@ function Sky({ phase }: { phase: string }) {
 
 /** Whether the sky animation plays. The player's choice wins over the device's reduced motion setting. */
 export function useMotion() {
-  const [motion, setMotion] = useState(
-    () =>
-      localStorage.getItem("ww-motion") === "on" ||
-      (localStorage.getItem("ww-motion") !== "off" &&
-        !matchMedia("(prefers-reduced-motion: reduce)").matches),
-  );
+  const [motion, setMotion] = useState(() => {
+    const saved = localStorage.getItem("ww-motion");
+    return saved === "on" || (saved !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches);
+  });
   const toggleMotion = () => {
     localStorage.setItem("ww-motion", motion ? "off" : "on");
     setMotion(!motion);
@@ -147,28 +145,11 @@ export function MotionButton({ motion, toggleMotion }: Motion) {
   );
 }
 
-export function PhaseExtras({ s, room, motion }: Props & { motion: boolean }) {
-  const { act, players, playerName } = room;
-  const [signal, setSignal] = useState("");
+function MorningReport({ s }: { s: State }) {
   const [speechError, setSpeechError] = useState("");
-  const [accused, setAccused] = useState("");
-  const masons = players.filter((a) => a.role === "mason" && !a.dead);
-  // The original secret society punishes anyone who speaks of it, not only its members.
-  const suspects = s.rules === "original" ? players.filter((a) => !a.dead) : masons;
-  const jurors = masons.filter((a) => a.id !== accused).length;
-  const recalled = useRef(false);
-  useEffect(() => {
-    if (s.recalled && !recalled.current) navigator.vibrate?.([350, 150, 350]);
-    recalled.current = !!s.recalled;
-  }, [s.recalled]);
   const [reported, setReported] = useState(false);
-  useEffect(() => {
-    if (s.phase === "dawn")
-      return () => {
-        window.speechSynthesis?.cancel();
-        setReported(false);
-      };
-  }, [s.phase]);
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+  if (reported) return null;
   const read = () => {
     if (!window.speechSynthesis)
       return setSpeechError("อุปกรณ์นี้ไม่รองรับการอ่านออกเสียง");
@@ -180,108 +161,152 @@ export function PhaseExtras({ s, room, motion }: Props & { motion: boolean }) {
     setSpeechError("");
     window.speechSynthesis.speak(voice);
   };
-  const signalOptions = ["ใช่", "ไม่ใช่", "ไม่แน่ใจ", "🏠", "🐺", "🦇", "☀️", "⚖️"];
-  const active = !["lobby", "intro", "deal", "end"].includes(s.phase);
+  return (
+    <section
+      className={
+        "morningReport " +
+        (s.verdict?.kind === "dawn_kill" ? "fatal" : "safe") +
+        // The GM reads it out from here, so theirs stays until the next phase.
+        (s.gm ? "" : " passing")
+      }
+      role="status"
+      onAnimationEnd={() => setReported(true)}
+    >
+      <strong>{s.news}</strong>
+      {s.gm && <button onClick={read}>อ่านออกเสียง</button>}
+      {speechError}
+    </section>
+  );
+}
+
+const signalOptions = ["ใช่", "ไม่ใช่", "ไม่แน่ใจ", "🏠", "🐺", "🦇", "☀️", "⚖️"];
+
+function GhostSignals({ s, room, active }: Props & { active: boolean }) {
+  const { players, act } = room;
+  const [signal, setSignal] = useState("");
   return (
     <>
-      {s.phase === "dawn" && !reported && (
-        <section
-          className={
-            "morningReport " +
-            (s.verdict?.kind === "dawn_kill" ? "fatal" : "safe") +
-            // The GM reads it out from here, so theirs stays until the next phase.
-            (s.gm ? "" : " passing")
-          }
-          role="status"
-          onAnimationEnd={() => setReported(true)}
-        >
-          <strong>{s.news}</strong>
-          {s.gm && <button onClick={read}>อ่านออกเสียง</button>}
-          {speechError}
-        </section>
-      )}
-      <div className="ritualTools">
-        {active && s.partner && <span>♥ คู่รัก {playerName(s.partner)}</span>}
-        {s.member && <span>☀ สมาชิกลัทธิ</span>}
-        {s.lost && <strong>แพ้เกมเพราะถูกลงโทษ</strong>}
-        {s.recall && (
-          <button className="gold" onClick={() => act("recall")}>
-            เรียก {playerName(s.recall)} กลับห้อง
+      {s.signal && <strong>สัญญาณจากผี {s.signal}</strong>}
+      {s.ghostRemaining !== undefined && active && <span>สัญญาณเหลือ {s.ghostRemaining}/4</span>}
+      {s.canSignal && (
+        <>
+          <Dropdown
+            label="สัญญาณผี"
+            value={signal}
+            placeholder="เลือกสัญญาณ"
+            options={[
+              ...signalOptions.map((v, i) => ({ value: v, label: [v, teams[i - 3]].filter(Boolean).join(" ") })),
+              ...players.map((a) => ({ value: a.id, label: "ชี้ " + a.name })),
+            ]}
+            onChange={setSignal}
+          />
+          <button
+            disabled={!signal || s.paused}
+            onClick={() => {
+              act("signal", signal);
+              setSignal("");
+            }}
+          >
+            ส่งสัญญาณ
           </button>
-        )}
-        {s.blockedVote && !s.away && (
-          <strong>กลับเข้าห้องแล้ว วันนี้โหวตและถูกโหวตไม่ได้</strong>
-        )}
-        {s.signal && <strong>สัญญาณจากผี {s.signal}</strong>}
-        {s.ghostRemaining !== undefined && active && (
-          <span>สัญญาณเหลือ {s.ghostRemaining}/4</span>
-        )}
-        {s.canSignal && (
-          <>
-            <Dropdown
-              label="สัญญาณผี"
-              value={signal}
-              placeholder="เลือกสัญญาณ"
-              options={[
-                ...signalOptions.map((v, i) => ({ value: v, label: [v, teams[i - 3]].filter(Boolean).join(" ") })),
-                ...players.map((a) => ({ value: a.id, label: "ชี้ " + a.name })),
-              ]}
-              onChange={setSignal}
-            />
-            <button
-              disabled={!signal || s.paused}
-              onClick={() => {
-                act("signal", signal);
-                setSignal("");
-              }}
-            >
-              ส่งสัญญาณ
-            </button>
-          </>
-        )}
-        {s.gm && active && !s.trial && masons.length > (s.rules === "original" ? 0 : 1) && (
-          <>
-            <Dropdown
-              label="ผู้ละเมิดกฎสมาคม"
-              value={accused}
-              placeholder="ผู้ละเมิดกฎสมาคม"
-              options={suspects.map((a) => ({ value: a.id, label: a.name }))}
-              onChange={setAccused}
-            />
-            <button
-              disabled={!jurors || !suspects.some((a) => a.id === accused)}
-              onClick={() => {
-                act("accuse", accused);
-                setAccused("");
-              }}
-            >
-              ส่งให้ Mason ตัดสิน
-            </button>
-          </>
-        )}
+        </>
+      )}
+    </>
+  );
+}
+
+function Accusation({ s, room }: Props) {
+  const { players, act } = room;
+  const [accused, setAccused] = useState("");
+  const masons = players.filter((a) => a.role === "mason" && !a.dead);
+  // The original secret society punishes anyone who speaks of it, not only its members.
+  const suspects = s.rules === "original" ? players.filter((a) => !a.dead) : masons;
+  const jurors = masons.filter((a) => a.id !== accused).length;
+  if (masons.length <= (s.rules === "original" ? 0 : 1)) return null;
+  return (
+    <>
+      <Dropdown
+        label="ผู้ละเมิดกฎสมาคม"
+        value={accused}
+        placeholder="ผู้ละเมิดกฎสมาคม"
+        options={suspects.map((a) => ({ value: a.id, label: a.name }))}
+        onChange={setAccused}
+      />
+      <button
+        disabled={!jurors || !suspects.some((a) => a.id === accused)}
+        onClick={() => {
+          act("accuse", accused);
+          setAccused("");
+        }}
+      >
+        ส่งให้ Mason ตัดสิน
+      </button>
+    </>
+  );
+}
+
+function Society({ s, room }: Props) {
+  const { playerName, act } = room;
+  if (!s.trial) return null;
+  return (
+    <>
+      <strong>สมาคมกำลังพิจารณา {playerName(s.trial)} ต้องมีเสียงลงโทษเกินครึ่ง</strong>
+      {!s.gm &&
+        [true, false].map((v) => (
+          <button
+            key={String(v)}
+            disabled={s.paused}
+            aria-pressed={s.juryVote === v}
+            onClick={() => act("jury", undefined, v)}
+          >
+            {v ? "ลงโทษ" : "ยกโทษ"}
+          </button>
+        ))}
+    </>
+  );
+}
+
+function PlayerNotices({ s, room, active }: Props & { active: boolean }) {
+  const { playerName, act } = room;
+  const recalled = useRef(false);
+  useEffect(() => {
+    if (s.recalled && !recalled.current) navigator.vibrate?.([350, 150, 350]);
+    recalled.current = !!s.recalled;
+  }, [s.recalled]);
+  return (
+    <>
+      {active && s.partner && <span>♥ คู่รัก {playerName(s.partner)}</span>}
+      {s.member && <span>☀ สมาชิกลัทธิ</span>}
+      {s.lost && <strong>แพ้เกมเพราะถูกลงโทษ</strong>}
+      {s.recall && (
+        <button className="gold" onClick={() => act("recall")}>
+          เรียก {playerName(s.recall)} กลับห้อง
+        </button>
+      )}
+      {s.blockedVote && !s.away && (
+        <strong>กลับเข้าห้องแล้ว วันนี้โหวตและถูกโหวตไม่ได้</strong>
+      )}
+    </>
+  );
+}
+
+export function PhaseExtras({ s, room, motion }: Props & { motion: boolean }) {
+  const active = !["lobby", "intro", "deal", "end"].includes(s.phase);
+  const { playerName } = room;
+  return (
+    <>
+      {s.phase === "dawn" && <MorningReport s={s} />}
+      <div className="ritualTools">
+        <PlayerNotices s={s} room={room} active={active} />
+        <GhostSignals s={s} room={room} active={active} />
+        {s.gm && active && !s.trial && <Accusation s={s} room={room} />}
         {s.stage && s.gm && (
           <span>
             เหยื่อของหมาป่า {s.prey?.map(playerName).join(", ") || "ไม่มี"}
             {s.heal && " แม่มดช่วย " + playerName(s.heal)}
           </span>
         )}
-        {s.trial && (
-          <strong>
-            สมาคมกำลังพิจารณา {playerName(s.trial)} ต้องมีเสียงลงโทษเกินครึ่ง
-          </strong>
-        )}
-        {s.trial &&
-          !s.gm &&
-          [true, false].map((v) => (
-            <button
-              key={String(v)}
-              disabled={s.paused}
-              aria-pressed={s.juryVote === v}
-              onClick={() => act("jury", undefined, v)}
-            >
-              {v ? "ลงโทษ" : "ยกโทษ"}
-            </button>
-          ))}
+        <Society s={s} room={room} />
       </div>
       {motion &&
         (s.phase === "dawn" || s.phase === "night") &&
@@ -347,6 +372,10 @@ export function RoleNotice({ s, room }: Props) {
 }
 
 export const prompts: Partial<Record<Role, string>> = {
+  doctor: "ปกป้องผู้เล่นคนนี้?",
+  witch: "ใช้ยาพิษกับผู้เล่นคนนี้?",
+  hunter: "เล็งผู้เล่นคนนี้?",
+  spellcaster: "ปิดเสียงผู้เล่นคนนี้?",
   cupid: "เลือกคนนี้เป็นคู่รัก?",
   doppel: "เลียนแบบผู้เล่นคนนี้?",
   vampire: "กัดผู้เล่นคนนี้?",

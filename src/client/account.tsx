@@ -1,5 +1,5 @@
 import { ChevronRight, LogOut, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { type Account, levelFor, matchXP, XP_PER_LEVEL } from "../shared/levels";
 import { ModalDialog } from "./modal-dialog";
 import "./account.css";
@@ -11,27 +11,50 @@ export const SIGNED_OUT = "werewolf:signed-out";
 /** The last answer, so a dialog or a return to the start page shows the profile at once. */
 let known: Account | undefined;
 
-/** Who is signed in with Discord on this browser. Undefined until known, and when the server has no Discord app. */
+const listeners = new Set<() => void>();
+let loading: AbortController | undefined;
+
+function publishAccount(account?: Account) {
+  known = account;
+  for (const notify of listeners) notify();
+}
+
+async function refreshAccount() {
+  if (loading) return;
+  const request = new AbortController();
+  loading = request;
+  try {
+    const response = await fetch(at("me"), { signal: request.signal });
+    if (!response.ok) return;
+    const account: Account = await response.json();
+    if (!request.signal.aborted) publishAccount(account);
+  } catch {
+    // Keep the last profile on a transient network failure.
+  } finally {
+    if (loading === request) loading = undefined;
+  }
+}
+
+function stopRefresh() {
+  loading?.abort();
+  loading = undefined;
+}
+
+function subscribeAccount(notify: () => void) {
+  listeners.add(notify);
+  void refreshAccount();
+  return () => {
+    listeners.delete(notify);
+    if (!listeners.size) stopRefresh();
+  };
+}
+
+function accountSnapshot() {
+  return known?.login ? known : undefined;
+}
+
 export function useAccount() {
-  const [account, setAccount] = useState(() => known);
-  useEffect(() => {
-    let current = true;
-    const update = (found?: Account) => {
-      known = found;
-      if (current) setAccount(found);
-    };
-    const signedOut = () => update(known && { ...known, me: undefined });
-    addEventListener(SIGNED_OUT, signedOut);
-    fetch(at("me"))
-      .then((r) => r.json() as Promise<Account>)
-      .then(update)
-      .catch(() => {});
-    return () => {
-      current = false;
-      removeEventListener(SIGNED_OUT, signedOut);
-    };
-  }, []);
-  return account?.login ? account : undefined;
+  return useSyncExternalStore(subscribeAccount, accountSnapshot);
 }
 
 function loginUrl(room?: string) {
@@ -69,10 +92,13 @@ function Avatar({ me }: { me: Me }) {
 function SignOut() {
   const [state, setState] = useState<"" | "busy" | "failed">("");
   async function signOut() {
+    if (state === "busy") return;
     setState("busy");
     const response = await fetch(at("logout"), { method: "POST" }).catch(() => undefined);
-    if (response?.ok) dispatchEvent(new Event(SIGNED_OUT));
-    else setState("failed");
+    if (!response?.ok) return setState("failed");
+    stopRefresh();
+    publishAccount(known && { ...known, me: undefined });
+    dispatchEvent(new Event(SIGNED_OUT));
   }
   return (
     <>

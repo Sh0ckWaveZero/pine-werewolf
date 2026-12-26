@@ -6,7 +6,8 @@ const order: Role[] = [
   "apprentice", "doctor", "spellcaster", "hag", "cult", "hunter", "witch",
 ];
 /** These wake once, on the first night, to make a choice or to meet each other. */
-const firstNightOnly: Role[] = ["cupid", "doppel", "mason", "minion"];
+const firstNightOnly = new Set<Role>(["cupid", "doppel", "mason", "minion"]);
+const introOrder = [...new Set([...order, ...ROLES])];
 
 /** Everyone who hunts with the pack. */
 export const packSize = (counts: Counts) => counts.wolf + counts.cub + counts.wolfman;
@@ -16,7 +17,7 @@ export const packSize = (counts: Counts) => counts.wolf + counts.cub + counts.wo
  * A pack meets under "wolf", also when the deck has no plain wolf.
  */
 export const introRoles = (counts: Counts): Role[] =>
-  [...order, ...ROLES.filter((r) => !order.includes(r))].filter(
+  introOrder.filter(
     (r) => counts[r] > 0 || (r === "wolf" && packSize(counts) > 1),
   );
 
@@ -34,11 +35,11 @@ export const callOf = (role?: string): Role | undefined =>
  * With a drunk, every role the extra card can be is called too: someone may hold it, and the calls must not say which.
  */
 export const nightCalls = (counts: Counts, rules: Rules, round: number): Role[] => {
-  const extra = extraRoles(counts);
+  const extra = new Set(extraRoles(counts));
   return order.filter(
     (r) =>
-      ((r === "wolf" ? packSize(counts) : counts[r]) > 0 || extra.includes(r)) &&
-      (round === 1 || !firstNightOnly.includes(r)) &&
+      ((r === "wolf" ? packSize(counts) : counts[r]) > 0 || extra.has(r)) &&
+      (round === 1 || !firstNightOnly.has(r)) &&
       !(rules === "original" && r === "hunter"),
   );
 };

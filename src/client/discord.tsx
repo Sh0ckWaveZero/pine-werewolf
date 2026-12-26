@@ -34,11 +34,12 @@ type Table = { phase: string; mics?: Mic[]; silent?: string[]; people: { id: str
 export function MicAll({ s, setMic }: { s: Table; setMic: SetMic }) {
   if (!s.mics?.some((mic) => mic.discord)) return null;
   const ids = (found: Table["people"]) => found.map((p) => p.id);
+  const silent = new Set(s.silent);
   const mute = mutesAll(
     s.phase,
     s.mics,
     ids(s.people.filter((p) => p.fate === "left")),
-    ids(s.people.filter((p) => s.silent?.includes(p.name))),
+    ids(s.people.filter((p) => silent.has(p.name))),
   );
   const busy = s.mics.some((mic) => mic.busy);
   return (
@@ -79,11 +80,11 @@ export function SeatMic({ mic, name, setMic }: { mic: Mic; name: string; setMic:
 /** For the GM while a role is awake: one press leaves only that role able to hear and speak, the next one ends it. */
 export function MicRole({ s, role, setMic }: { s: Table; role: Role; setMic: SetMic }) {
   if (!s.mics?.some((mic) => mic.discord)) return null;
-  const awake = s.people.filter((p) => opensEyes(p.role, role)).map((p) => p.id);
+  const awake = new Set(s.people.filter((p) => opensEyes(p.role, role)).map((p) => p.id));
   const step = talkStep(s.mics, awake, s.people.filter((p) => p.fate === "left").map((p) => p.id));
   if (!step) return <small>บทนี้ไม่มีผู้เล่นที่คุยผ่าน Discord ได้</small>;
   const busy = s.mics.some((mic) => mic.busy);
-  const failed = s.mics.find((mic) => (awake.includes(mic.id) ? mic.error : stillHears(mic.error)))?.error;
+  const failed = s.mics.find((mic) => (awake.has(mic.id) ? mic.error : stillHears(mic.error)))?.error;
   return (
     <>
       <button
@@ -101,7 +102,7 @@ export function MicRole({ s, role, setMic }: { s: Table; role: Role; setMic: Set
           ? micErrors[failed]
           : step === "open"
             ? "เปิดไมค์และเสียงให้บทนี้บทเดียว คนอื่นไม่ได้ยิน"
-            : s.mics.some((mic) => mic.discord && awake.includes(mic.id))
+            : s.mics.some((mic) => mic.discord && awake.has(mic.id))
               ? "บทนี้พูดและได้ยินอยู่บทเดียว"
               : "ยังมีคนจากบทอื่นได้ยินอยู่"}
       </small>

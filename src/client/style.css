@@ -102,7 +102,7 @@ svg {
 .gold:hover:enabled {
   filter: brightness(1.12);
 }
-main {
+.home {
   min-height: max(600px, 100dvh);
   position: relative;
   display: flex;
@@ -140,11 +140,11 @@ main {
   height: auto;
   margin: 0 auto;
 }
-main h1,
+.home h1,
 header strong {
   font-family: Cinzel, serif;
 }
-main h1 {
+.home h1 {
   font-size: 6.35vw;
   line-height: 1.26;
   letter-spacing: -0.045em;
@@ -1005,7 +1005,7 @@ aside input {
   .menu {
     width: 59%;
   }
-  main h1 {
+  .home h1 {
     font-size: 7.5vw;
   }
   .room .tools {
@@ -1034,7 +1034,7 @@ aside input {
       url(../forest.webp) 90% top/auto 65dvh no-repeat fixed,
       #050b17;
   }
-  main {
+  .home {
     align-items: flex-end;
     min-height: 100dvh;
   }
@@ -1042,7 +1042,7 @@ aside input {
     width: 100%;
     padding: max(78px, 25dvh) 0 88px;
   }
-  main h1 {
+  .home h1 {
     font-size: 12.6vw;
   }
   .actions {
