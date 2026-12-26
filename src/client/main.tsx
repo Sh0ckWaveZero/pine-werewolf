@@ -47,7 +47,7 @@ import "@fontsource/noto-sans-thai/thai-400.css";
 import "@fontsource/noto-sans-thai/thai-600.css";
 import "./style.css";
 import { Dropdown } from "./dropdown";
-import { FormAccount, FormSignIn, forgetSignIn, formBeforeSignIn, SeatElsewhere, takeLoginProblem, useAccount } from "./account";
+import { EarnedXP, FormAccount, FormSignIn, forgetSignIn, formBeforeSignIn, Profile, SeatElsewhere, takeLoginProblem, useAccount } from "./account";
 import type { Mic } from "../shared/discord";
 import { DiscordPanel, MicAll, MicRole, SeatMic, VoiceOff } from "./discord";
 import { ModalDialog } from "./modal-dialog";
@@ -188,6 +188,8 @@ export type State = {
   /** The GM can mute connected players on Discord from this game. */
   /** This seat belongs to the Discord account signed in here. */
   linked?: boolean;
+  /** After a game: the XP this player got from it, and their new total. */
+  earned?: { gained: number; total: number };
   /** The tied players' ids, while a second ballot is open. */
   runoff?: string[];
   left: number;
@@ -944,6 +946,7 @@ function HomeMenu({
   return (
     <main>
       <Scene />
+      <Profile playing={liveRooms.length > 0} />
       <div className="menu">
         <div className="ornament">
           <i />
@@ -1251,6 +1254,7 @@ function EndBanner({ s, room }: PhaseProps) {
         <strong>{winnerNames[s.winner]}ชนะ</strong>
         <span>{winnerReasons[s.winner]}</span>
         {names.length > 0 && <span>ผู้ชนะ · {names.join(", ")}</span>}
+        {s.earned && <EarnedXP {...s.earned} />}
       </div>
       {!s.gm && room.me && s.winners && <b className={won ? "won" : "lost"}>{won ? "คุณชนะ" : "คุณแพ้"}</b>}
     </div>
@@ -2601,7 +2605,7 @@ function RoomFormModal({
   const nameId = useId(),
     codeId = useId(),
     formErrorId = useId();
-  const { account, signOut } = useAccount();
+  const account = useAccount();
   const signedOut = account && !account.me;
   const matchingSaved = liveRooms.find(
     (r) => r.code === code.trim().toUpperCase(),
@@ -2690,7 +2694,7 @@ function RoomFormModal({
           </button>
         )}
         {account?.me && (
-          <FormAccount modal={modal} me={account.me} microphones={account.microphones} signOut={signOut} />
+          <FormAccount modal={modal} me={account.me} microphones={account.microphones} />
         )}
       </form>
     </ModalDialog>
