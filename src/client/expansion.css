@@ -124,10 +124,13 @@
   color: #fff;
 }
 .teamTabs [aria-selected="true"],
-.motionToggle[aria-pressed="true"],
 .ritualTools [aria-pressed="true"] {
   background: #f6d391;
   color: #2b200f;
+}
+/* Gold fills are for the next step in the game, so this setting only tints its icon and words. */
+.motionToggle[aria-pressed="true"] {
+  color: #f6d391;
 }
 .roleChoices {
   max-height: 280px;
@@ -174,6 +177,32 @@
 }
 .morningReport.safe {
   background: #126345;
+}
+/* Told once, the news makes room for the table. The side panel still has it. */
+.morningReport.passing {
+  overflow: hidden;
+  animation: reportPasses 1.6s ease-in 8s forwards;
+}
+/* The verdict card opens over the report, so the time to read it starts once that is closed. */
+body:has(dialog[open]) .morningReport.passing {
+  animation-play-state: paused;
+}
+@keyframes reportPasses {
+  from {
+    max-height: 240px;
+  }
+  60% {
+    opacity: 0;
+    max-height: 240px;
+    padding-block: 18px;
+    margin-bottom: 0;
+  }
+  to {
+    opacity: 0;
+    max-height: 0;
+    padding-block: 0;
+    margin-bottom: -16px;
+  }
 }
 .roleNotice {
   inset: 0;
@@ -420,10 +449,6 @@ dialog.skyChange:modal {
   }
   .room > header > button:first-of-type {
     margin-left: auto;
-  }
-  .room .motionToggle[aria-pressed="true"] {
-    background: #23314a;
-    color: #f6d391;
   }
 }
 @media (max-width: 680px) {

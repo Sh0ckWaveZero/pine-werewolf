@@ -47,11 +47,13 @@ import "@fontsource/noto-sans-thai/thai-400.css";
 import "@fontsource/noto-sans-thai/thai-600.css";
 import "./style.css";
 import { Dropdown } from "./dropdown";
-import { DiscordPanel } from "./discord";
+import { FormAccount, FormSignIn, forgetSignIn, formBeforeSignIn, SeatElsewhere, takeLoginProblem, useAccount } from "./account";
+import type { Mic } from "../shared/discord";
+import { DiscordPanel, MicAll, MicRole, SeatMic, VoiceOff } from "./discord";
 import { ModalDialog } from "./modal-dialog";
 import { RoleTour } from "./role-tour";
 import { NightCall } from "./night-call";
-import { callOf } from "../shared/night";
+import { callOf, introRoles } from "../shared/night";
 import "./role-tour.css";
 import { ChatExpand, ChatGrip, useChatSize } from "./chat-size";
 import { TeamEditor, RoleNotice, PhaseExtras, MotionButton, useMotion, type Motion, HealButtons, prompts } from "./expansion";
@@ -94,6 +96,7 @@ import {
   type LiveRoomSummary,
 } from "./session";
 import { roleLabels as role } from "../shared/roles";
+import "./responsive.css";
 const phases: Record<string, string> = {
   lobby: "ห้องรอ",
   day: "กลางวัน",
@@ -126,6 +129,10 @@ type Person = {
   id: string;
   name: string;
   bot: boolean;
+  /** Set once the player has connected Discord. */
+  level?: number;
+  /** The GM's Discord picture. */
+  picture?: string;
   ready: boolean;
   online: boolean;
   opened?: boolean;
@@ -172,6 +179,13 @@ export type State = {
   round: number;
   /** GM only: names to keep muted on Discord while the others talk. */
   silent?: string[];
+  /** GM only, on a server with a bot: every player's microphone. */
+  mics?: Mic[];
+  /** The GM has muted and deafened this player on Discord. Nobody else is told. */
+  voiceOff?: boolean;
+  /** The GM can mute connected players on Discord from this game. */
+  /** This seat belongs to the Discord account signed in here. */
+  linked?: boolean;
   /** The tied players' ids, while a second ballot is open. */
   runoff?: string[];
   left: number;
@@ -321,6 +335,14 @@ function SeatPicture({
   if (p.dead) return <DeadIcon fate={p.fate} />;
   return <UserRound aria-hidden="true" />;
 }
+/** The GM's Discord picture, or the plain figure when there is none or it no longer loads. */
+function HostPicture({ p }: { p: Person }) {
+  const [broken, setBroken] = useState(false);
+  if (!p.picture || broken) return <SeatPicture p={p} />;
+  return (
+    <img src={p.picture} alt="" width={62} height={62} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+  );
+}
 const supportsPopover =
   typeof HTMLElement !== "undefined" &&
   Object.hasOwn(HTMLElement.prototype, "popover");
@@ -433,7 +455,9 @@ function roomFacts(s: State | undefined) {
     s?.people.find((a) => a.id === id)?.name || abstainLabel(s?.phase ?? "");
   const act = (type: string, target?: string, value?: boolean | number) =>
     send({ type, target, value, rev: s?.rev });
+  const setMic = (target: string, mute: boolean) => act("mic", target, mute);
   return {
+    setMic,
     me,
     players,
     gm,
@@ -1082,6 +1106,7 @@ function RoomHeader({
         active={season.active}
         choose={season.choose}
       />
+      <VoiceOff off={s.voiceOff} />
       {wide && (
         <RoomControls setChoice={setChoice} setConfirmKind={setConfirmKind} />
       )}
@@ -1384,6 +1409,7 @@ function LobbyReady({ s, room, online }: PhaseProps) {
     <>
       {lobby && !s.gm && online && (
         <div className="lobbyReady">
+          {!s.linked && <SeatElsewhere />}
           <button
             type="button"
             className={me?.ready ? "readyOn" : "readyGold"}
@@ -1434,6 +1460,7 @@ function SeatRing({
       <Scene fire lit={!daylight} />
       {ring.cells.map(([row, column], i) => {
         const a = players[i],
+          mic = a && s.mics?.find((m) => m.id === a.id),
           target = actionable && a && targetIds.has(a.id),
           canTarget = !!(a && target && !s.paused),
           picked = !!a && !lobby && !end && me?.choice === a.id,
@@ -1495,6 +1522,7 @@ function SeatRing({
                   <span>
                     {a.name}
                     {a.id === s.id ? " (คุณ)" : ""}
+                    {a.level && <em className="seatLevel">เลเวล {a.level}</em>}
                   </span>
                 </button>
                 {end && s.winners?.includes(a.id) && (
@@ -1518,8 +1546,9 @@ function SeatRing({
                             : a.role
                               ? role[a.role]
                               : ""}
-                  {a.choice ? " → " + playerName(a.choice) : ""}
+                  {a.choice && <b className="seatChoice"> → {playerName(a.choice)}</b>}
                 </small>
+                {mic && <SeatMic mic={mic} name={a.name} setMic={room.setMic} />}
                 {s.gm && lobby && (
                   <button
                     type="button"
@@ -1655,14 +1684,16 @@ function GameMasterInfo({ s, room, panels }: HostProps) {
    </h2>
    <div className="host">
      <div>
-       <SeatPicture p={gm!} />
+       <HostPicture key={gm?.picture} p={gm!} />
      </div>
      <section>
        <small>
          <Crown aria-hidden="true" /> GAME MASTER
        </small>
-       {gm?.name}
-       {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
+       <strong>
+         {gm?.name}
+         {s.gm ? " (คุณ)" : gm?.online ? "" : " · ออฟไลน์"}
+       </strong>
      </section>
    </div>
     </>
@@ -1743,6 +1774,15 @@ function ControlPanel({ s, room, setChoice, setConfirmKind }: HostProps) {
       {s.gm ? (
         <div className="panel">
           <DiscordPanel phase={s.phase} silent={s.silent ?? []} />
+          <div className="panelRow">
+            <MicAll s={s} setMic={room.setMic} />
+            {!lobby && !end && s.canTour && (
+              <button type="button" onClick={() => act("tour", undefined, 0)}>
+                <BookOpen aria-hidden="true" />
+                ปลุกทีละบท
+              </button>
+            )}
+          </div>
           {lobby ? (
             <LobbyControls room={room} />
           ) : end ? (
@@ -1862,12 +1902,6 @@ function GameControls({
   const { act } = room;
   return (
     <>
-          {s.canTour && (
-            <button type="button" onClick={() => act("tour", undefined, 0)}>
-              <BookOpen aria-hidden="true" />
-              แนะนำบท
-            </button>
-          )}
           <div>
             <button type="button" onClick={() => act("pause")}>
               {s.paused ? (
@@ -2151,7 +2185,15 @@ type LayerProps = {
   setChoice: SetChoice;
   setConfirmKind: SetConfirmKind;
 };
+/** Who a player's own side is, once the GM has woken them. */
+function metNames(s: State) {
+  const mine = s.people.find((p) => p.id === s.id)?.role;
+  if (!isWolf(mine)) return s.info;
+  const pack = s.people.filter((p) => p.id !== s.id && isWolf(p.role)).map((p) => p.name);
+  return pack.length ? "หมาป่าด้วยกัน " + pack.join(", ") : "คุณเป็นหมาป่าตัวเดียว";
+}
 function GameLayer(props: LayerProps) {
+  const called = props.s?.tour ? introRoles(props.room.counts)[props.s.tour - 1] : undefined;
   return (
     <>
       <StageEffects {...props} />
@@ -2161,6 +2203,18 @@ function GameLayer(props: LayerProps) {
         <RoleTour
           at={props.s.tour}
           gm={props.s.gm}
+          mine={props.room.me?.role}
+          known={metNames(props.s)}
+          microphones={
+            !props.s.gm ? (
+              <VoiceOff off={props.s.voiceOff} hold={props.s.linked} />
+            ) : called ? (
+              <MicRole s={props.s} role={called} setMic={props.room.setMic} />
+            ) : (
+              <MicAll s={props.s} setMic={props.room.setMic} />
+            )
+          }
+          reachable={!!props.s.mics?.some((mic) => mic.discord)}
           counts={props.room.counts}
           rules={props.room.rules}
           daySeconds={daySeconds(props.room.seats)}
@@ -2211,6 +2265,7 @@ function DealAndIntro({ s, room, online, countdown }: LayerProps) {
           gm={s.gm}
           rules={room.rules}
           act={act}
+          microphones={s.gm ? <MicAll s={s} setMic={room.setMic} /> : <VoiceOff off={s.voiceOff} hold={s.linked} />}
           bell={countdown.button}
           audio={countdown.audio}
         />
@@ -2478,7 +2533,7 @@ function RulesModal({ rules, setModal }: { rules: Rules; setModal: SetModal }) {
       </p>
       <h2>พูดคุยกันผ่าน Discord</h2>
       <p>
-        GM เชิญทุกคนเข้าห้องเสียงใน Discord ของกลุ่มและเป็นคนจัดการไมค์ กลางวันและช่วงโหวตพูดได้ ช่วงอื่นให้ทุกคนปิดไมค์ คนที่ตายหรือถูกปิดเสียงห้ามพูดจนกว่า GM จะบอก หมาป่าคุยกันในแชตลับเท่านั้น
+        GM เชิญทุกคนเข้าห้องเสียงใน Discord ของกลุ่มและเป็นคนจัดการไมค์ กลางวันและช่วงโหวตพูดได้ ช่วงประกาศผลให้ฟัง GM ตอนแจกไพ่และกลางคืน GM ปิดไมค์ทุกคน คนที่ถูกปิดไมค์จะไม่ได้ยินเสียงด้วย ให้ดูคิวของตัวเองบนหน้าจอ คนที่ตายหรือถูกปิดเสียงห้ามพูดจนกว่า GM จะบอก หมาป่าคุยกันในแชตลับเท่านั้น
       </p>
       <h2>เริ่มเกม</h2>
       <p>
@@ -2553,7 +2608,7 @@ function RoomFormModal({
   resumeRoom,
   setModal,
 }: {
-  modal: string;
+  modal: "create" | "join";
   liveRooms: LiveRoomSummary[];
   code: string;
   name: string;
@@ -2568,6 +2623,8 @@ function RoomFormModal({
   const nameId = useId(),
     codeId = useId(),
     formErrorId = useId();
+  const { account, signOut } = useAccount();
+  const signedOut = account && !account.me;
   const matchingSaved = liveRooms.find(
     (r) => r.code === code.trim().toUpperCase(),
   );
@@ -2590,6 +2647,7 @@ function RoomFormModal({
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (signedOut) return;
           setFormError("");
           send({ type: modal, name, code: code.toUpperCase() });
         }}
@@ -2641,14 +2699,21 @@ function RoomFormModal({
             {formError}
           </p>
         )}
-        <button
-          type="submit"
-          disabled={!online || !name.trim()}
-          className="gold"
-        >
-          {modal === "create" ? "สร้างห้องเป็น Game Master" : "เข้าห้อง"}
-          <ChevronRight aria-hidden="true" />
-        </button>
+        {signedOut ? (
+          <FormSignIn modal={modal} name={name} code={code} microphones={account.microphones} />
+        ) : (
+          <button
+            type="submit"
+            disabled={!online || !name.trim()}
+            className="gold"
+          >
+            {modal === "create" ? "สร้างห้องเป็น Game Master" : "เข้าห้อง"}
+            <ChevronRight aria-hidden="true" />
+          </button>
+        )}
+        {account?.me && (
+          <FormAccount modal={modal} me={account.me} microphones={account.microphones} signOut={signOut} />
+        )}
       </form>
     </ModalDialog>
   );
@@ -2815,8 +2880,8 @@ function App() {
     [confirmKind, setConfirmKind] = useState<"" | "leave" | "next">(""),
     [inviteLink, setInviteLink] = useState("");
   const [s, state] = useState<State>(),
-    [modal, setModal] = useState(invite ? "join" : ""),
-    [name, setName] = useState(""),
+    [modal, setModal] = useState(invite ? "join" : (formBeforeSignIn()?.modal ?? "")),
+    [name, setName] = useState(() => formBeforeSignIn()?.name ?? ""),
     [code, setCode] = useState(invite),
     [formError, setFormError] = useState(""),
     [sound, audio] = useState(false),
@@ -2861,6 +2926,11 @@ function App() {
     inRoomRef.current = !!s;
   });
   useDocumentTitle(s);
+  useEffect(() => {
+    forgetSignIn();
+    const problem = takeLoginProblem();
+    if (problem) toast(problem);
+  }, [toast]);
   useEffect(() => {
     document.onfullscreenchange = () =>
       fullscreen(!!document.fullscreenElement);

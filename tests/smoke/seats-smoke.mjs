@@ -120,6 +120,9 @@ try {
   assert.equal(wolves.length, 2);
   for (const p of players) p.send("ack");
   await wait(() => [gm, ...players].every((p) => p.s.phase === "day"), "day");
+  assert.equal(gm.s.tour, 0, "once everyone has seen their card the GM wakes the roles");
+  gm.send("tour");
+  await wait(() => gm.s.tour === undefined, "introduction skipped");
   assert.equal(gm.s.left, 180);
   gm.send("next");
   await wait(() => [gm, ...players].every((p) => p.s.phase === "vote"), "vote");

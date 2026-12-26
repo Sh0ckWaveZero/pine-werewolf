@@ -23,6 +23,9 @@ async function start() {
   child = Bun.spawn(["bun", "src/server/server.ts"], {
     env: {
       ...process.env,
+      // Guests play here: never the sign-in or the database of a local .env file.
+      BETTER_AUTH_URL: "", BETTER_AUTH_SECRET: "", DATABASE_URL: "", DISCORD_CLIENT_ID: "", DISCORD_CLIENT_SECRET: "",
+      DISCORD_BOT_TOKEN: "", DISCORD_SERVER_ID: "",
       PORT: String(port),
       HOST: "127.0.0.1",
       PUBLIC_ORIGIN: "",

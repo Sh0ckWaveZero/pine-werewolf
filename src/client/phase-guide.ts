@@ -128,11 +128,11 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
         };
       }
       if (!i.awake)
-        return { tone: "wait", title: "หลับตา", hint: `GM กำลังปลุก${i.called} ลืมตาเมื่อ GM เรียกบทของคุณ` };
+        return { tone: "wait", title: "หลับตา", hint: `GM กำลังปลุก${i.called} หน้าจอนี้จะบอกเมื่อถึงบทของคุณ` };
       const act = i.role ? nightAct[i.role] : undefined;
       // A seer who has confirmed has nothing left to choose, only the answer to read.
       if (!act && i.choiceName)
-        return { tone: "done", title: "รู้ผลแล้ว", hint: "ดูผลตรวจบนหน้าจอ แล้วหลับตาเมื่อ GM เรียก" };
+        return { tone: "done", title: "รู้ผลแล้ว", hint: "ดูผลตรวจบนหน้าจอ แล้วรอ GM ปลุกบทถัดไป" };
       if (!act) {
         return {
           tone: "wait",
@@ -146,7 +146,7 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
             title: `เลือก ${i.choiceName} แล้ว`,
             hint: ["seer", "mystic", "apprentice"].includes(i.role!)
               ? "กดยืนยันเพื่อดูผล หลังจากนั้นเปลี่ยนคนไม่ได้"
-              : "แตะที่นั่งอื่นเพื่อเปลี่ยนใจ หรือกดยืนยัน แล้วหลับตาเมื่อ GM เรียก",
+              : "แตะที่นั่งอื่นเพื่อเปลี่ยนใจ หรือกดยืนยัน แล้วรอ GM ปลุกบทถัดไป",
           }
         : {
             tone: "act",
@@ -166,8 +166,8 @@ export function phaseGuide(i: PhaseGuideInput): PhaseGuide {
       if (i.canTour)
         return {
           tone: "talk",
-          title: "วันแรก · แนะนำบทก่อนเริ่มคุย",
-          hint: "กดแนะนำบทเพื่อเปิดการ์ดพร้อมบทพูด เวลาจะเริ่มนับใหม่เมื่อจบ หรือให้คุยกันได้เลย",
+          title: "วันแรก · ปลุกทีละบทก่อนเริ่มคุย",
+          hint: "กดปลุกทีละบทเพื่อให้แต่ละบทลืมตาดูการ์ดและพวกของตัวเอง เวลาจะเริ่มนับใหม่เมื่อจบ หรือให้คุยกันได้เลย",
         };
       return {
         tone: "talk",

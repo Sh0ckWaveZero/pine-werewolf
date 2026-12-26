@@ -6,6 +6,9 @@ const child = Bun.spawn(["bun", "src/server/server.ts"], {
   cwd: process.cwd(),
   env: {
     ...process.env,
+    // Guests play here: never the sign-in or the database of a local .env file.
+    BETTER_AUTH_URL: "", BETTER_AUTH_SECRET: "", DATABASE_URL: "", DISCORD_CLIENT_ID: "", DISCORD_CLIENT_SECRET: "",
+    DISCORD_BOT_TOKEN: "", DISCORD_SERVER_ID: "",
     HOST: "127.0.0.1",
     PORT: String(port),
     ROOM_DB_PATH: ":memory:",

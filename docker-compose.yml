@@ -11,6 +11,16 @@ services:
       # Pass through only when set; empty PUBLIC_ORIGIN changes the server fallback.
       - PUBLIC_ORIGIN
       - TRUSTED_PROXY_IPS
+      - DISCORD_CLIENT_ID
+      - DISCORD_CLIENT_SECRET
+      - DISCORD_BOT_TOKEN
+      - DISCORD_SERVER_ID
+      - BETTER_AUTH_URL
+      - BETTER_AUTH_SECRET
+      # PostgreSQL runs outside this project; only accounts and levels need it.
+      - DATABASE_URL
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - werewolf-data:/app/data
 
