@@ -30,63 +30,179 @@
 .discordButton svg {
   flex: none;
 }
-.memberBar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  text-align: left;
-}
-.memberBar img,
-.memberBar .initial {
+.avatar {
+  display: grid;
   flex: none;
+  place-items: center;
   width: 44px;
   height: 44px;
   border-radius: 50%;
   object-fit: cover;
-}
-.memberBar .initial {
-  display: grid;
-  place-items: center;
   background: #22304f;
   color: var(--gold);
   font-size: 20px;
 }
-.memberBar > div {
+.memberBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  text-align: left;
+}
+.memberBar > div,
+.profileButton > span:last-child {
   display: grid;
   flex: 1;
-  gap: 4px;
   min-width: 0;
 }
-.memberBar strong {
+.memberBar strong,
+.profileButton strong {
   overflow: hidden;
   font-size: 16px;
+  font-weight: 600;
   color: #fff4dc;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.memberBar progress {
-  width: 100%;
-  height: 6px;
-  accent-color: var(--gold);
-}
-.memberBar small {
+.memberBar small,
+.profileButton small {
   font-size: 13px;
+  color: var(--gold);
 }
-.memberBar button {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
+.memberBar .formError {
+  flex-basis: 100%;
+}
+.signOut {
+  min-height: 44px;
+  padding: 0 12px;
   border: 0;
   background: none;
+  color: #dbe1f2;
+  font-size: 14px;
+}
+.signOut svg {
+  width: 18px;
+  height: 18px;
+}
+/* Across from the season, sound and fullscreen buttons. */
+.profileButton {
+  position: absolute;
+  z-index: 3;
+  top: 28px;
+  left: 3vw;
+  justify-content: flex-start;
+  max-width: 260px;
+  min-height: 52px;
+  padding: 4px 18px 4px 4px;
+  border-radius: 99px;
+  background: #091222ad;
+  backdrop-filter: blur(12px);
+  text-align: left;
+}
+.profileModal {
+  text-align: center;
+}
+.profileModal .avatar {
+  width: 88px;
+  height: 88px;
+  margin: 8px auto 10px;
+  font-size: 38px;
+}
+/* The title font only has capitals, and a name should read as its owner wrote it. */
+dialog.profileModal h1 {
+  margin: 0;
+  font-family: inherit;
+  text-transform: none;
+  font-size: 24px;
+  overflow-wrap: anywhere;
+}
+.profileModal .level {
+  display: block;
+  margin-bottom: 14px;
+  color: var(--gold);
+  font-size: 17px;
+}
+.profileModal p {
+  margin: 0;
+  font-size: 13px;
+  color: #c3cbe6;
+  text-wrap: balance;
+}
+.profileModal dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 20px 0;
+}
+.profileModal dl > div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.profileModal dt {
+  font-size: 13px;
   color: #c3cbe6;
 }
-.memberBar button svg {
-  width: 20px;
-  height: 20px;
+.profileModal dd {
+  margin: 0;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.profileModal .signOut {
+  width: 100%;
+  margin-top: 16px;
+  border: 1px solid #fff0cf45;
+  font-size: 16px;
+}
+.levelBar progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 99px;
+  background: #ffffff24;
+}
+.levelBar progress::-webkit-progress-bar {
+  background: none;
+}
+.levelBar progress::-webkit-progress-value {
+  border-radius: 99px;
+  background: var(--gold);
+}
+.levelBar progress::-moz-progress-bar {
+  border-radius: 99px;
+  background: var(--gold);
+}
+.levelBar small {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: #dbe1f2;
+  font-variant-numeric: tabular-nums;
+}
+.endBanner .earnedXP {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 6px;
+  color: #ffdf9e;
+}
+.endBanner .earnedXP .levelBar {
+  flex: 1 1 240px;
+  max-width: 340px;
+}
+.endBanner .levelBar span {
+  font-size: 13px;
+}
+@media (max-width: 680px) {
+  .profileButton {
+    top: 11px;
+    left: 11px;
+    max-width: calc(100vw - 190px);
+  }
 }
 .seatLevel {
   margin-left: 5px;

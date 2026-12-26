@@ -8,7 +8,7 @@ import * as schema from "./schema";
 const { account, results, user } = schema;
 
 /** A signed-in player as a seat remembers them, so a running game never waits for the database. */
-export type Member = { id: string; discord: string; name: string; level: number; image?: string };
+export type Member = { id: string; discord: string; name: string; level: number; xp?: number; image?: string };
 export type MatchResult = { match: string; ended: number; players: { member: string; won: boolean }[] };
 
 /** Accounts and finished games in PostgreSQL. Rooms stay in SQLite and keep working while this is away. */
@@ -62,7 +62,7 @@ export class Members {
 
   async member(id: string): Promise<Member | undefined> {
     const row = await this.profile(id);
-    return row && { id, discord: row.discord, name: row.name, level: levelFor(row.xp), image: row.image ?? undefined };
+    return row && { id, discord: row.discord, name: row.name, level: levelFor(row.xp), xp: row.xp, image: row.image ?? undefined };
   }
 
   /** Safe to repeat: a member earns XP from a match once. */

@@ -1,28 +1,31 @@
-import { LogOut } from "lucide-react";
+import { LogOut, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type Account, levelFor, XP_PER_LEVEL } from "../shared/levels";
+import { type Account, levelFor, matchXP, XP_PER_LEVEL } from "../shared/levels";
+import { ModalDialog } from "./modal-dialog";
 import "./account.css";
 
 const at = (path: string) => new URL("discord/" + path, new URL("./", location.href));
+
+/** Every part of the page that shows the account hears of a sign-out. */
+const SIGNED_OUT = "werewolf:signed-out";
 
 /** Who is signed in with Discord on this browser. Undefined until known, and when the server has no Discord app. */
 export function useAccount() {
   const [account, setAccount] = useState<Account>();
   useEffect(() => {
     let current = true;
+    const signedOut = () => setAccount((now) => now && { ...now, me: undefined });
+    addEventListener(SIGNED_OUT, signedOut);
     fetch(at("me"))
       .then((r) => r.json() as Promise<Account>)
       .then((found) => current && setAccount(found))
       .catch(() => {});
     return () => {
       current = false;
+      removeEventListener(SIGNED_OUT, signedOut);
     };
   }, []);
-  async function signOut() {
-    const response = await fetch(at("logout"), { method: "POST" }).catch(() => undefined);
-    if (response?.ok) setAccount((now) => now && { ...now, me: undefined });
-  }
-  return { account: account?.login ? account : undefined, signOut };
+  return account?.login ? account : undefined;
 }
 
 function loginUrl(room?: string) {
@@ -43,28 +46,117 @@ function SignIn({ room, onLeave }: { room?: string; onLeave?: () => void }) {
   );
 }
 
-/** Who is signed in, with the way to their next level. */
-function MemberBar({ me, signOut }: { me: NonNullable<Account["me"]>; signOut: () => void }) {
-  const progress = me.xp % XP_PER_LEVEL;
+type Me = NonNullable<Account["me"]>;
+
+/** The Discord picture, or the first letter when there is none or it no longer loads. */
+function Avatar({ me }: { me: Me }) {
+  const [broken, setBroken] = useState(false);
+  return me.image && !broken ? (
+    <img className="avatar" src={me.image} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+  ) : (
+    <span className="avatar" aria-hidden="true">
+      {[...me.name][0]}
+    </span>
+  );
+}
+
+function SignOut() {
+  const [state, setState] = useState<"" | "busy" | "failed">("");
+  async function signOut() {
+    setState("busy");
+    const response = await fetch(at("logout"), { method: "POST" }).catch(() => undefined);
+    if (response?.ok) dispatchEvent(new Event(SIGNED_OUT));
+    else setState("failed");
+  }
   return (
-    <div className="memberBar">
-      {me.image ? (
-        <img src={me.image} alt="" width={44} height={44} referrerPolicy="no-referrer" />
-      ) : (
-        <span className="initial" aria-hidden="true">
-          {[...me.name][0]}
-        </span>
-      )}
-      <div>
-        <strong>{me.name}</strong>
-        <progress value={progress} max={XP_PER_LEVEL} aria-label={`${progress} จาก ${XP_PER_LEVEL} XP`} />
-        <small>
-          เลเวล {levelFor(me.xp)} ชนะ {me.wins} จาก {me.games} เกม
-        </small>
-      </div>
-      <button type="button" aria-label="ออกจากระบบ Discord" title="ออกจากระบบ Discord" onClick={signOut}>
+    <>
+      <button type="button" className="signOut" disabled={state === "busy"} onClick={signOut}>
         <LogOut aria-hidden="true" />
+        ออกจากระบบ
       </button>
+      {state === "failed" && (
+        <p className="formError" role="alert">
+          ออกจากระบบไม่สำเร็จ ลองอีกครั้ง
+        </p>
+      )}
+    </>
+  );
+}
+
+/** The way to the next level. */
+function LevelBar({ xp }: { xp: number }) {
+  const progress = xp % XP_PER_LEVEL;
+  return (
+    <div className="levelBar">
+      <progress value={progress} max={XP_PER_LEVEL} aria-label={`XP ในเลเวล ${levelFor(xp)}`} />
+      <small>
+        <span>
+          {progress}/{XP_PER_LEVEL} XP
+        </span>
+        <span>
+          อีก {XP_PER_LEVEL - progress} XP ถึงเลเวล {levelFor(xp) + 1}
+        </span>
+      </small>
+    </div>
+  );
+}
+
+/** On the start page, for who has signed in: their picture and level, which open the whole profile. */
+export function Profile({ playing }: { playing: boolean }) {
+  const me = useAccount()?.me;
+  const [open, setOpen] = useState(false);
+  if (!me) return null;
+  return (
+    <>
+      <button type="button" className="profileButton" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Avatar me={me} />
+        <span>
+          <strong>{me.name}</strong>
+          <small>เลเวล {levelFor(me.xp)}</small>
+        </span>
+      </button>
+      {open && (
+        <ModalDialog className="modal profileModal" labelledBy="profileName" onClose={() => setOpen(false)}>
+          <button type="button" className="close" title="ปิด" aria-label="ปิด" data-autofocus="" onClick={() => setOpen(false)}>
+            <X aria-hidden="true" />
+          </button>
+          <Avatar me={me} />
+          <h1 id="profileName">{me.name}</h1>
+          <b className="level">เลเวล {levelFor(me.xp)}</b>
+          <LevelBar xp={me.xp} />
+          <dl>
+            <div>
+              <dt>เล่นจบ</dt>
+              <dd>{me.games}</dd>
+            </div>
+            <div>
+              <dt>ชนะ</dt>
+              <dd>{me.wins}</dd>
+            </div>
+            <div>
+              <dt>อัตราชนะ</dt>
+              <dd>{me.games ? Math.round((me.wins / me.games) * 100) + "%" : "–"}</dd>
+            </div>
+          </dl>
+          <p>
+            เล่นจบเกมได้ {matchXP(false)}&nbsp;XP ชนะได้ {matchXP(true)}&nbsp;XP รอบที่เป็น GM ไม่ได้&nbsp;XP
+          </p>
+          <SignOut />
+          {playing && <p>ถ้าออกจากระบบตอนเกมยังไม่จบ เกมนั้นจะไม่ได้ XP</p>}
+        </ModalDialog>
+      )}
+    </>
+  );
+}
+
+/** On the end screen: what this game was worth. */
+export function EarnedXP({ gained, total }: { gained: number; total: number }) {
+  const level = levelFor(total);
+  return (
+    <div className="earnedXP">
+      <b>+{gained} XP</b>
+      {level > levelFor(total - gained) && <b className="levelUp">ขึ้นเลเวล {level}</b>}
+      <LevelBar xp={total} />
     </div>
   );
 }
@@ -91,16 +183,22 @@ export function FormSignIn({ modal, name, code, microphones }: Form & { code: st
 }
 
 /** Under the button of those forms: who is about to play. */
-export function FormAccount({ modal, me, microphones, signOut }: {
+export function FormAccount({ modal, me, microphones }: {
   modal: Form["modal"];
-  me: NonNullable<Account["me"]>;
+  me: Me;
   microphones?: boolean;
-  signOut: () => void;
 }) {
   const note = modal === "create" ? "รอบที่เป็น GM ไม่ได้ XP" : microphones && REACH;
   return (
     <section className="account" aria-label="บัญชีของคุณ">
-      <MemberBar me={me} signOut={signOut} />
+      <div className="memberBar">
+        <Avatar me={me} />
+        <div>
+          <strong>{me.name}</strong>
+          <small>เลเวล {levelFor(me.xp)}</small>
+        </div>
+        <SignOut />
+      </div>
       {note && <p>{note}</p>}
     </section>
   );
@@ -114,7 +212,7 @@ export const forgetSignIn = () => sessionStorage.removeItem(FORM);
 
 /** In the lobby: why a signed-in player's seat has no level. An account holds one seat at a time. */
 export function SeatElsewhere() {
-  const { account } = useAccount();
+  const account = useAccount();
   return account?.me ? <span>บัญชี {account.me.name} ใช้กับที่นั่งอื่นอยู่ ที่นั่งนี้จึงยังไม่เชื่อม</span> : null;
 }
 

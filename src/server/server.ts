@@ -9,6 +9,7 @@ import { type Mic, type MicError, stillHears } from "../shared/discord";
 import { account, Auth, loginConfig } from "./auth";
 import { botConfig, Microphones } from "./discord";
 import { type Member, Members } from "./members";
+import { matchXP } from "../shared/levels";
 import {
   RoomPersistence,
   type RoomSnapshot,
@@ -35,6 +36,8 @@ type Player = {
   left?: boolean;
   /** The account this seat belongs to: whose level grows and whose microphone the GM controls. */
   member?: Member;
+  /** XP from the game that just ended, once it is safely stored. */
+  earned?: number;
   muted?: boolean;
   /** Their Discord picture. The table sees it only while they are the GM. */
   picture?: string;
@@ -102,6 +105,7 @@ class Room {
     this.introRemainingMs = 0;
     this.game = new Game(this.players.map((a) => a.id), { openingDay: true, deck: this.deck, counts: this.counts, rules: this.rules });
     this.match = crypto.randomUUID();
+    for (const a of this.players) a.earned = undefined;
     this.introduced = 0;
     this.rev++;
     this.opened.clear();
@@ -130,7 +134,7 @@ class Room {
   /** The step of the first day's role introduction: the welcome, one per role, the closing words. The clock stands still meanwhile. */
   tour?: number;
   /** The finished game whose players already got their microphones back. */
-  private reopened?: string;
+  reopened?: string;
   /** Counts the GM's microphone orders, so an overtaken one opens nobody. */
   private talks = 0;
   /** The furthest step of it reached: those roles have opened their eyes and met their own side. */
@@ -380,6 +384,7 @@ class Room {
   unlink(seat: Player) {
     this.release(seat);
     seat.member = undefined;
+    seat.earned = undefined;
   }
   /** The GM's order for one seat or for "all". Only connected players of this room can be reached. */
   mic(p: Player, m: any) {
@@ -566,6 +571,7 @@ class Room {
           mics: gm ? mics : undefined,
           voiceOff: (!gm && p.muted) || undefined,
           linked: !!p.member,
+          earned: this.phase === "end" && p.earned && p.member?.xp !== undefined ? { gained: p.earned, total: p.member.xp } : undefined,
           power: gm && !g ? POWER : undefined,
           away,
           blockedVote: powers?.exiled === p.id && this.phase !== "end",
@@ -1133,11 +1139,12 @@ async function flushResults() {
     for (const result of roomPersistence.pendingResults()) {
       await members.record(result);
       roomPersistence.acknowledgeResult(result.match);
-      for (const { member } of result.players) {
+      for (const { member, won } of result.players) {
         const held = seatOf(member);
         const fresh = held && (await members.member(member));
         if (!fresh || held.seat.member?.id !== member) continue;
         held.seat.member = fresh;
+        if (held.room.reopened === result.match) held.seat.earned = matchXP(won);
         held.room.broadcast();
       }
     }

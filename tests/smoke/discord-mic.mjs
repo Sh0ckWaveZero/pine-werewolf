@@ -294,6 +294,10 @@ try {
   const won = g2.s.winners.includes(a2.s.id);
   assert.deepEqual(await profile(cookies[0]), { name: "discord-101", image: "https://cdn.discordapp.com/embed/avatars/0.png", xp: won ? 50 : 25, games: 1, wins: won ? 1 : 0 });
   assert.equal((await profile(cookies[1])).games, 0, "leaving early earns nothing");
+  await wait(() => a2.s.earned, "the end screen shows the XP");
+  assert.deepEqual(a2.s.earned, { gained: won ? 50 : 25, total: won ? 50 : 25 });
+  assert.equal(b3.s?.earned, undefined, "nothing to show for leaving early");
+  assert.equal(g2.s.earned, undefined, "the GM earns nothing");
 
   mutes.length = 0;
   g2.send("reset");
