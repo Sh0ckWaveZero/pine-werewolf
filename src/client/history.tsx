@@ -36,40 +36,40 @@ function groupByTarget(
 function nightLines(night: GmNight): string[] {
   const lines: string[] = [];
   for (const [target, names] of groupByTarget(night.wolves))
-    lines.push(`หมาป่า · ${names.join(", ")} → ${target}`);
+    lines.push(`หมาป่า ${names.join(", ")} เลือก ${target}`);
   for (const wolf of night.wolves)
     if (!wolf.target) lines.push(`${wolf.name} ไม่ได้เลือก`);
   if (night.actions) lines.push(...night.actions);
   if (night.doctor)
     lines.push(
       night.doctor.target
-        ? `บอดี้การ์ด · ${night.doctor.name} ป้องกัน ${night.doctor.target}`
-        : `บอดี้การ์ด · ${night.doctor.name} ไม่ได้เลือก`,
+        ? `บอดี้การ์ด ${night.doctor.name} ป้องกัน ${night.doctor.target}`
+        : `บอดี้การ์ด ${night.doctor.name} ไม่ได้เลือก`,
     );
   if (night.seer)
     lines.push(
       night.seer.target
         ? night.seer.wolf === undefined
-          ? `ผู้หยั่งรู้ · ${night.seer.name} ตรวจ ${night.seer.target}`
-          : `ผู้หยั่งรู้ · ${night.seer.name} ตรวจ ${night.seer.target} — ${night.seer.wolf ? "เป็นฝ่ายล่า" : "ไม่ใช่ฝ่ายล่า"}`
-        : `ผู้หยั่งรู้ · ${night.seer.name} ไม่ได้เลือก`,
+          ? `ผู้หยั่งรู้ ${night.seer.name} ตรวจ ${night.seer.target}`
+          : `ผู้หยั่งรู้ ${night.seer.name} ตรวจ ${night.seer.target} (${night.seer.wolf ? "เป็นฝ่ายล่า" : "ไม่ใช่ฝ่ายล่า"})`
+        : `ผู้หยั่งรู้ ${night.seer.name} ไม่ได้เลือก`,
     );
   return lines;
 }
 
 function dawnLine(night: GmNight): ReactNode {
-  if (night.fallen) return night.fallen.map(a => a.name + " · " + roleLabels[a.role]).join(", ") + " เสียชีวิต";
+  if (night.fallen) return night.fallen.map(a => a.name + " (" + roleLabels[a.role] + ")").join(", ") + " เสียชีวิต";
   if (night.killed)
     return (
       <>
-        {night.killed.name} ตาย · {roleSpan(night.killed.role)}
+        {night.killed.name} ({roleSpan(night.killed.role)}) ตาย
       </>
     );
-  if (night.saved) return "ไม่มีใครตาย · บอดี้การ์ดป้องกันทัน";
-  if (night.tie?.length) return "ไม่มีใครตาย · หมาป่าเลือกไม่ตรงกัน";
+  if (night.saved) return "ไม่มีใครตายเพราะบอดี้การ์ดป้องกันทัน";
+  if (night.tie?.length) return "ไม่มีใครตายเพราะหมาป่าเลือกไม่ตรงกัน";
   // The wolves picked someone who then left, so they did choose although nobody died.
   if (night.wolves.some((wolf) => wolf.target)) return "ไม่มีใครตาย";
-  return "ไม่มีใครตาย · หมาป่าไม่ได้เลือก";
+  return "ไม่มีใครตายเพราะหมาป่าไม่ได้เลือก";
 }
 
 function voteLines(vote: GmVote): string[] {
@@ -88,7 +88,7 @@ function voteOutcomeLine(vote: GmVote): ReactNode {
   if (vote.exiled)
     return (
       <>
-        {vote.exiled.name} ถูกขับออก · {roleSpan(vote.exiled.role)}{vote.shot && " · ยิง " + vote.shot}
+        {vote.exiled.name} ถูกขับออก ({roleSpan(vote.exiled.role)}){vote.shot && " และยิง " + vote.shot}
       </>
     );
   if (vote.tied?.length)
@@ -114,7 +114,7 @@ function summary(round: GmRound): string {
             : "ไม่มีใครถูกขับออก",
     );
   if (round.left?.length) parts.push(round.left.length + " คนออกจากเกม");
-  return parts.length ? parts.join(" · ") : "ยังไม่มีผล";
+  return parts.length ? parts.join(" และ") : "ยังไม่มีผล";
 }
 
 function roundRows(round: GmRound, live: boolean): HistoryRow[] {

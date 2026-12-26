@@ -59,7 +59,6 @@ export function Intro({
       <SkyScene />
       <SceneSound scene="intro" started={started} />
       <div className="story">
-        <div className="chapter">✦　WEREWOLF　✦</div>
         <h2>คืนหอนหลอนหมาป่า</h2>
         <div
           className="prophecy"

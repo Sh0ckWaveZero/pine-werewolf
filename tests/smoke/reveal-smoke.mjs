@@ -42,7 +42,7 @@ try {
   await click(gm, "ข้ามไปพูดคุย");
   await p.locator(".room.day").waitFor();
   await p.locator("dialog.roleTour").waitFor({ state: "detached" });
-  await p.getByRole("button", { name: /ดูการ์ด ·/ }).click();
+  await p.getByRole("button", { name: "ดูการ์ดของฉัน" }).click();
   await p.locator(".tarot").waitFor();
   await click(p, "ปิดการ์ด");
   console.log("PASS deal, flip, GM status, ack, opening day and review");

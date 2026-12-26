@@ -46,7 +46,6 @@ button,
 .chatHeading,
 header,
 footer,
-.ornament,
 footer span,
 .host small {
   display: flex;
@@ -96,7 +95,7 @@ svg {
 }
 .gold {
   color: #261b12;
-  background: linear-gradient(115deg, #f9dfab, #eac07c);
+  background: var(--gold);
   border-color: transparent;
   background-origin: border-box;
 }
@@ -133,47 +132,24 @@ main {
   position: relative;
   width: 51%;
   text-align: center;
-  margin-top: -1%;
+  padding: 70px 0 96px;
 }
-.ornament {
-  color: var(--gold);
-  gap: 14px;
-}
-.ornament img {
+.menuLogo {
+  display: block;
   width: clamp(48px, 5vw, 76px);
-  aspect-ratio: 1;
-}
-.ornament i {
-  width: 75px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--gold));
-}
-.ornament i:last-child {
-  transform: scaleX(-1);
-}
-.ornament span {
-  font-size: 12px;
+  height: auto;
+  margin: 0 auto;
 }
 main h1,
 header strong {
   font-family: Cinzel, serif;
-  text-transform: uppercase;
 }
 main h1 {
   font-size: 6.35vw;
   line-height: 1.26;
   letter-spacing: -0.045em;
   margin: 10px 0 0;
-  background: linear-gradient(#fffef4 25%, #ebcd99);
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 3px 9px #0008);
-}
-.subtitle {
-  font-size: clamp(19px, 1.6vw, 30px);
-  color: #e6ceaa;
-  letter-spacing: 0.04em;
-  padding-left: 0.04em;
+  color: #fff4dc;
 }
 .actions {
   width: clamp(290px, 24vw, 395px);
@@ -192,70 +168,31 @@ main h1 {
   margin-top: 16px;
 }
 .resumeCard {
-  background: #0c1628e0;
-  backdrop-filter: blur(10px);
-  border-radius: 14px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  box-shadow: 0 10px 28px #02060f66;
-}
-.resumeTop {
   display: flex;
   align-items: center;
+  background: #0c1628ed;
+  border-radius: 12px;
+}
+.resumeRoom {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
   justify-content: space-between;
-  gap: 8px;
-}
-.resumeBadge {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--gold);
-  background: #efca871f;
-  border: 1px solid #efca874d;
-  border-radius: 999px;
-  padding: 2px 10px;
-}
-.resumeDismiss {
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  padding: 0;
-  border-radius: 50%;
-  border-color: #e6c99333;
   background: transparent;
-  color: #c7cfdf;
+  overflow-wrap: anywhere;
 }
-.resumeDismiss svg {
-  width: 14px;
-  height: 14px;
-}
-.resumeDismiss:hover:enabled {
-  color: #fff;
-  border-color: #e6c99388;
-}
-.resumeInfo {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.resumeInfo strong {
-  font-size: 15px;
-  color: #fff6e3;
-}
-.resumeInfo small {
-  font-size: 13px;
+.resumeRoom small {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
   color: #c5d0e4;
 }
-.resumeCard .gold {
+.resumeDismiss {
+  width: 44px;
   height: 44px;
-  font-size: 15.5px;
-  width: 100%;
-}
-.resumeCard .gold svg {
-  width: 18px;
-  height: 18px;
+  padding: 0;
+  background: transparent;
+  color: #c7cfdf;
 }
 .modalResume {
   padding: 12px 14px;
@@ -324,7 +261,6 @@ footer b {
 }
 footer b.on {
   background: #84dcaf;
-  box-shadow: 0 0 10px #75dda8aa;
 }
 .toast {
   position: fixed;
@@ -533,6 +469,10 @@ header {
 header strong {
   font-size: 26px;
   margin-right: 1vw;
+}
+.room > header,
+.room > .layout {
+  position: relative;
 }
 .layout {
   display: grid;
@@ -844,6 +784,12 @@ aside {
   gap: 12px;
   padding-top: 6px;
 }
+.board .controls > button {
+  min-height: 44px;
+}
+.board .controls > button:not(.leaveBtn) {
+  margin-left: auto;
+}
 .discordPanel {
   display: grid;
   gap: 2px;
@@ -918,17 +864,6 @@ aside {
 .verdictReplay.fresh {
   border-color: #efca87;
   color: var(--gold);
-  box-shadow: 0 0 0 0 #efca8766;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .verdictReplay.fresh {
-    animation: replayPulse 1.6s ease-out infinite;
-  }
-}
-@keyframes replayPulse {
-  to {
-    box-shadow: 0 0 0 10px #efca8700;
-  }
 }
 .verdictReplay svg {
   width: 17px;
@@ -936,9 +871,6 @@ aside {
 }
 .panel {
   gap: 10px;
-}
-.panelRow:has(+ .seatSizer) {
-  margin-bottom: 10px;
 }
 .panel > .panelRow:empty {
   display: none;
@@ -1104,18 +1036,14 @@ aside input {
   }
   main {
     align-items: flex-end;
-    min-height: max(690px, 100dvh);
+    min-height: 100dvh;
   }
   .menu {
     width: 100%;
-    /* Room for the footer, which takes two rows here. */
-    margin-bottom: max(105px, 9dvh);
+    padding: max(78px, 25dvh) 0 88px;
   }
   main h1 {
     font-size: 12.6vw;
-  }
-  .subtitle {
-    font-size: 17px;
   }
   .actions {
     margin-top: 25px;
@@ -1139,11 +1067,17 @@ aside input {
     height: 37px;
   }
   footer {
-    font-size: 11px;
-    padding: 18px;
+    padding: 10px 18px;
+    font-size: 13px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    justify-items: start;
+    gap: 4px 8px;
   }
-  footer svg {
-    width: 16px;
+  .whatsNew {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
   }
   .room {
     padding: 12px;
@@ -1222,7 +1156,7 @@ aside input {
 }
 
 @media (min-width: 901px) {
-  .mobileChatToggle, .mobileInfoToggle, .minimizeChat, .chatBackdrop, .infoHeading { display: none; }
+  .gmShortcut, .mobileChatToggle, .mobileInfoToggle, .minimizeChat, .chatBackdrop, .infoHeading { display: none; }
 }
 .gmInfo { display: contents; }
 .roleCardToggle { position: relative; min-width: 44px; min-height: 44px; padding: 8px; }
@@ -1232,6 +1166,8 @@ aside input {
 }
 @media (max-width: 900px) {
   .phaseTools { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .gmShortcut { min-height: 44px; padding: 8px; font-size: 14px; gap: 6px; }
+  #gmControls { scroll-margin-block-start: 16px; }
   .mobileChatToggle, .mobileInfoToggle { position: relative; min-width: 44px; min-height: 44px; padding: 8px; }
   .unreadBadge { position: absolute; top: -5px; right: -5px; min-width: 19px; height: 19px; padding: 0 4px; border-radius: 99px; background: #d83d43; color: white; font: 700 11px/19px sans-serif; text-align: center; }
   .mobileChatSheet { display: flex; padding: 12px; border: 0; background: transparent; }
@@ -1326,19 +1262,18 @@ aside input {
 .lobbyReady { width: 100%; display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .lobbyReady > button { width: 100%; min-height: 52px; font-size: 18px; }
 .lobbyReady > span { align-self: center; color: #c4d0e4; font-size: 13px; }
-.lobbyReady .readyGold { color: #261b12; background: linear-gradient(115deg,#f9dfab,#eac07c); border-color: #ffe6b7; }
-.board .lobbyReady button.readyOn { color: #d9ffeb; background: linear-gradient(115deg,#176443,#104b36); border-color: transparent; }
+.lobbyReady .readyGold { color: #261b12; background: var(--gold); border-color: #ffe6b7; }
+.board .lobbyReady button.readyOn { color: #d9ffeb; background: #15583f; border-color: transparent; }
 /* The GM's seat picker in the lobby. */
 .panel > .seatSizer { flex-direction: column; align-items: stretch; gap: 6px; }
 .seatSizer > span { font-size: 13px; color: #c3cbe6; }
 .seatSizer > div { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
 .seatSizer button { min-width: 0; min-height: 38px; padding: 4px 0; font-variant-numeric: tabular-nums; }
-.seatSizer button.on { color: #261b12; background: linear-gradient(115deg, #f9dfab, #eac07c); border-color: #ffe6b7; }
+.seatSizer button.on { color: #261b12; background: var(--gold); border-color: #ffe6b7; }
 /* Ballots in so far, the same for the whole table. */
 .voteProgress { color: #fff4dc; border-color: #efca8766; font-variant-numeric: tabular-nums; }
 .connBanner { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; border: 1px solid #f08a7a66; border-radius: 12px; background: #3a1512d9; color: #ffd9d2; font-weight: 600; }
 .connBanner svg { width: 18px; height: 18px; }
-@media (prefers-reduced-motion: no-preference) { .lobbyReady .readyGold { animation: guidePulse 2.2s ease-in-out infinite; } }
 .phaseGuide strong {
   font-size: 18px;
   line-height: 1.35;
@@ -1359,7 +1294,7 @@ aside input {
   font-size: 14px;
   font-weight: 600;
   color: #1b1405;
-  background: linear-gradient(180deg, #f6dca2, #e2b765);
+  background: var(--gold);
   border: 1px solid #f6dca2aa;
 }
 .phaseGuide .lockBtn svg {
@@ -1376,11 +1311,6 @@ aside input {
 }
 .phaseGuide.off {
   opacity: 0.8;
-}
-@keyframes guidePulse {
-  50% {
-    box-shadow: 0 0 16px #efca8744;
-  }
 }
 @media (max-width: 680px) {
   .phaseGuide {
@@ -1495,15 +1425,15 @@ aside input {
   position: relative;
   min-height: 36px;
   padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 13px;
+  background: #091222ab;
+  font-size: 14px;
 }
 .whatsNew i {
   position: absolute;
-  top: -2px;
-  right: 2px;
-  width: 10px;
-  height: 10px;
+  top: 6px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: #ff6a58;
 }
@@ -1550,9 +1480,10 @@ dialog.newsModal {
   padding-top: 14px;
   border-top: var(--border);
 }
-@media (max-width: 680px) {
-  footer {
-    flex-wrap: wrap;
-    gap: 8px 12px;
-  }
+@media (max-width: 370px) {
+  footer { padding-inline: 12px; }
+  .whatsNew { padding-inline: 10px; }
+}
+@media (max-width: 440px) {
+  .seatSizer > div { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }

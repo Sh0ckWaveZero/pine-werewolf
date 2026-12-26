@@ -131,13 +131,20 @@ try {
 
   // Full holographic card preview opens from the guide and closes cleanly.
   await items.nth(1).locator(".cardPreviewButton").click();
-  const preview = p.locator("dialog.previewDialog");
+  const preview = p.locator(".rulesModal .guidePreview");
   await preview.waitFor({ state: "visible" });
   await preview.locator(".tarot").waitFor();
+  check((await p.locator("dialog[open]").count()) === 1, "preview stays in the guide dialog");
   await p.waitForTimeout(350);
   await shot(p, "guide-preview");
   await preview.getByRole("button", { name: "ปิดการ์ด", exact: true }).click();
   await preview.waitFor({ state: "detached" });
+  await items.nth(1).locator(".cardPreviewButton:focus").waitFor();
+  await p.keyboard.press("Enter");
+  await preview.waitFor();
+  await p.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await items.nth(1).locator(".cardPreviewButton:focus").waitFor();
 
   // Every role plays its own bundled MP3 clip, one at a time, and all 28 return 200 audio/mpeg.
   for (let i = 0; i < 28; i++) {
@@ -207,7 +214,7 @@ try {
   await click(gm, "ข้ามไปพูดคุย");
   await p.locator(".room.day").waitFor();
   await p.locator("dialog.roleTour").waitFor({ state: "detached" });
-  await p.getByRole("button", { name: /ดูการ์ด ·/ }).click();
+  await p.getByRole("button", { name: "ดูการ์ดของฉัน" }).click();
   await p.locator(".roleDialog .voiceButton").waitFor();
   await shot(p, "guide-review");
   await click(p, "ปิดการ์ด");

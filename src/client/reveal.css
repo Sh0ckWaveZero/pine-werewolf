@@ -14,15 +14,6 @@ section.deal {
     radial-gradient(ellipse, #19274399, #020713ee 78%),
     url(../forest.webp) center/cover;
 }
-.dealTitle small,
-.tarotText small {
-  font:
-    700 clamp(11px, 2vh, 16px) Cinzel,
-    serif;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--gold);
-}
 .dealTitle h2 {
   color: #fff4dc;
   font-size: clamp(19px, 3.5vh, 34px);
@@ -129,7 +120,6 @@ section.deal {
   line-height: 1.42;
   font-size: clamp(12px, 1.9dvh, 17px);
 }
-.tarotText small,
 .aura {
   color: var(--tone);
 }
@@ -348,23 +338,28 @@ dialog.rulesModal .rulesFoot .gold { width: 100%; max-width: 360px; min-height: 
 .roleSearch input::placeholder { color: #b8aa90; }
 .roleClear { position: absolute; right: 4px; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 999px; background: transparent; color: #e9d2ad; cursor: pointer; }
 .roleClear svg { width: 16px; height: 16px; }
-.roleChips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 12px 2px 0; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 90%, transparent); }
-.roleChips::-webkit-scrollbar { display: none; }
+.roleChips { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 660px) {
+  .roleChips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .roleChips .roleChip { padding-inline: 4px; min-height: 44px; }
+  .roleChips small { display: none; }
+}
+@media (max-height: 600px) {
+  .rulesModal .roleTools { position: static; }
+}
 .roleChip { display: inline-flex; flex: none; align-items: center; gap: 5px; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 999px; background: #ffffff12; color: #efe3cb; font: inherit; font-size: 0.9rem; cursor: pointer; }
 .roleChip small { opacity: 0.72; font-size: 0.8em; }
-dialog.rulesModal button.roleChip[aria-pressed="true"]:enabled { background: var(--gold); color: #1a1206; font-weight: 700; }
+dialog.rulesModal button.roleChip[aria-pressed="true"]:enabled { background: var(--gold); color: #1a1206; }
 .roleGroupTitle { display: flex; align-items: baseline; gap: 6px; margin: 14px 0 4px; }
-.roleGroupTitle small { color: #c8b897; font-size: 0.8em; font-weight: 500; }
 .roleEmpty { display: grid; justify-items: center; gap: 10px; padding: 24px 12px; border-radius: 12px; background: #ffffff0a; color: #d7c9af; text-align: center; }
 .roleEmpty button { min-height: 40px; padding: 6px 16px; border: 0; border-radius: 999px; background: #ffffff18; }
 .roleLoading { padding: 18px 0; color: #d7c9af; text-align: center; }
 .dealThumb[data-lazy="off"] { background-image: none; background-color: #162238; }
 .roleGuide { margin: 0; border: 0; border-bottom: 1px solid #ffffff14; background: transparent; transition: background-color 140ms ease; }
 .roleGuide:last-of-type { border-bottom: 0; }
-.roleGuide[open] { margin: 6px 0; border-bottom-color: transparent; border-radius: 14px; background: #ffffff0b; }
+.roleGuide[open] { border-bottom-color: transparent; border-radius: 14px; background: #ffffff0b; }
 .roleGuide .dealThumb { border: 0; border-radius: 8px; box-shadow: 0 2px 8px #00000059; }
-.roleGuide summary { display: flex; gap: 12px; align-items: center; padding: 12px 4px; cursor: pointer; list-style: none; }
-.roleGuide[open] summary { padding: 12px 12px 8px; }
+.roleGuide summary { display: flex; gap: 12px; align-items: center; padding: 12px; cursor: pointer; list-style: none; }
 .roleSummaryText { display: grid; gap: 2px; min-width: 0; }
 .roleAbility { color: #ddd1ba; font-size: 0.93em; line-height: 1.45; }
 .roleGuide summary::-webkit-details-marker { display: none; }
@@ -376,7 +371,19 @@ dialog.rulesModal button.roleChip[aria-pressed="true"]:enabled { background: var
 .guideActions button { border: 0; background: #ffffff16; }
 .cardPreviewButton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; border-radius: 999px; }
 .cardPreviewButton svg { width: 18px; height: 18px; }
-dialog.previewDialog .cardReview { gap: 18px; }
+.rulesModal .guidePreview {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  gap: 18px;
+  padding: 16px;
+  align-content: safe center;
+  overflow: auto;
+  background: var(--rules-bg);
+}
+.rulesModal .guidePreview .gold { width: auto; margin: 0; }
+.rulesModal .guidePreview .tarot { max-width: 100%; }
+.rulesModal :is(.rulesBody, .guidePreview) { scrollbar-width: thin; scrollbar-color: #efca8766 transparent; }
 .guideBody blockquote,
 .cardGuide blockquote { margin: 4px 0 12px; color: #f1ddb8; font-style: italic; line-height: 1.6; }
 .guideBody p,

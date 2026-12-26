@@ -78,7 +78,7 @@ try {
   await click(gm, "เปิดผลโหวต");
   await click(gm, "ยืนยัน");
 
-  await me.locator(".phaseGuide", { hasText: "คะแนนเสมอ · โหวตใหม่อีกรอบ" }).waitFor();
+  await me.locator(".phaseGuide", { hasText: "คะแนนเสมอ ต้องโหวตใหม่" }).waitFor();
   await gm.locator(".phaseGuide", { hasText: "Seat 1, Seat 2" }).waitFor();
   assert.equal(await me.locator(".seat.target").count(), 2);
   assert.equal(await me.locator(".seat.notTied").count(), 6);

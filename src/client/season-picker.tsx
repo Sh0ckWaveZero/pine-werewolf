@@ -5,7 +5,7 @@ import {
   CloudRain,
   Leaf,
   Snowflake,
-  Sparkles,
+  Bug,
   TreePine,
 } from "lucide-react";
 import { seasonForDate, type SeasonKind } from "./season-date";
@@ -41,7 +41,7 @@ const icons = {
   rain: CloudRain,
   christmas: TreePine,
   autumn: Leaf,
-  fireflies: Sparkles,
+  fireflies: Bug,
 } as const;
 
 function readPref(): SeasonPref {

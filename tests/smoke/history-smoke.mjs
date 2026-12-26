@@ -282,7 +282,7 @@ try {
   assert.ok((await card(0).locator(".historyHead").textContent()).includes("รอบ 1"));
   // Bots act from night 1, so the round 1 card already lists the wolves.
   const firstNight = await card(0).locator(".historyBody").textContent();
-  assert.ok(firstNight.includes("หมาป่า ·"));
+  assert.ok(firstNight.includes("หมาป่า "));
   const secondHead = await card(1).locator(".historyHead").textContent();
   assert.ok(secondHead.includes("กลางวันแรก"));
   assert.ok(!secondHead.includes("กำลังเล่น"));
@@ -315,7 +315,7 @@ try {
   assert.ok((await card(0).locator(".historyHead").textContent()).includes("รอบ 2"));
   assert.ok((await card(0).getAttribute("class")).includes("open"));
   const nightBody = await card(0).locator(".historyBody").textContent();
-  assert.ok(nightBody.includes("หมาป่า ·"));
+  assert.ok(nightBody.includes("หมาป่า "));
   assert.ok(nightBody.includes("ผลเช้า"));
 
   const firstHeadBtn = card(0).locator(".historyHead");

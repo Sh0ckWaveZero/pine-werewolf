@@ -1,13 +1,12 @@
 import { SceneSound } from "./scene-sound";
 import { SkyScene, SceneSkip } from "./sky-scene";
 import { useEffect, useState, useRef } from "react";
-import { Sparkles } from "lucide-react";
+import { Clapperboard } from "lucide-react";
 import {
   ROLES,
   teamOf,
   teams,
   roleLabels,
-  deckError,
   type Role,
 } from "../shared/roles";
 import type { Room, State } from "./main";
@@ -22,9 +21,9 @@ export function TeamEditor({ room }: { room: Room }) {
   const total = ROLES.reduce((sum, r) => sum + counts[r], 0);
   const strength = ROLES.reduce((sum, r) => sum + counts[r] * power[r], 0);
   return (
-    <details className="teamEditor" open>
+    <details className="teamEditor">
       <summary>
-        จัดบทบาท · {total}/{seats} ใบ
+        จัดบทบาทเอง <span>{total}/{seats} ใบ</span>
       </summary>
       <div className="balance">
         <strong>
@@ -81,10 +80,7 @@ export function TeamEditor({ room }: { room: Room }) {
           );
         })}
       </div>
-      <div role="status">
-        {deckError(counts, seats) ||
-          (counts.drunk ? "เพิ่มไพ่อีก 1 ใบเพื่อสุ่มคว่ำไว้" : "จำนวนไพ่ครบ")}
-      </div>
+      {!!counts.drunk && <p>ระบบจะสุ่มเพิ่มไพ่คว่ำ 1 ใบ</p>}
     </details>
   );
 }
@@ -135,7 +131,7 @@ export function useMotion() {
 export type Motion = ReturnType<typeof useMotion>;
 /** Phones show the icon only; the accessible name stays the same. */
 export function MotionButton({ motion, toggleMotion }: Motion) {
-  const label = "แอนิเมชัน · " + (motion ? "เปิด" : "ปิด");
+  const label = motion ? "ปิดแอนิเมชัน" : "เปิดแอนิเมชัน";
   return (
     <button
       type="button"
@@ -145,7 +141,7 @@ export function MotionButton({ motion, toggleMotion }: Motion) {
       title={label}
       onClick={toggleMotion}
     >
-      <Sparkles aria-hidden="true" />
+      <Clapperboard aria-hidden="true" />
       <span>{label}</span>
     </button>
   );
@@ -207,16 +203,16 @@ export function PhaseExtras({ s, room, motion }: Props & { motion: boolean }) {
       <div className="ritualTools">
         {active && s.partner && <span>♥ คู่รัก {playerName(s.partner)}</span>}
         {s.member && <span>☀ สมาชิกลัทธิ</span>}
-        {s.lost && <strong>ถูกลงโทษ · แพ้เกมแล้ว</strong>}
+        {s.lost && <strong>แพ้เกมเพราะถูกลงโทษ</strong>}
         {s.recall && (
           <button className="gold" onClick={() => act("recall")}>
-            เรียกกลับ · {playerName(s.recall)}
+            เรียก {playerName(s.recall)} กลับห้อง
           </button>
         )}
         {s.blockedVote && !s.away && (
-          <strong>กลับเข้าห้องแล้ว · วันนี้โหวตและถูกโหวตไม่ได้</strong>
+          <strong>กลับเข้าห้องแล้ว วันนี้โหวตและถูกโหวตไม่ได้</strong>
         )}
-        {s.signal && <strong>สัญญาณจากผี · {s.signal}</strong>}
+        {s.signal && <strong>สัญญาณจากผี {s.signal}</strong>}
         {s.ghostRemaining !== undefined && active && (
           <span>สัญญาณเหลือ {s.ghostRemaining}/4</span>
         )}
@@ -265,13 +261,13 @@ export function PhaseExtras({ s, room, motion }: Props & { motion: boolean }) {
         )}
         {s.stage && s.gm && (
           <span>
-            เหยื่อของหมาป่า · {s.prey?.map(playerName).join(", ") || "ไม่มี"}
-            {s.heal && " · แม่มดช่วย " + playerName(s.heal)}
+            เหยื่อของหมาป่า {s.prey?.map(playerName).join(", ") || "ไม่มี"}
+            {s.heal && " แม่มดช่วย " + playerName(s.heal)}
           </span>
         )}
         {s.trial && (
           <strong>
-            สมาคมพิจารณา · {playerName(s.trial)} · ต้องมีเสียงลงโทษเกินครึ่ง
+            สมาคมกำลังพิจารณา {playerName(s.trial)} ต้องมีเสียงลงโทษเกินครึ่ง
           </strong>
         )}
         {s.trial &&
@@ -309,7 +305,7 @@ export function HealButtons({ s, room }: Props) {
       onClick={() => room.act("heal", s.heal === id ? "" : id)}
     >
       {s.heal === id
-        ? "ช่วย " + room.playerName(id) + " แล้ว · แตะเพื่อเก็บยา"
+        ? "ยกเลิกการช่วย " + room.playerName(id)
         : "ใช้ยาช่วย " + room.playerName(id)}
     </button>
   ));

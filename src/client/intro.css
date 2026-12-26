@@ -29,13 +29,6 @@ body:has(.prologue) {
   width: 100%;
   text-shadow: 0 2px 22px #000;
 }
-.chapter {
-  font:
-    700 clamp(12px, 1.3vw, 19px) Cinzel,
-    serif;
-  letter-spacing: 0.35em;
-  color: #ffdd9c;
-}
 .story h2 {
   font-size: clamp(30px, min(6vw, 8vh), 90px);
   font-weight: 600;

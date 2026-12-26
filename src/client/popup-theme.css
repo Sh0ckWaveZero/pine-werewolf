@@ -72,12 +72,10 @@ dialog :is(button, input, a):focus-visible {
   outline-offset: 3px;
 }
 dialog button.gold,
-dialog.roleDialog .cardReview > button,
-dialog.rulesModal .rulesTabs button[aria-pressed="true"]:enabled {
+dialog.roleDialog .cardReview > button {
   color: #261506;
-  background: linear-gradient(155deg, #ffe8ae, var(--rim));
-  border: 1px solid #ffedbf;
-  box-shadow: 0 3px 16px #0004;
+  background: var(--gold);
+  border-color: transparent;
   min-height: 46px;
 }
 dialog.choice .gold { min-height: 48px; }
