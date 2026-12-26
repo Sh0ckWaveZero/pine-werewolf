@@ -8,9 +8,17 @@ const order: Role[] = [
 /** These wake once, on the first night, to make a choice or to meet each other. */
 const firstNightOnly: Role[] = ["cupid", "doppel", "mason", "minion"];
 
-/** The order the GM introduces the roles in after the deal: those with a night call first, then the rest. */
+/** Everyone who hunts with the pack. */
+export const packSize = (counts: Counts) => counts.wolf + counts.cub + counts.wolfman;
+
+/**
+ * The order the GM introduces the roles in after the deal: those with a night call first, then the rest.
+ * A pack meets under "wolf", also when the deck has no plain wolf.
+ */
 export const introRoles = (counts: Counts): Role[] =>
-  [...order, ...ROLES.filter((r) => !order.includes(r))].filter((r) => counts[r] > 0);
+  [...order, ...ROLES.filter((r) => !order.includes(r))].filter(
+    (r) => counts[r] > 0 || (r === "wolf" && packSize(counts) > 1),
+  );
 
 /** Whether a role opens its eyes for this introduction. The pack meets under "wolf". */
 export const opensEyes = (role: string | undefined, called: Role) =>
@@ -27,7 +35,7 @@ export const callOf = (role?: string): Role | undefined =>
 export const nightCalls = (counts: Counts, rules: Rules, round: number): Role[] =>
   order.filter(
     (r) =>
-      (r === "wolf" ? counts.wolf + counts.cub + counts.wolfman : counts[r]) > 0 &&
+      (r === "wolf" ? packSize(counts) : counts[r]) > 0 &&
       (round === 1 || !firstNightOnly.includes(r)) &&
       !(rules === "original" && r === "hunter"),
   );

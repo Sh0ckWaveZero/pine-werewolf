@@ -36,6 +36,10 @@ type Player = {
   left?: boolean;
   /** The account this seat belongs to: whose level grows and whose microphone the GM controls. */
   member?: Member;
+  /** The account that sat down here, also when `member` no longer links it. */
+  owner?: string;
+  /** The owner signed out: only that account can take the seat back. */
+  signedOut?: boolean;
   /** XP from the game that just ended, once it is safely stored. */
   earned?: number;
   muted?: boolean;
@@ -208,6 +212,8 @@ class Room {
       ready: player.ready,
       left: player.left,
       member: player.member,
+      owner: player.owner,
+      signedOut: player.signedOut,
       muted: player.muted,
       picture: player.picture,
     });
@@ -1115,19 +1121,21 @@ function seatOf(member: string) {
     if (seat) return { room, seat };
   }
 }
+/** Ends every way back into the account's seats from the browser: open pages close, and their saved tokens stop working. */
 function signedOut(member: string) {
-  const held = seatOf(member);
-  if (held) {
-    held.room.unlink(held.seat);
-    held.room.broadcast();
+  for (const room of rooms.values()) {
+    const seats = room.all.filter((a) => !a.left && (a.owner ?? a.member?.id) === member);
+    for (const seat of seats) {
+      room.unlink(seat);
+      seat.owner = member;
+      seat.signedOut = true;
+      seat.token = crypto.randomUUID();
+      seat.picture = undefined;
+      seat.ws?.close(4001);
+    }
+    if (seats.length) room.broadcast();
   }
-  for (const ws of sockets) {
-    if (ws.data.member?.id !== member) continue;
-    ws.data.member = undefined;
-    if (!ws.data.p?.picture) continue;
-    ws.data.p.picture = undefined;
-    ws.data.room?.broadcast();
-  }
+  for (const ws of sockets) if (ws.data.member?.id === member) ws.data.member = undefined;
 }
 
 /** Moves finished games from the local queue to PostgreSQL. What fails stays queued for the next try. */
@@ -1411,19 +1419,25 @@ const server = Bun.serve<SocketData>({
               if (!p) return fail("เซสชันหมดอายุ");
               p.ws?.close(4003);
             } else if (m.type === "join" && name) {
+              const account = ws.data.member?.id;
+              p = account ? r.all.find((a) => a.signedOut && !a.left && a.owner === account) : undefined;
+            } else return fail("กรุณาใส่ชื่อ");
+            if (p) p.signedOut = undefined;
+            else {
               if (r.game || r.players.length >= r.size)
                 return fail("ห้องเต็มหรือเกมเริ่มแล้ว");
               if (r.all.some((a) => a.name === name))
                 return fail("มีคนใช้ชื่อนี้แล้ว");
               p = make(name);
               r.players.push(p);
-            } else return fail("กรุณาใส่ชื่อ");
+            }
           }
           ws.data = { ...ws.data, room: r, p };
           p.ws = ws;
           p.picture = ws.data.member?.image ?? p.picture;
           r.link(p, ws.data.member);
-          if (m.type === "resume" && p === r.gm)
+          p.owner = p.member?.id ?? p.owner ?? ws.data.member?.id;
+          if (m.type !== "create" && p === r.gm)
             r.resumeTransitionTimers();
           if (m.type === "create")
             lifecycleLog("room.created", { seats: r.size });
