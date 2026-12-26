@@ -3,7 +3,7 @@ import { BookOpen, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { roleLabels, teamOf, teams, type Counts, type Rules } from "../shared/roles";
 import { ModalDialog } from "./modal-dialog";
 import { RoleCard } from "./reveal";
-import { introRoles, opensEyes } from "../shared/night";
+import { introRoles, opensEyes, packSize } from "../shared/night";
 import { closingScript, eyesScript, openingScript, roleScript } from "./role-script";
 
 /** After the deal the GM wakes the roles one by one. Only the players of that role see its card and their own side; only the GM gets the words to say. */
@@ -67,7 +67,7 @@ export function RoleTour({
     ? gm
       ? `บทที่ ${at} จาก ${roles.length}`
       : awake
-        ? `ฝ่าย${teams[teamOf(role)]} ${counts[role]} ใบ`
+        ? `ฝ่าย${teams[teamOf(role)]} ${counts[role] || packSize(counts)} ใบ`
         : `GM กำลังเรียก${roleLabels[role]}`
     : gm && !last && "อ่านข้อความนี้ให้ทุกคนฟัง";
   const words = role

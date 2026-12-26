@@ -1,3 +1,4 @@
+import { packSize } from "../shared/night";
 import { details, teamOf, teams, type Counts, type Role, type Rules } from "../shared/roles";
 
 /** Whether a role is in this game: a script must not hint at one that is not. */
@@ -65,13 +66,12 @@ const originalLines: Partial<Record<Role, Line>> = {
 };
 
 /** The roles to introduce, each once, in the order of the guide. */
-const pack = (counts: Counts) => counts.wolf + counts.cub + counts.wolfman;
 
 /** The call itself: the last role closes its eyes, this one opens them and looks for its own side. */
 export function eyesScript(roles: Role[], at: number, counts: Counts) {
   const role = roles[at], before = roles[at - 1];
   const meets =
-    (role === "wolf" && pack(counts) > 1) || ((role === "vampire" || role === "mason") && counts[role] > 1)
+    (role === "wolf" && packSize(counts) > 1) || ((role === "vampire" || role === "mason") && counts[role] > 1)
       ? "มองหาพวกเดียวกันบนหน้าจอ"
       : role === "minion"
         ? "ดูบนหน้าจอว่าใครเป็นหมาป่า"
@@ -82,7 +82,10 @@ export function eyesScript(roles: Role[], at: number, counts: Counts) {
 export function roleScript(role: Role, rules: Rules, counts: Counts) {
   const line = (rules === "original" && originalLines[role]) || lines[role];
   const team = teamOf(role) === 4 ? "เป็นฝ่ายอิสระ" : "อยู่ฝ่าย" + teams[teamOf(role)];
-  return `บทนี้คือ${details[role][1]} ในชุดไพ่มี ${counts[role]} ใบ ${team}\n${typeof line === "string" ? line : line((r) => counts[r] > 0)}`;
+  const cards = counts[role]
+    ? `บทนี้คือ${details[role][1]} ในชุดไพ่มี ${counts[role]} ใบ`
+    : `นี่คือฝูงหมาป่า ในชุดไพ่มี ${packSize(counts)} ตัว`;
+  return `${cards} ${team}\n${typeof line === "string" ? line : line((r) => counts[r] > 0)}`;
 }
 
 /** `reachable`: the GM can open Discord for one role at a time, so the others follow the screen instead of the voice. */

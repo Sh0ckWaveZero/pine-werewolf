@@ -177,7 +177,9 @@ try {
   await server.exited;
   await start();
   const resume = (client, cookie) => open({ type: "resume", code, token: client.s.token }, cookie);
-  const g2 = await resume(gm), a2 = await resume(a, cookies[0]), b2 = await resume(b, cookies[1]), c2 = await resume(c, cookies[2]);
+  let c2;
+  const g2 = await resume(gm), a2 = await resume(a, cookies[0]), b2 = await resume(b, cookies[1]);
+  c2 = await resume(c, cookies[2]);
   const guest2 = await resume(guest), twice2 = await resume(twice);
   const mic2 = (client) => g2.s.mics.find((m) => m.id === client.s.id);
   assert.equal(mic2(a2).muted, true);
@@ -252,6 +254,19 @@ try {
   g2.send("tour");
   await wait(() => g2.s.phase === "day" && g2.s.tour === undefined, "day");
 
+  // Signing out mid-game closes the page and its saved token. Only the same account gets the seat back.
+  const seatC = c2.s.id, tokenC = c2.s.token;
+  await fetch(origin + "/discord/logout", { method: "POST", headers: { cookie: cookies[2], origin } });
+  await wait(() => c2.ws.readyState === 3, "the game page closes");
+  assert.match((await open({ type: "resume", code, token: tokenC })).error, /เซสชัน/);
+  assert.match((await open({ type: "resume", code, token: tokenC }, cookieD)).error, /เซสชัน/);
+  assert.match((await open({ type: "join", code, name: "C" }, cookieD)).error, /เริ่มแล้ว/, "nobody else gets the seat");
+  cookies[2] = await signIn(103);
+  c2 = await open({ type: "join", code, name: "Whatever" }, cookies[2]);
+  assert.equal(c2.s.id, seatC);
+  assert.equal(c2.s.linked, true);
+  assert.notEqual(c2.s.token, tokenC);
+
   // B walks out first, while the game is surely still on. Whoever stays to the end earns XP.
   for (const p of [b3, guest2, twice2]) p.send("leave");
   await wait(() => g2.s.phase === "end" || g2.s.people.filter((p) => p.fate === "left").length === 3, "left");
@@ -314,7 +329,17 @@ try {
   const out = await fetch(origin + "/discord/logout", { method: "POST", headers: { cookie: cookies[0], origin } });
   assert.equal(out.status, 200);
   await wait(() => mutes.includes("101 false") && !mic2(a2).discord, "signing out frees the microphone");
-  await wait(() => !a2.s.voiceOff, "the notice goes away");
+  await wait(() => a2.ws.readyState === 3, "signing out leaves the room");
+  // The GM too, across a restart: their controls do not stay behind on a shared computer.
+  const tokenG = g2.s.token;
+  await fetch(origin + "/discord/logout", { method: "POST", headers: { cookie: gmCookie, origin } });
+  await wait(() => g2.ws.readyState === 3, "the GM's page closes");
+  server.kill("SIGKILL");
+  await server.exited;
+  await start();
+  assert.match((await open({ type: "resume", code, token: tokenG })).error, /เซสชัน/);
+  const g3 = await open({ type: "join", code, name: "GM" }, await signIn(200));
+  assert.equal(g3.s.gm, true, "the GM signs in again and has the room back");
   assert.equal(await profile(cookies[0]), undefined, "the session is gone, not only its cookie");
 
   // No player was ever told a Discord name or id, or the GM's microphone list.

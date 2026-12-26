@@ -56,6 +56,15 @@ test("the GM tells one role to close its eyes and the next to open them", () => 
   expect(eyesScript(roles, 1, counts)).toStartWith("หมาป่าหลับตาลง ผู้หยั่งรู้ลืมตาขึ้น");
 });
 
+test("a pack without a plain wolf still meets as one", () => {
+  const counts = { ...roleCountsFor(12, 0), wolf: 0, cub: 1, wolfman: 1 };
+  const roles = introRoles(counts);
+  expect(roles.filter((r) => opensEyes("cub", r) && opensEyes("wolfman", r))).toEqual(["wolf"]);
+  expect(eyesScript(roles, roles.indexOf("wolf"), counts)).toContain("มองหาพวกเดียวกัน");
+  expect(roleScript("wolf", "original", counts)).toStartWith("นี่คือฝูงหมาป่า ในชุดไพ่มี 2 ตัว");
+  expect(introRoles({ ...counts, wolfman: 0 })).not.toContain("wolf");
+});
+
 test("the pack opens its eyes together, and nobody else with it", () => {
   expect(ROLES.filter((r) => opensEyes(r, "wolf")).sort()).toEqual(["cub", "wolf", "wolfman"]);
   expect(ROLES.filter((r) => opensEyes(r, "seer"))).toEqual(["seer"]);

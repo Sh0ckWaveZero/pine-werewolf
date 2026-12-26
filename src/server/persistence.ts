@@ -14,6 +14,10 @@ export type SavedPlayer = {
   left?: boolean;
   /** The signed-in account behind the seat. */
   member?: Member;
+  /** The account that sat down here, also when `member` no longer links it. */
+  owner?: string;
+  /** The owner signed out: only that account can take the seat back. */
+  signedOut?: boolean;
   /** Server-muted on Discord by the GM's last order. */
   muted?: boolean;
   picture?: string;
