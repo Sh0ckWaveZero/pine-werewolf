@@ -55,7 +55,9 @@ bun run build
 2. สร้างฐานข้อมูล PostgreSQL แยกสำหรับ dev กับ prod และแยกจากของ Coup เกมสร้างและอัปเดตตารางให้เองตอนเริ่ม
 3. ตั้งค่าใน `.env` ของเครื่องนั้นให้ครบ 5 ค่า: `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` (สร้างด้วย `openssl rand -base64 32`), `DATABASE_URL`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` อย่า commit ค่าเหล่านี้ ถ้าใส่ไม่ครบ log จะบอกใน `discord.config_incomplete`
 
-| | `BETTER_AUTH_URL` | Redirect URL ใน Discord app |
+โดเมนในตารางเป็นตัวอย่าง ให้ใช้ URL จริงของแต่ละระบบในไฟล์ `.env` และหน้า OAuth2 ของ Discord เท่านั้น
+
+| ระบบ | `BETTER_AUTH_URL` | Redirect URL ใน Discord app |
 | --- | --- | --- |
 | dev | `https://game-dev.example.com` | `https://game-dev.example.com/discord/callback` |
 | prod | `https://game.example.com` | `https://game.example.com/discord/callback` |
