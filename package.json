@@ -1,6 +1,6 @@
 {
   "name": "pine-werewolf",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "packageManager": "bun@1.5.0",
   "private": true,
   "type": "module",
@@ -13,18 +13,24 @@
     "internet": "bun run build && bun src/server/internet.ts"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "^1.7.32",
     "@fontsource/cinzel": "^5.3.1",
     "@fontsource/noto-sans-thai": "^5.3.1",
+    "better-auth": "^1.7.32",
+    "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.94.0",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
+    "drizzle-kit": "^0.31.11",
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3",
     "react-doctor": "^0.9.23",

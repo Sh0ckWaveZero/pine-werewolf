@@ -1,3 +1,4 @@
+import { playClawStrike } from "./claw-audio";
 import type { Role } from "../shared/roles";
 import { roleGuides } from "./role-guide";
 export type DealCueKind =
@@ -360,7 +361,7 @@ export function playRoleReveal(
       }
     }
   } else if (role === "wolf") {
-    // 1) Dark sub-impact + sharp claw-slash wind tear matching .wolf .aura:after
+    // 1) Dark sub-impact + sharp claw-slash wind tear matching the card overlay
     for (const [type, startHz, endHz, gainVal] of [
       ["sine", 96, 35, 0.18],
       ["triangle", 110, 42, 0.09],
@@ -378,21 +379,7 @@ export function playRoleReveal(
       osc.stop(at + 0.44);
     }
 
-    const slash = track(ctx.createBufferSource());
-    slash.buffer = createNoiseBuffer(ctx, 0.38, 1.8);
-    const slashFilter = ctx.createBiquadFilter();
-    slashFilter.type = "bandpass";
-    slashFilter.Q.value = 2.4;
-    slashFilter.frequency.setValueAtTime(3400, at);
-    slashFilter.frequency.exponentialRampToValueAtTime(520, at + 0.38);
-    const slashGain = ctx.createGain();
-    slashGain.gain.setValueAtTime(0.0001, at);
-    slashGain.gain.linearRampToValueAtTime(0.16, at + 0.02);
-    slashGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.38);
-    slash.connect(slashFilter).connect(slashGain);
-    slashGain.connect(bus.dry);
-    slashGain.connect(bus.wet);
-    slash.start(at);
+    track(playClawStrike(ctx, at, bus.dry));
 
     // 2) Dark shadow chord (D2 + Ab2)
     const shadowFilter = ctx.createBiquadFilter();

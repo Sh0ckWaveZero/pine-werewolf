@@ -41,6 +41,12 @@ dialog.gmTour::backdrop {
   font-size: 19px;
   line-height: 1.75;
 }
+.tourScript > small {
+  display: block;
+  margin: 14px 0 10px;
+  font-size: 14px;
+  color: #c3cbe6;
+}
 .tourNav {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -75,4 +81,22 @@ dialog.roleTour .tourNav .gold {
   .gmTour .tourCard {
     display: none;
   }
+  .tourBody {
+    flex-direction: column;
+    gap: 14px;
+    text-align: center;
+  }
+  .tourScript {
+    text-align: left;
+  }
+}
+/* The button that opens Discord for the role, between its name and the words to read. */
+.tourScript .tourHead + .micAll {
+  margin-top: 14px;
+}
+.tourScript .micAll + small {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+  color: #c3cbe6;
 }

@@ -165,8 +165,13 @@ export function PhaseExtras({ s, room, motion }: Props & { motion: boolean }) {
     if (s.recalled && !recalled.current) navigator.vibrate?.([350, 150, 350]);
     recalled.current = !!s.recalled;
   }, [s.recalled]);
+  const [reported, setReported] = useState(false);
   useEffect(() => {
-    if (s.phase === "dawn") return () => window.speechSynthesis?.cancel();
+    if (s.phase === "dawn")
+      return () => {
+        window.speechSynthesis?.cancel();
+        setReported(false);
+      };
   }, [s.phase]);
   const read = () => {
     if (!window.speechSynthesis)
@@ -183,13 +188,16 @@ export function PhaseExtras({ s, room, motion }: Props & { motion: boolean }) {
   const active = !["lobby", "intro", "deal", "end"].includes(s.phase);
   return (
     <>
-      {s.phase === "dawn" && (
+      {s.phase === "dawn" && !reported && (
         <section
           className={
             "morningReport " +
-            (s.verdict?.kind === "dawn_kill" ? "fatal" : "safe")
+            (s.verdict?.kind === "dawn_kill" ? "fatal" : "safe") +
+            // The GM reads it out from here, so theirs stays until the next phase.
+            (s.gm ? "" : " passing")
           }
           role="status"
+          onAnimationEnd={() => setReported(true)}
         >
           <strong>{s.news}</strong>
           {s.gm && <button onClick={read}>อ่านออกเสียง</button>}

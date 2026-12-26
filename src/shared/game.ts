@@ -479,7 +479,6 @@ export class Game {
     const role = this.roles[id];
     if (role === 'cupid' && this.phase === 'night' && this.round === 1)
       return this.powers.cupidFirst ? 'คู่รัก ' + this.powers.cupidFirst + ' กับ ' + this.choices[id] : 'เลือกสองคนต่อกันเพื่อจับคู่';
-    if (role === 'mason' && this.openingDay) return '';
     if (this.powers.silenced === id) return 'คุณถูกปิดเสียงจนถึงกลางคืน';
     if (role === 'vampire') return 'แวมไพร์ ' + this.playerIds.filter(a => this.roles[a] === 'vampire').join(', ');
     if (this.doubleHunt(id)) return this.powers.secondPrey
