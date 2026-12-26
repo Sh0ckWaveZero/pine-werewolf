@@ -21,7 +21,6 @@ function sample(): RoomSnapshot {
       token: "secret-gm-token",
       bot: false,
       ready: false,
-      mute: false,
     },
     players: ids.map((id, index) => ({
       id,
@@ -29,7 +28,6 @@ function sample(): RoomSnapshot {
       token: "secret-" + index,
       bot: index === 7,
       ready: index === 7,
-      mute: false,
     })),
     game: game.snapshot(),
     introRemainingMs: 0,
