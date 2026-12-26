@@ -2,6 +2,14 @@
 export type Release = { version: string; date: string; items: string[]; note?: string };
 export const releases: [Release, ...Release[]] = [
   {
+    version: "1.2.1",
+    date: "26 ธันวาคม 2026",
+    items: [
+      "ชุดไพ่ที่มีคนเมา ทุกบทที่อาจเป็นไพ่แถมถูกปลุกตอนกลางคืนแล้ว เดิมคนที่ได้ไพ่แถมบางบทใช้พลังไม่ได้ทั้งเกม",
+    ],
+    note: "Moderator จะเรียกบทที่อาจไม่มีใครถือด้วย เพื่อไม่ให้เดาได้ว่าไพ่แถมคือบทอะไร กลางคืนของชุดนี้จึงยาวขึ้น",
+  },
+  {
     version: "1.2.0",
     date: "26 ธันวาคม 2026",
     items: [

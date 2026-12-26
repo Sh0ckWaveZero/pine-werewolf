@@ -1,4 +1,4 @@
-import { ROLES, isWolf, type Counts, type Role, type Rules } from "./roles";
+import { ROLES, extraRoles, isWolf, type Counts, type Role, type Rules } from "./roles";
 
 /** The order the GM wakes the roles in. The pack wakes together, under "wolf". */
 const order: Role[] = [
@@ -31,11 +31,14 @@ export const callOf = (role?: string): Role | undefined =>
 /**
  * Tonight's calls, from the deck and never from who is alive: a dead role is still called,
  * so the table cannot tell. The original hunter shoots when dying, so nobody wakes them.
+ * With a drunk, every role the extra card can be is called too: someone may hold it, and the calls must not say which.
  */
-export const nightCalls = (counts: Counts, rules: Rules, round: number): Role[] =>
-  order.filter(
+export const nightCalls = (counts: Counts, rules: Rules, round: number): Role[] => {
+  const extra = extraRoles(counts);
+  return order.filter(
     (r) =>
-      (r === "wolf" ? packSize(counts) : counts[r]) > 0 &&
+      ((r === "wolf" ? packSize(counts) : counts[r]) > 0 || extra.includes(r)) &&
       (round === 1 || !firstNightOnly.includes(r)) &&
       !(rules === "original" && r === "hunter"),
   );
+};
